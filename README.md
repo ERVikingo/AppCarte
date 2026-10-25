@@ -161,8 +161,18 @@ git clone https://github.com/vostra-org/tcg-portfolio-app.git
 cd tcg-portfolio-app
 ```
 
-### 2. Configurare le Variabili d'Ambiente
-Crea un file `.env` nella radice del progetto:
+### 2. Avviare Postgres e Redis con Docker
+Dalla radice del progetto:
+```bash
+cp .env.example .env           # su Windows: copy .env.example .env
+docker compose up -d           # avvia PostgreSQL (5432) e Redis (6379)
+docker compose ps              # verifica che i servizi siano "healthy"
+docker compose down            # ferma i container (i dati restano nei volumi)
+docker compose down -v         # ferma e cancella anche i dati
+```
+
+### 3. Configurare le Variabili d'Ambiente
+Crea un file `.env` nella radice del progetto (oppure usa la copia di `.env.example`):
 ```env
 # Configurazione Database
 DATABASE_URL=postgresql://user:password@localhost:5432/tcg_db
