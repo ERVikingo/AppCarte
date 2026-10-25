@@ -40,6 +40,37 @@ carte, aggiunge quelle nuove e scrive il prezzo del giorno (se per oggi c'è gi�
 duplicare). Rilanciato ogni giorno, costruisce lo storico dei grafici. Un set in errore non ferma
 gli altri. Il lavoro è in [`app/importazione/cardtrader.py`](../importazione/cardtrader.py).
 
+### Aggiornamento automatico ogni giorno
+
+Il lavoro giornaliero (`app/lavori/import_giornaliero.py`) fa lo stesso import ma in modo adatto a
+girare da solo: prende un **blocco su Redis** (due esecuzioni non si sovrappongono) e **riprova una
+volta** i set andati in errore. Si usa in due modi:
+
+```bash
+python -m scripts.scheduler        # resta acceso e lo esegue ogni giorno all'ora stabilita
+python -m scripts.job_giornaliero  # lo esegue una volta e termina (per il cron di un hosting)
+```
+
+Impostazioni nel `.env` (tutte facoltative):
+
+| Variabile | Significato | Default |
+| :--- | :--- | :--- |
+| `IMPORT_ORARIO` | ora di esecuzione, formato `HH:MM` | `03:30` |
+| `IMPORT_FUSO` | fuso orario | `Europe/Rome` |
+| `IMPORT_GIOCHI` | giochi da aggiornare, separati da virgola | `one piece` |
+| `IMPORT_AL_AVVIO` | `true` = esegue subito all'avvio dello scheduler | `false` |
+
+Lo scheduler va tenuto acceso: sul PC finché non lo chiudi, in produzione come servizio sempre
+attivo (un "worker"). In alternativa si può far lanciare `job_giornaliero` al cron dell'hosting.
+Un errore in una esecuzione finisce nel log e non ferma lo scheduler.
+
+### Cache Redis
+
+Le chiamate a CardTrader passano da una cache su Redis (`REDIS_URL` nel `.env`): il catalogo
+resta 24 ore, le offerte 3 ore. Se un'importazione si interrompe e riparte, i set già scaricati
+arrivano dalla cache senza nuove richieste e senza rischiare i limiti di CardTrader. Se Redis non
+è acceso l'app funziona lo stesso, solo senza cache e senza blocco (c'è un avviso nel log).
+
 Le lingue di CardTrader (`jp`, `kr`, `zh-CN`) vengono tradotte nelle nostre (`ja`, `ko`, `zh`) con
 gli alias di `lingue.yaml`. Il riepilogo per lingua e condizione esclude carte gradate, bundle e
 prezzi non in euro (`app/prezzi/riepilogo.py`); gli outlier saranno compito del motore di stima.
