@@ -98,7 +98,8 @@ Decisioni prese per la prima versione, concentrata sul mercato italiano:
 | **Backend** | **Python + FastAPI** | Adatto a scraping e calcolo dei prezzi. |
 | **Database / cache** | **PostgreSQL** + **Redis** | In locale con Docker. |
 | **Hosting MVP** | Frontend su Vercel, backend e DB su servizio gestito (es. Railway/Render) | Piani gratuiti o economici, si scala dopo. |
-| **Mercato** | Solo Italia: `vinted.it` e `ebay.it` | Niente domini esteri, annunci con spedizione verso l'Italia. |
+| **Prezzo di base** | **CardTrader** (offerte da tutti i paesi, in euro) | Il mercato di base che fa il prezzo: nessun filtro sui venditori. |
+| **Mercato italiano** | `vinted.it` e `ebay.it` | Livello aggiuntivo: niente domini esteri, annunci con spedizione verso l'Italia. |
 
 Rimandati: piani a pagamento, AI Card Lab, installazione automatica.
 
