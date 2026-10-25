@@ -1,16 +1,188 @@
-# AppCarte
+# 🎴 TCG Portfolio Tracker & Market Intelligence Platform
 
-Descrizione breve del progetto.
+> Una piattaforma indipendente di tracciamento e valutazione di collezioni TCG e prodotti sigillati (*Pokémon*, *One Piece*, *Disney Lorcana*, ecc.), progettata per aggregare dati multi-mercato in Europa e fornire stime reali, trasparenti e calcolate al netto delle commissioni.
 
-## Come iniziare
+---
 
-1. Clonare il repository.
-2. Installare le dipendenze: `npm install` (o comando equivalente).
-3. Avviare l'ambiente di sviluppo: `npm start` (o comando equivalente).
+## 📌 Indice
 
-## Struttura del progetto
-- `src/`: Codice sorgente.
-- `assets/`: Immagini e file statici.
+1. [Visione del Progetto](#-visione-del-progetto)
+2. [Il Problema vs La Nostra Soluzione](#-il-problema-vs-la-nostra-soluzione)
+3. [Funzionalità Chiave](#-funzionalità-chiave)
+4. [Architettura Tecnica](#-architettura-tecnica)
+5. [Motore di Valutazione e Data Pipeline](#-motore-di-valutazione-e-data-pipeline)
+6. [Modulo AI & Computer Vision](#-modulo-ai--computer-vision)
+7. [Modello di Business & Piani](#-modello-di-business--piani)
+8. [Roadmap di Sviluppo](#-roadmap-di-sviluppo)
+9. [Installazione e Setup Locale](#-installazione-e-setup-locale)
+10. [Disclaimer Legale](#-disclaimer-legale)
 
-## Licenza
-Questo progetto è riservato.
+---
+
+## 🚀 Visione del Progetto
+
+Nel mercato attuale dei TCG, i collezionisti e gli investitori europei consultano piattaforme frammentate, prezzi sbilanciati su mercati statunitensi (dollari/TCGPlayer) e annunci privi di contestualizzazione geografica, di lingua e di condizione.
+
+Questa applicazione unisce i dati di mercato locali (**Cardmarket**, **CardTrader**, **eBay EU**) con lo storico degli acquisti personali dell'utente per fornire una **dashboard finanziaria granulare ($P\&L$)** e una stima trasparente del valore reale del portafoglio.
+
+---
+
+## ⚖️ Il Problema vs La Nostra Soluzione
+
+| Problema del Mercato | Impatto per il Collezionista | Soluzione dell'App |
+| :--- | :--- | :--- |
+| **Frammentazione dei prezzi** | Impossibile capire se un prezzo sia realistico per l’Europa. | Aggregazione di sorgenti europee con indicazione dell'intervallo di confidenza. |
+| **Ignorate lingua e condizioni** | Una carta in italiano ha valori e liquidità totalmente diversi dalla controparte inglese. | Filtraggio e pricing specifico per lingua (IT, EN, JP, DE, FR, ES) e condizione (NM, EX, GD, LP). |
+| **Confusione tra chiedi e venduto** | Gli annunci su eBay non corrispondono alle vendite concluse. | Separazione netta tra prezzi richiesti, transazioni reali e volumi di vendita. |
+| **Assenza di calcolo del margine netto** | Il valore teorico non corrisponde ai soldi incassati. | Stima del **ricavo netto potenziale** detratte le commissioni di vendita ($10\% - 13\%$) e le spedizioni. |
+| **Tracciamento manuale assente** | Nessuno traccia lo storico dei costi d'acquisto ($ROI$). | Registro delle transazioni: costo iniziale, spese accessorie, valore attuale e rendimento %. |
+
+---
+
+## 🛠 Funzionalità Chiave
+
+### 1. Gestione del Portafoglio ($P\&L$)
+* **Dashboard Finanziaria:** Tracciamento in tempo reale di Valore Totale, Costo di Acquisizione Totale, Profitto/Perdita Latente e Realizzato.
+* **Supporto Singole e Sealed Product:** Tracciamento separato per carte singole, bustine, box sigillati, case, tin e carte gradate (PSA, BGS, GRAAD, AP).
+* **Organizzazione Fisica:** Posizione salvabile per raccoglitori, scatole e cassette di sicurezza.
+
+### 2. Motore di Pricing & Trasparenza
+* **Stima con Intervallo di Confidenza:** Esempio: *Carta IT NM -> Stima € 100 (Fascia € 92 - € 108, Confidenza Alta)*.
+* **Tracciabilità delle Fonti:** Mostra la data dell'ultimo aggiornamento dati, il volume di copie sul mercato e la provenienza della quotazione.
+
+### 3. Strumenti Community & Utility
+* **Wishlist & Alert Prezzo:** Notifiche push quando una carta scende sotto una soglia prestabilita o viene rifornita nei negozi.
+* **Modalità Evento / Fiere:** Lista rapida di doppioni e cercati per agevolare gli scambi di persona durante gli eventi.
+* **Privacy by Design:** Impostazione predefinita con dati d'acquisto e valore totale strettamente privati.
+
+---
+
+## 🏗 Architettura Tecnica
+
+La piattaforma adotta un'architettura a microservizi modulari pensata per scalare sulle richieste di scraping e garantire alta velocità di rendering frontend.
+
+```text
+               ┌──────────────────────────────────────────┐
+               │   Frontend App (Next.js / React Native)   │
+               └────────────────────┬─────────────────────┘
+                                    │ REST / GraphQL / WebSockets
+               ┌────────────────────▼─────────────────────┐
+               │           API Gateway / Backend          │
+               │             (FastAPI / Python)           │
+               └─────────┬──────────────────────┬─────────┘
+                         │                      │
+       ┌─────────────────▼────┐           ┌─────▼─────────────────┐
+       │ PostgreSQL DB & Redis │           │ AI Visual & Grading   │
+       │ (Portfolio & Cache)  │           │ Engine (PyTorch/OpenCV)│
+       └──────────────────────┘           └───────────────────────┘
+                         ▲
+                         │ Worker Jobs (Celery / BullMQ)
+       ┌─────────────────┴────────────────────────────────┐
+       │             Data Ingestion & Scraping Pipeline   │
+       │  ┌────────────────────────┐ ┌─────────────────┐ │
+       │  │ Cardmarket Scraper     │ │ CardTrader API  │ │
+       │  │ (Playwright + Proxies) │ │ (v2 REST API)   │ │
+       │  └────────────────────────┘ └─────────────────┘ │
+       └──────────────────────────────────────────────────┘
+```
+
+---
+
+## 📊 Motore di Valutazione e Data Pipeline
+
+L'aggregazione dei dati segue un algoritmo di normalizzazione rigido per prevenire distorsioni causate da annunci fake o outlier:
+
+1. **Identificazione ed Estrazione:** Mappatura univoca di Set, Numero Carta, Rarià, Lingua e Finitura (Foil/Non-Foil).
+2. **Scarto Outlier & Normalizzazione:** Rimozione delle offerte fuori mercato (es. spedizioni anomale o lotti multipli non identificati). Uso della mediana pesata anziché della media aritmetica semplice per evitare distorsioni:
+   $$\text{Prezzo Stimato} = \text{Mediana}(\text{Prezzi Normalizzati})$$
+3. **Frequenza di Aggiornamento:** 
+   * **Prodotti Top/Monitorati:** Aggiornamento batch giornaliero.
+   * **Catalogo Generico:** Aggiornamento on-demand su richiesta dell'utente.
+
+---
+
+## 🤖 Modulo AI & Computer Vision (AI Card Lab)
+
+* **Riconoscimento Ottico (OCR & Layout Matching):** Riconoscimento rapido della carta tramite scatto fotografico fronte/retro, abbinando automaticamente set, numero e lingua.
+* **Pre-Grading & Centratura:** Analisi visiva della centratura dei bordi tramite segmentazione geometrica sub-pixel. 
+* **Scenari e Assistente Decisionale:** Generazione di scenari di mercato (Prudente, Centrale, Ottimistico) basati su volatilità e volumi recenti, esplicitando sempre l'incertezza dei dati.
+
+---
+
+## 💳 Modello di Business & Piani
+
+| Piano | Prezzo Ipotetico | Funzionalità Incluse |
+| :--- | :--- | :--- |
+| **Base / Free** | **€ 0 / mese** | Tracciamento collezione limitato, ricerca carte, stima essenziale di mercato, storico breve. |
+| **Plus** | **€ 4,99 - € 7,99 / mese** | Portafoglio illimitato, grafici P&L completi, alert prezzo, esportazione dati CSV, storico esteso. |
+| **Premium AI** | **€ 9,99 - € 14,99 / mese** | Crediti per scansione AI, analisi avanzata centratura/difetti, report previsionali di mercato. |
+| **Prime (Reseller/Trader)** | **€ 22,90 / mese** | Restock alert 24/7 su negozi online e bot di notifica arbitraggio in tempo reale. |
+
+---
+
+## 🗺️ Roadmap di Sviluppo
+
+```text
+[ Settimane 1-3 ]  ──► Validazione API/Scraping, studio dati e definizione database schema core.
+[ Settimane 4-6 ]  ──► Prototipo UX/UI (Bento Grid Dashboard, Schede Carte, Intervalli di Prezzo).
+[ Settimane 7-12 ] ──► MVP: Release limitata a 1 TCG principale (es. One Piece o Pokémon IT/EN).
+[ Post-Launch ]    ──► Integrazione scanner AI, sealed product estesi e sistema di alert restock.
+```
+
+---
+
+## 💻 Installazione e Setup Locale
+
+### Requisiti Prerequisiti
+* **Node.js** >= 18.x
+* **Python** >= 3.11
+* **PostgreSQL** & **Redis**
+* API Keys abilitate per i provider selezionati (OpenRouter / Anthropic)
+
+### 1. Clonare il Repository
+```bash
+git clone https://github.com/vostra-org/tcg-portfolio-app.git
+cd tcg-portfolio-app
+```
+
+### 2. Configurare le Variabili d'Ambiente
+Crea un file `.env` nella radice del progetto:
+```env
+# Configurazione Database
+DATABASE_URL=postgresql://user:password@localhost:5432/tcg_db
+REDIS_URL=redis://localhost:6379/0
+
+# Backend API & Auth
+SECRET_KEY=your_super_secret_jwt_key
+ENVIRONMENT=development
+
+# Provider LLM & AI Engine
+OPENROUTER_API_KEY=sk-or-v1-your-openrouter-key
+ANTHROPIC_API_KEY=sk-ant-api03-your-anthropic-key
+
+# Scraper & Data Pipeline
+CARDTRADER_TOKEN=your_cardtrader_api_token
+PROXY_POOL_URL=http://your-proxy-provider.com:8080
+```
+
+### 3. Avvio Backend (FastAPI)
+```bash
+cd backend
+python -m venv venv
+source venv/bin/activate # Su Windows: venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+### 4. Avvio Frontend (Next.js / React Native)
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+---
+
+## ⚖️ Disclaimer Legale
+
+**TCG Portfolio App** è un progetto indipendente e non è affiliato, sponsorizzato o associato a *The Pokémon Company*, *Nintendo*, *Bandai*, *Disney*, *Riot Games*, *Cardmarket (Sammelkartenmarkt GmbH)* o *CardTrader*. Tutti i marchi, i nomi delle carte e le immagini registrate appartengono ai rispettivi proprietari.
