@@ -207,3 +207,65 @@ def test_sezione_mancante(dati):
     del dati_senza["lingue"]["lingue"]
     with pytest.raises(ErroreRegole, match="manca"):
         costruisci_regole(dati_senza)
+
+
+# ---- Condizioni usate dalle fonti di dati (es. CardTrader) ----
+
+
+@pytest.mark.parametrize(
+    ("testo", "atteso"),
+    [
+        ("Near Mint", "NM"),
+        ("Mint", "NM"),  # MT confluisce in NM
+        ("Slightly Played", "EX"),
+        ("Moderately Played", "GD"),
+        ("Played", "LP"),
+        ("Heavily Played", "PL"),
+        ("Poor", "PO"),
+        ("  near   mint ", "NM"),
+        ("SLIGHTLY PLAYED", "EX"),
+    ],
+)
+def test_condizione_da_cardtrader(r, testo, atteso):
+    esito = r.condizione_da_fonte("cardtrader", testo)
+    assert esito.stato == "trovato"
+    assert esito.codice == atteso
+
+
+def test_la_stessa_parola_vale_diversamente_in_una_fonte_e_nel_testo_libero(r):
+    # "Played" per CardTrader è LP, nel testo di un annuncio è PL
+    assert r.condizione_da_fonte("cardtrader", "Played").codice == "LP"
+    assert r.riconosci_condizione("carta played").codice == "PL"
+
+
+@pytest.mark.parametrize("testo", ["", "Mint Plus", "ottime condizioni"])
+def test_condizione_di_fonte_sconosciuta(r, testo):
+    assert r.condizione_da_fonte("cardtrader", testo).stato == "assente"
+
+
+def test_fonte_sconosciuta(r):
+    assert r.condizione_da_fonte("altra-fonte", "Near Mint").stato == "assente"
+
+
+def test_fonte_con_codice_inesistente(dati):
+    dati["condizioni"]["fonti"]["cardtrader"]["Near Mint"] = "ZZ"
+    with pytest.raises(ErroreRegole, match="ZZ"):
+        costruisci_regole(dati)
+
+
+def test_fonte_con_testo_ripetuto(dati):
+    dati["condizioni"]["fonti"]["cardtrader"]["near  mint"] = "EX"
+    with pytest.raises(ErroreRegole, match="due volte"):
+        costruisci_regole(dati)
+
+
+def test_fonte_scritta_male(dati):
+    dati["condizioni"]["fonti"]["cardtrader"] = ["Near Mint", "NM"]
+    with pytest.raises(ErroreRegole, match="fonti"):
+        costruisci_regole(dati)
+
+
+def test_senza_sezione_fonti_le_regole_funzionano_lo_stesso(dati):
+    del dati["condizioni"]["fonti"]
+    regole_senza = costruisci_regole(dati)
+    assert regole_senza.condizione_da_fonte("cardtrader", "Near Mint").stato == "assente"

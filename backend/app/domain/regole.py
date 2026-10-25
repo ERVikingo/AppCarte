@@ -141,6 +141,7 @@ class Regole:
         self.lingue = [Lingua(**v) for v in d_lingue["lingue"]]
         self.condizioni = [Condizione(**v) for v in d_condizioni["condizioni"]]
         self.ambigui = [Ambiguo(**v) for v in d_condizioni.get("ambigui", [])]
+        self.condizioni_fonti: dict[str, dict[str, str]] = d_condizioni.get("fonti") or {}
         self.finiture = [Finitura(**v) for v in d_finiture["finiture"]]
         self.giochi = [Gioco(**v) for v in d_giochi["giochi"]]
 
@@ -166,6 +167,22 @@ class Regole:
         self._idx_condizioni = _Indice(voci_cond, "condizioni")
         self._idx_giochi = _Indice([(a, v.codice) for v in self.giochi for a in v.alias], "giochi")
         self._idx_finiture: dict[str | None, _Indice] = {}
+        self._cond_fonti = self._indicizza_fonti()
+
+    def _indicizza_fonti(self) -> dict[str, dict[str, str]]:
+        indice: dict[str, dict[str, str]] = {}
+        for fonte, voci in self.condizioni_fonti.items():
+            per_testo: dict[str, str] = {}
+            for testo, codice in voci.items():
+                chiave = normalizza_testo(str(testo))
+                if chiave in per_testo and per_testo[chiave] != codice:
+                    raise ErroreRegole(
+                        f"condizioni (fonti/{fonte}): '{testo}' compare due volte "
+                        "con codici diversi."
+                    )
+                per_testo[chiave] = codice
+            indice[fonte] = per_testo
+        return indice
 
     def _controlla(self) -> None:
         _codici_unici(self.lingue, "lingue")
@@ -193,6 +210,16 @@ class Regole:
                     )
         if len({v.ordine for v in self.condizioni}) != len(self.condizioni):
             raise ErroreRegole("condizioni: due condizioni hanno lo stesso 'ordine'.")
+        if not isinstance(self.condizioni_fonti, dict) or not all(
+            isinstance(voci, dict) for voci in self.condizioni_fonti.values()
+        ):
+            raise ErroreRegole("condizioni: 'fonti' deve elencare, per ogni fonte, testo: codice.")
+        for fonte, voci in self.condizioni_fonti.items():
+            for testo, codice in voci.items():
+                if codice not in cond:
+                    raise ErroreRegole(
+                        f"condizioni (fonti/{fonte}): '{testo}' punta a '{codice}', che non esiste."
+                    )
 
         gioco_codici = {v.codice for v in self.giochi}
         fin_codici = {v.codice for v in self.finiture}
@@ -262,6 +289,17 @@ class Regole:
             candidati=tuple(self._risolvi_condizione(c) for c in voce.candidati),
             alias=alias,
         )
+
+    def condizione_da_fonte(self, fonte: str, testo: str) -> Esito:
+        """La nostra condizione per il testo usato da una fonte di dati (es. "cardtrader").
+
+        Il confronto è esatto e vale solo per quella fonte (vedi `fonti` in condizioni.yaml).
+        Una condizione che confluisce in un'altra viene già risolta (Mint -> NM).
+        """
+        codice = self._cond_fonti.get(fonte, {}).get(normalizza_testo(testo or ""))
+        if codice is None:
+            return Esito(STATO_ASSENTE, alias=testo or None)
+        return Esito(STATO_TROVATO, codice=self._risolvi_condizione(codice), alias=testo)
 
     def riconosci_finitura(self, testo: str, gioco: str | None = None) -> Esito:
         if gioco not in self._idx_finiture:
