@@ -1,0 +1,35 @@
+# GIOCHI (TCG) SUPPORTATI
+#
+# Come modificare:
+#   - Attivare o disattivare un gioco: cambia "attivo".
+#   - Aggiungere un gioco: copia un blocco e scegli un codice breve senza spazi.
+#   - "finiture" elenca le finiture che esistono per quel gioco (codici di finiture.yaml).
+#
+# Campi:
+#   codice    Identificativo interno (non cambiarlo dopo che ci sono dati salvati).
+#   nome      Nome per esteso.
+#   attivo    true = disponibile nell'app.
+#   alias     Parole con cui i venditori nominano il gioco.
+#   finiture  Finiture esistenti per questo gioco.
+#
+# Il primo TCG dell'MVP va ancora scelto (Pokémon o One Piece): tieni "attivo: true"
+# solo sul gioco scelto.
+
+giochi:
+  - codice: pokemon
+    nome: Pokémon
+    attivo: true
+    alias: [pokemon, pkmn, pokemon tcg]
+    finiture: [normale, foil, reverse_holo]
+
+  - codice: onepiece
+    nome: One Piece Card Game
+    attivo: true
+    alias: [one piece, onepiece, one piece card game, opcg]
+    finiture: [normale, foil]
+
+  - codice: lorcana
+    nome: Disney Lorcana
+    attivo: false
+    alias: [lorcana, disney lorcana]
+    finiture: [normale, foil]
