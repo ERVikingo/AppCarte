@@ -9,7 +9,7 @@ di testo (YAML) pensati per essere **modificati a mano**, senza toccare il codic
 | File | Cosa contiene |
 | :--- | :--- |
 | `lingue.yaml` | Lingue (IT, EN, JP, DE, FR, ES...) e parole che i venditori usano per indicarle. |
-| `condizioni.yaml` | Scala delle condizioni (MT, NM, EX, GD, LP, PL, PO), parole usate nelle inserzioni e frasi ambigue. |
+| `condizioni.yaml` | Scala delle condizioni (MT, NM, EX, GD, LP, PL, PO), parole usate nelle inserzioni, frasi ambigue e corrispondenza con le condizioni di CardTrader. |
 | `finiture.yaml` | Finiture (normale, foil/holo, reverse holo) e relative parole. |
 | `giochi.yaml` | Giochi supportati (Pokémon, One Piece, Lorcana) e finiture che esistono per ciascuno. |
 | `identificativo.yaml` | Come si compone l'ID univoco di una carta (gioco, set, numero, lingua, finitura). |
@@ -42,6 +42,11 @@ Aggiungi `perfette condizioni` agli `alias` di NM in `condizioni.yaml`.
 Non metterla negli alias. Aggiungila in fondo a `condizioni.yaml`, sotto `ambigui`,
 con le condizioni possibili.
 
+**CardTrader (o un'altra fonte di dati) usa una condizione diversa da come la intendiamo**
+Cambia il codice a destra in `condizioni.yaml`, sotto `fonti`, e rilancia l'importazione
+(`python -m scripts.job_giornaliero`): i prezzi già salvati vengono aggiornati. Se la fonte
+inizia a usare una condizione nuova, l'importazione la segnala nel log come "senza corrispondenza".
+
 **Una nuova lingua**
 Copia un blocco di `lingue.yaml`, cambia `codice`, `etichetta`, `nome` e `alias`.
 
@@ -71,6 +76,9 @@ Copia un blocco di `giochi.yaml` e indica quali finiture esistono per quel gioco
   dentro gli ID delle carte. Si cambiano etichette, nomi e alias, non i codici.
 - **Modificare `identificativo.yaml` cambia gli ID** di tutte le carte e richiede una migrazione.
 - `MT` conta come `NM` (`confluisce_in`), quindi le carte "mint" non si dividono dalle "near mint".
+- **La stessa parola può valere cose diverse in fonti diverse.** "Played" per CardTrader è `LP`,
+  nel testo libero di un annuncio vale `PL`. Per questo la corrispondenza delle fonti sta in una
+  sezione separata (`fonti`), con confronto esatto, e non negli `alias`.
 
 ## Decisioni ancora aperte
 
@@ -78,6 +86,9 @@ Copia un blocco di `giochi.yaml` e indica quali finiture esistono per quel gioco
   tieni attivo solo quello scelto.
 - **Scala delle condizioni:** è quella di Cardmarket (MT, NM, EX, GD, LP, PL, PO) scritta a memoria
   e **da verificare** prima del lancio. La README parlava solo di NM, EX, GD, LP.
+- **Corrispondenza con CardTrader:** decisa allineando le due scale posizione per posizione
+  (Slightly Played = EX, Moderately Played = GD, Played = LP, Heavily Played = PL). È una
+  scelta e non un'equivalenza esatta: da rivedere se i prezzi di EX e GD sembrano strani.
 - **Comportamento di default** per lingua, condizione e finitura non indicate: oggi
   "sconosciuta". Valutare dopo i primi test sugli annunci reali.
 

@@ -5,6 +5,7 @@ nuove e scrive il prezzo del giorno (se esiste già per oggi lo aggiorna). Rilan
 costruisce lo storico per i grafici.
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -18,6 +19,8 @@ from app.domain.regole import Regole, normalizza_testo, regole
 from app.prezzi.riepilogo import riepiloga_offerte
 
 FONTE = "cardtrader"
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -55,6 +58,20 @@ def _codice_gioco(gioco_ct: dict, r: Regole) -> str:
 def _lingua_nostra(lingua_fonte: str, r: Regole) -> str:
     """Traduce il codice lingua della fonte (jp, kr, zh-CN) nel nostro (ja, ko, zh)."""
     return r.riconosci_lingua(lingua_fonte).codice or lingua_fonte.lower()
+
+
+def _condizione_nostra(originale: str, r: Regole, senza_corrispondenza: set[str]) -> str | None:
+    """Traduce la condizione di CardTrader (es. "Slightly Played") nella nostra (es. EX).
+
+    Se CardTrader non indica la condizione, o ne usa una che non conosciamo, il risultato è None
+    (nel secondo caso la condizione viene ricordata per segnalarla nel log).
+    """
+    if not originale:
+        return None
+    esito = r.condizione_da_fonte(FONTE, originale)
+    if esito.codice is None:
+        senza_corrispondenza.add(originale)
+    return esito.codice
 
 
 def _prima_proprieta(offerte: list[dict], chiave: str) -> str | None:
@@ -168,10 +185,12 @@ def importa_set(
             )
         )
     }
+    senza_corrispondenza: set[str] = set()
     for bp in blueprint:
         carta = carte[bp["id"]]
         for riepilogo in riepiloga_offerte(offerte.get(str(bp["id"]), [])):
             lingua = _lingua_nostra(riepilogo.lingua_fonte, r)
+            condizione = _condizione_nostra(riepilogo.condizione_originale, r, senza_corrispondenza)
             prezzo = esistenti.get((carta.id, lingua, riepilogo.condizione_originale))
             if prezzo is None:
                 db.add(
@@ -179,6 +198,7 @@ def importa_set(
                         carta=carta,
                         data=oggi,
                         lingua=lingua,
+                        condizione=condizione,
                         condizione_originale=riepilogo.condizione_originale,
                         fonte=FONTE,
                         n_offerte=riepilogo.n_offerte,
@@ -189,11 +209,18 @@ def importa_set(
                 )
                 risultato.prezzi_nuovi += 1
             else:
+                prezzo.condizione = condizione
                 prezzo.n_offerte = riepilogo.n_offerte
                 prezzo.prezzo_min = riepilogo.minimo
                 prezzo.prezzo_mediana = riepilogo.mediana
                 prezzo.prezzo_max = riepilogo.massimo
                 risultato.prezzi_aggiornati += 1
+    if senza_corrispondenza:
+        log.warning(
+            "Set %s: condizioni di CardTrader senza corrispondenza in condizioni.yaml (fonti): %s",
+            espansione["code"],
+            ", ".join(sorted(senza_corrispondenza)),
+        )
     db.flush()
     return risultato
 

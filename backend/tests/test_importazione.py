@@ -167,7 +167,7 @@ def test_prezzi_per_lingua_e_condizione_con_codici_nostri(db):
     assert prezzo(db, "OP01-051", "zh").prezzo_mediana == Decimal("0.40")  # zh-CN -> zh
     assert prezzo(db, "OP01-051", "en", "Slightly Played").prezzo_mediana == Decimal("2.50")
     assert prezzo(db, "OP01-051", "en").fonte == "cardtrader"
-    assert prezzo(db, "OP01-051", "en").condizione is None  # corrispondenza ancora da decidere
+    assert prezzo(db, "OP01-051", "en").condizione == "NM"
 
 
 def test_rilanciare_lo_stesso_giorno_non_duplica_e_aggiorna(db):
@@ -269,3 +269,43 @@ def test_senza_categoria_carte_singole_si_ferma(db):
     with pytest.raises(ErroreCardTrader, match="Single Card"):
         importa_gioco(SenzaCategoria(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
     assert conta(db, Carta) == 0
+
+
+def test_la_condizione_nostra_deriva_dalla_scala_di_cardtrader(db):
+    importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    assert prezzo(db, "OP01-051", "en", "Near Mint").condizione == "NM"
+    assert prezzo(db, "OP01-051", "en", "Slightly Played").condizione == "EX"
+
+
+def test_rilanciando_si_aggiornano_anche_i_prezzi_gia_salvati(db):
+    importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    for riga in db.scalars(select(PrezzoGiornaliero)):
+        riga.condizione = None
+    db.commit()
+
+    importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    assert prezzo(db, "OP01-051", "en", "Slightly Played").condizione == "EX"
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(PrezzoGiornaliero)
+            .where(PrezzoGiornaliero.condizione.is_(None))
+        )
+        == 0
+    )
+
+
+def test_condizione_sconosciuta_resta_vuota_e_viene_segnalata(db, caplog):
+    nuove = {"1": [offerta(100, condizione="Mint Plus Plus")], "2": [], "3": []}
+    with caplog.at_level("WARNING"):
+        importa_gioco(ClientFinto(BLUEPRINT, nuove), db, "one piece", oggi=OGGI)
+    assert prezzo(db, "OP01-051", "en", "Mint Plus Plus").condizione is None
+    assert "Mint Plus Plus" in caplog.text
+
+
+def test_offerta_senza_condizione_non_e_un_avviso(db, caplog):
+    nuove = {"1": [offerta(100, condizione="")], "2": [], "3": []}
+    with caplog.at_level("WARNING"):
+        importa_gioco(ClientFinto(BLUEPRINT, nuove), db, "one piece", oggi=OGGI)
+    assert prezzo(db, "OP01-051", "en", "").condizione is None
+    assert "senza corrispondenza" not in caplog.text

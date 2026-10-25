@@ -113,3 +113,26 @@ ambigui:
     candidati: [LP, PL]
   - termine: usate
     candidati: [LP, PL]
+
+# Come le FONTI DI DATI scrivono le condizioni, e a quale delle nostre corrispondono.
+#
+# Qui il confronto è esatto (maiuscole, accenti e punteggiatura ignorati) e vale solo per la
+# fonte indicata. Non va mischiato con gli "alias" sopra, che servono a leggere il testo libero
+# degli annunci: la stessa parola può voler dire cose diverse. Per esempio "Played" per
+# CardTrader è LP, mentre nel testo di un annuncio vale PL.
+#
+# Come modificare: cambia il codice a destra (uno di quelli sopra) e rilancia l'importazione:
+# i prezzi già salvati vengono aggiornati. Una condizione nuova che una fonte inizia a usare e che
+# manca qui resta senza corrispondenza e finisce nel log come avviso.
+#
+# Scala CardTrader allineata posizione per posizione alla scala Cardmarket. Scelta da rivedere
+# se emergono differenze di significato per EX/GD (Slightly/Moderately Played).
+fonti:
+  cardtrader:
+    Mint: MT # MT conta come NM (vedi confluisce_in)
+    Near Mint: NM
+    Slightly Played: EX
+    Moderately Played: GD
+    Played: LP
+    Heavily Played: PL
+    Poor: PO
