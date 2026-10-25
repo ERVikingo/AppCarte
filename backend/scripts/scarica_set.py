@@ -58,20 +58,37 @@ def _prezzi_euro(offerte: list[dict]) -> list[float]:
     ]
 
 
-def riassumi(
-    blueprint: list[dict], offerte_tutte: dict[str, list[dict]], offerte_it: dict[str, list[dict]]
-) -> dict:
-    """Numeri utili per capire quanto è ricco il set e che dati arrivano."""
-    piatte = [o for lista in offerte_tutte.values() for o in lista]
-    piatte_it = [o for lista in offerte_it.values() for o in lista]
+def _statistiche_prezzi(prezzi: list[float]) -> dict:
+    return {
+        "n": len(prezzi),
+        "min": min(prezzi) if prezzi else None,
+        "mediana": statistics.median(prezzi) if prezzi else None,
+        "max": max(prezzi) if prezzi else None,
+    }
+
+
+def riassumi(blueprint: list[dict], offerte: dict[str, list[dict]]) -> dict:
+    """Numeri utili per capire quanto è ricco il set e che dati arrivano.
+
+    Le offerte sono quelle di tutti i paesi: è il mercato di base che fa il prezzo.
+    """
+    piatte = [o for lista in offerte.values() for o in lista]
     props = [_proprieta(o) for o in piatte]
-    prezzi_it = _prezzi_euro(piatte_it)
+    near_mint_singole = [
+        o
+        for o in piatte
+        if not o.get("graded")
+        and (o.get("bundle_size") or 1) == 1
+        and (o.get("properties_hash") or {}).get("condition") == "Near Mint"
+    ]
+    prezzi_per_lingua: dict[str, list[float]] = {}
+    for o in near_mint_singole:
+        lingua = _proprieta(o)["lingua"] or "?"
+        prezzi_per_lingua.setdefault(lingua, []).extend(_prezzi_euro([o]))
     return {
         "carte": len(blueprint),
-        "carte_con_offerte": sum(1 for v in offerte_tutte.values() if v),
-        "carte_con_offerte_it": sum(1 for v in offerte_it.values() if v),
+        "carte_con_offerte": sum(1 for v in offerte.values() if v),
         "offerte": len(piatte),
-        "offerte_it": len(piatte_it),
         "valute": dict(Counter(o.get("price", {}).get("currency") for o in piatte)),
         "lingue": dict(Counter(p["lingua"] for p in props)),
         "condizioni": dict(Counter(p["condizione"] for p in props)),
@@ -79,10 +96,9 @@ def riassumi(
         "paesi_venditori": dict(Counter((o.get("user") or {}).get("country_code") for o in piatte)),
         "gradate": sum(1 for o in piatte if o.get("graded")),
         "bundle": sum(1 for o in piatte if (o.get("bundle_size") or 1) > 1),
-        "prezzo_it_eur": {
-            "min": min(prezzi_it) if prezzi_it else None,
-            "mediana": statistics.median(prezzi_it) if prezzi_it else None,
-            "max": max(prezzi_it) if prezzi_it else None,
+        "prezzi_near_mint_eur_per_lingua": {
+            lingua: _statistiche_prezzi(prezzi)
+            for lingua, prezzi in sorted(prezzi_per_lingua.items())
         },
         "chiavi_proprieta": sorted({k for o in piatte for k in (o.get("properties_hash") or {})}),
     }
@@ -114,14 +130,12 @@ def main(argv: list[str] | None = None) -> int:
         espansione = trova_set(espansioni, args.set_richiesto)
         print(f"Scarico {espansione['name']} ({espansione['code']}) di {nome_gioco}...")
         blueprint = ct.blueprint(espansione["id"])
-        offerte_tutte = ct.offerte(expansion_id=espansione["id"])
-        offerte_it = ct.offerte(expansion_id=espansione["id"], lingua="it")
+        offerte = ct.offerte(expansion_id=espansione["id"])
 
     cartella = CARTELLA_DATI / normalizza_testo(nome_gioco).replace(" ", "_") / espansione["code"]
     _salva(cartella / "blueprints.json", blueprint)
-    _salva(cartella / "offerte_tutte.json", offerte_tutte)
-    _salva(cartella / "offerte_it.json", offerte_it)
-    riepilogo = riassumi(blueprint, offerte_tutte, offerte_it)
+    _salva(cartella / "offerte.json", offerte)
+    riepilogo = riassumi(blueprint, offerte)
     _salva(cartella / "riepilogo.json", riepilogo)
 
     print(json.dumps(riepilogo, ensure_ascii=False, indent=2))

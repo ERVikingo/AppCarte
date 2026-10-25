@@ -132,12 +132,15 @@ def test_riassumi():
         "1": [offerta("IT", 100), offerta("DE", 300, lingua="jp"), offerta("IT", 500, graded=True)],
         "2": [],
     }
-    it = {"1": [offerta("IT", 100, lingua="it"), offerta("IT", 300, lingua="it")], "2": []}
-    r = riassumi(blueprint, tutte, it)
+    r = riassumi(blueprint, tutte)
     assert r["carte"] == 2
     assert r["carte_con_offerte"] == 1
     assert r["offerte"] == 3
     assert r["paesi_venditori"] == {"IT": 2, "DE": 1}
     assert r["lingue"] == {"en": 2, "jp": 1}
     assert r["gradate"] == 1
-    assert r["prezzo_it_eur"] == {"min": 1.0, "mediana": 2.0, "max": 3.0}
+    # Solo Near Mint non gradate e non in bundle, di tutti i paesi, divise per lingua
+    assert r["prezzi_near_mint_eur_per_lingua"] == {
+        "en": {"n": 1, "min": 1.0, "mediana": 1.0, "max": 1.0},
+        "jp": {"n": 1, "min": 3.0, "mediana": 3.0, "max": 3.0},
+    }
