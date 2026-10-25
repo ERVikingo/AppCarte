@@ -1,0 +1,78 @@
+# LINGUE DELLE CARTE
+#
+# Come modificare:
+#   - Aggiungere una lingua: copia un blocco "- codice: ..." e cambia i valori.
+#   - Aggiungere una parola che i venditori usano: aggiungila a "alias".
+#   - Disattivare una lingua: metti "attiva: false" (viene riconosciuta ma l'app non la usa).
+#
+# Campi:
+#   codice     Identificativo interno, usato nel database e negli ID delle carte.
+#              NON cambiarlo dopo che ci sono dati salvati.
+#   etichetta  Come la vede l'utente nell'app (es. JP).
+#   nome       Nome per esteso.
+#   attiva     true = usata nell'app, false = riconosciuta ma ignorata.
+#   alias      Parole/sigle che compaiono negli annunci di Vinted/eBay.
+#              Maiuscole, accenti e punteggiatura sono ignorati (scrivi tutto in minuscolo).
+#              Se due lingue hanno lo stesso alias il controllo automatico segnala l'errore.
+#
+# Cosa fare se l'annuncio non indica la lingua:
+#   sconosciuta  l'annuncio resta ma la lingua risulta "non indicata" (decide il motore di stima)
+#   scarta       l'annuncio viene ignorato
+se_non_indicata: sconosciuta
+
+lingue:
+  - codice: it
+    etichetta: IT
+    nome: Italiano
+    attiva: true
+    alias: [italiano, italiana, italiane, ita, it, italian]
+
+  - codice: en
+    etichetta: EN
+    nome: Inglese
+    attiva: true
+    alias: [inglese, english, eng, en]
+
+  - codice: ja
+    etichetta: JP
+    nome: Giapponese
+    attiva: true
+    alias: [giapponese, japanese, jpn, jp, jap, ja]
+
+  - codice: de
+    etichetta: DE
+    nome: Tedesco
+    attiva: true
+    alias: [tedesco, tedesca, german, deutsch, ger, deu, de]
+
+  - codice: fr
+    etichetta: FR
+    nome: Francese
+    attiva: true
+    alias: [francese, french, francais, francaise, fra, fr]
+
+  - codice: es
+    etichetta: ES
+    nome: Spagnolo
+    attiva: true
+    alias: [spagnolo, spagnola, spanish, espanol, espanola, esp, spa, es]
+
+  # Lingue riconosciute ma non ancora usate nell'app.
+  - codice: ko
+    etichetta: KO
+    nome: Coreano
+    attiva: false
+    alias: [coreano, coreana, korean, kor, ko]
+
+  - codice: zh
+    etichetta: ZH
+    nome: Cinese
+    attiva: false
+    # "chi" è volutamente assente: in italiano è una parola comune.
+    alias: [cinese, chinese, cn, zh]
+
+  - codice: pt
+    etichetta: PT
+    nome: Portoghese
+    attiva: false
+    alias: [portoghese, portuguese, por, pt]

@@ -1,0 +1,115 @@
+# CONDIZIONI DELLE CARTE
+#
+# Scala usata da Cardmarket (dalla migliore alla peggiore):
+#   MT Mint, NM Near Mint, EX Excellent, GD Good, LP Light Played, PL Played, PO Poor.
+# DA VERIFICARE con Cardmarket prima del lancio.
+#
+# Come modificare:
+#   - Una parola che i venditori usano per una condizione: aggiungila agli "alias" di quella condizione.
+#   - Una parola che può voler dire due condizioni diverse: mettila in "ambigui" in fondo al file.
+#   - Escludere una condizione dall'app: "attiva: false". Con "confluisce_in" le sue carte
+#     vengono contate come un'altra condizione (es. MT conta come NM).
+#
+# Campi:
+#   codice         Identificativo interno (non cambiarlo dopo che ci sono dati salvati).
+#   nome           Nome per esteso.
+#   descrizione    Spiegazione per chi lavora al progetto.
+#   ordine         1 = migliore, numero più alto = peggiore.
+#   attiva         true = usata nell'app.
+#   confluisce_in  (facoltativo) codice della condizione in cui viene contata.
+#   alias          Parole usate negli annunci (minuscole, senza accenti, punteggiatura ignorata).
+#                  Vince sempre l'alias più lungo: "come nuova" batte "nuova".
+#
+# ATTENZIONE: non usare alias troppo corti o che compaiono nei nomi delle carte.
+# "ex" è volutamente assente: molte carte Pokémon si chiamano "... EX" e verrebbero
+# scambiate per la condizione Excellent.
+
+# Cosa fare se l'annuncio non indica la condizione:
+#   sconosciuta  l'annuncio resta ma la condizione risulta "non indicata"
+#   scarta       l'annuncio viene ignorato
+se_non_indicata: sconosciuta
+
+# Cosa fare con le frasi ambigue (vedi "ambigui" in fondo):
+#   conservativa  si usa la peggiore tra le condizioni possibili (stima più prudente)
+#   scarta        l'annuncio viene ignorato
+se_ambigua: conservativa
+
+condizioni:
+  - codice: MT
+    nome: Mint
+    descrizione: Perfetta, mai giocata, neanche da bustina.
+    ordine: 1
+    attiva: false
+    confluisce_in: NM
+    # "gem mint" è volutamente assente: compare nelle carte gradate (es. PSA 10 Gem Mint).
+    alias: [mint, mint condition]
+
+  - codice: NM
+    nome: Near Mint
+    descrizione: Praticamente perfetta, al massimo un difetto minimo quasi invisibile.
+    ordine: 2
+    attiva: true
+    alias:
+      - near mint
+      - nm
+      - nm m
+      - come nuova
+      - come nuove
+      - pari al nuovo
+      - perfette condizioni
+      - perfetta
+      - condizioni perfette
+      - pack fresh
+      - nuova
+      - nuove
+
+  - codice: EX
+    nome: Excellent
+    descrizione: Segni lievissimi, ad esempio qualche piccolo difetto sugli angoli o sui bordi.
+    ordine: 3
+    attiva: true
+    alias: [excellent, eccellente, eccellenti condizioni, condizioni ex, cond ex, ex condition]
+
+  - codice: GD
+    nome: Good
+    descrizione: Usura visibile ma ancora in buono stato.
+    ordine: 4
+    attiva: true
+    alias: [good, gd, good condition]
+
+  - codice: LP
+    nome: Light Played
+    descrizione: Segni di gioco leggeri e diffusi.
+    ordine: 5
+    attiva: true
+    alias: [light played, lightly played, lp, leggermente giocata, leggermente usata]
+
+  - codice: PL
+    nome: Played
+    descrizione: Segni di gioco evidenti.
+    ordine: 6
+    attiva: true
+    alias: [played, moderately played, pl, mp, giocata, molto giocata]
+
+  - codice: PO
+    nome: Poor
+    descrizione: Molto rovinata o danneggiata, ma ancora riconoscibile.
+    ordine: 7
+    attiva: true
+    alias: [poor, damaged, dmg, danneggiata, rovinata, molto rovinata, scadente]
+
+# Frasi che possono voler dire più condizioni. Non sono mai assegnate a una sola condizione
+# senza avvisare: si applica la regola "se_ambigua" qui sopra.
+ambigui:
+  - termine: ottime condizioni
+    candidati: [NM, EX]
+  - termine: ottimo stato
+    candidati: [NM, EX]
+  - termine: buone condizioni
+    candidati: [EX, GD]
+  - termine: buono stato
+    candidati: [EX, GD]
+  - termine: usata
+    candidati: [LP, PL]
+  - termine: usate
+    candidati: [LP, PL]

@@ -1,0 +1,23 @@
+# IDENTIFICATIVO UNIVOCO DI UNA CARTA (variante)
+#
+# Una "variante" è una carta precisa: gioco + set + numero + lingua + finitura.
+# Esempio con le regole attuali:  pokemon:sv3:125:it:normale
+#
+# Come modificare:
+#   - Cambiare l'ordine o i campi: modifica l'elenco "campi".
+#   - Campi disponibili: gioco, set, numero, rarita, lingua, finitura.
+#
+# Nota: la rarità di norma è già determinata da set + numero, quindi non la includiamo.
+# Se vuoi comunque inserirla, aggiungi "rarita" all'elenco.
+#
+# ATTENZIONE: cambiare questo file dopo che ci sono dati salvati cambia gli ID e richiede
+# una migrazione del database.
+
+separatore: ":"
+
+campi:
+  - gioco
+  - set
+  - numero
+  - lingua
+  - finitura

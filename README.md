@@ -102,6 +102,12 @@ Decisioni prese per la prima versione, concentrata sul mercato italiano:
 
 Rimandati: piani a pagamento, AI Card Lab, installazione automatica.
 
+### Regole di dominio (lingua, condizione, finitura)
+
+Le regole che identificano una carta sono in file YAML modificabili a mano:
+[`backend/app/domain/dati/`](backend/app/domain/dati/LEGGIMI.md). La guida spiega come
+cambiarle e come controllare che siano ancora valide (`pytest tests/test_regole.py`).
+
 ---
 
 ## 📊 Motore di Valutazione e Data Pipeline

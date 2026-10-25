@@ -1,0 +1,45 @@
+# FINITURE DELLE CARTE
+#
+# La finitura è l'aspetto della superficie: normale (non foil), foil/holo, reverse holo...
+# Cambia moltissimo il prezzo, quindi va riconosciuta con cura.
+#
+# Come modificare:
+#   - Una nuova parola usata nelle inserzioni: aggiungila agli "alias".
+#   - Una nuova finitura: copia un blocco e cambia i valori.
+#   - Una finitura che esiste solo per alcuni giochi: elenca i giochi in "giochi"
+#     (usa i codici di giochi.yaml). Se "giochi" non c'è, vale per tutti.
+#
+# Campi:
+#   codice   Identificativo interno (non cambiarlo dopo che ci sono dati salvati).
+#   nome     Nome per esteso.
+#   giochi   (facoltativo) giochi in cui esiste.
+#   alias    Parole usate negli annunci (minuscole, senza accenti, punteggiatura ignorata).
+#            Vince sempre l'alias più lungo: "non holo" e "reverse holo" battono "holo".
+#
+# Cosa fare se l'annuncio non indica la finitura:
+#   sconosciuta  l'annuncio resta ma la finitura risulta "non indicata"
+#   normale      si assume carta non foil (rischioso per le carte holo)
+#   scarta       l'annuncio viene ignorato
+se_non_indicata: sconosciuta
+
+finiture:
+  - codice: normale
+    nome: Normale (non foil)
+    alias:
+      - normale
+      - normal
+      - regular
+      - non foil
+      - no foil
+      - non holo
+      - no holo
+      - non olografica
+
+  - codice: foil
+    nome: Foil / Holo
+    alias: [foil, holo, holofoil, olografica, full foil]
+
+  - codice: reverse_holo
+    nome: Reverse Holo
+    giochi: [pokemon]
+    alias: [reverse holo, reverse, rev holo, reverse foil, holo inversa, olografica inversa]
