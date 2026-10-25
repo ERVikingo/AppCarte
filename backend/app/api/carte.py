@@ -1,0 +1,199 @@
+"""API di lettura: elenco set, ricerca carte e scheda carta con prezzi."""
+
+from collections.abc import Iterator
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
+
+from app.api.schemi import (
+    CartaDettaglio,
+    CartaInLista,
+    ListaCarte,
+    PrezzoRiga,
+    PuntoStorico,
+    SetConConteggio,
+    SetRiassunto,
+)
+from app.db.modelli import Carta, Gioco, PrezzoGiornaliero, SetCarte
+from app.db.sessione import nuova_sessione
+
+router = APIRouter(prefix="/api")
+
+CONDIZIONE_BASE = "NM"
+
+
+def get_db() -> Iterator[Session]:
+    with nuova_sessione() as db:
+        yield db
+
+
+def _ultimo_aggiornamento(db: Session) -> date | None:
+    return db.scalar(select(func.max(PrezzoGiornaliero.data)))
+
+
+def _migliori_nm(righe: list[PrezzoGiornaliero]) -> dict[str, PrezzoGiornaliero]:
+    """Per ogni lingua la riga Near Mint con più offerte (ce ne possono essere due: Mint e NM)."""
+    migliori: dict[str, PrezzoGiornaliero] = {}
+    for riga in righe:
+        attuale = migliori.get(riga.lingua)
+        if attuale is None or riga.n_offerte > attuale.n_offerte:
+            migliori[riga.lingua] = riga
+    return migliori
+
+
+def _come_testo_libero(testo: str) -> str:
+    """Rende innocui % e _ in un testo da cercare con LIKE."""
+    return testo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+@router.get("/set", response_model=list[SetConConteggio])
+def elenco_set(db: Session = Depends(get_db)):
+    righe = db.execute(
+        select(SetCarte, Gioco.codice, func.count(Carta.id))
+        .join(Gioco, Gioco.id == SetCarte.gioco_id)
+        .outerjoin(Carta, Carta.set_id == SetCarte.id)
+        .group_by(SetCarte.id, Gioco.codice)
+        .order_by(Gioco.codice, SetCarte.codice)
+    ).all()
+    return [
+        SetConConteggio(codice=s.codice, nome=s.nome, gioco=gioco, n_carte=n)
+        for s, gioco, n in righe
+    ]
+
+
+@router.get("/carte", response_model=ListaCarte)
+def cerca_carte(
+    q: str | None = Query(None, description="testo nel nome o nel codice carta"),
+    set: str | None = Query(None, description="codice del set, es. op01"),
+    con_prezzi: bool = Query(False, description="solo carte con almeno un prezzo"),
+    limite: int = Query(48, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    ultimo = _ultimo_aggiornamento(db)
+    filtro = select(Carta).join(SetCarte, SetCarte.id == Carta.set_id)
+    if q and q.strip():
+        modello = f"%{_come_testo_libero(q.strip())}%"
+        filtro = filtro.where(
+            Carta.nome.ilike(modello, escape="\\") | Carta.codice.ilike(modello, escape="\\")
+        )
+    if set:
+        filtro = filtro.where(func.lower(SetCarte.codice) == set.strip().lower())
+    if con_prezzi:
+        filtro = filtro.where(Carta.prezzi.any())
+
+    totale = db.scalar(select(func.count()).select_from(filtro.subquery()))
+    carte = db.scalars(
+        filtro.options(joinedload(Carta.set_carte))
+        .order_by(SetCarte.codice, Carta.codice, Carta.nome, Carta.id)
+        .limit(limite)
+        .offset(offset)
+    ).all()
+
+    prezzi_per_carta: dict[int, list[PrezzoGiornaliero]] = {}
+    if carte and ultimo:
+        for riga in db.scalars(
+            select(PrezzoGiornaliero).where(
+                PrezzoGiornaliero.carta_id.in_([c.id for c in carte]),
+                PrezzoGiornaliero.data == ultimo,
+                PrezzoGiornaliero.condizione == CONDIZIONE_BASE,
+            )
+        ):
+            prezzi_per_carta.setdefault(riga.carta_id, []).append(riga)
+
+    return ListaCarte(
+        totale=totale,
+        limite=limite,
+        offset=offset,
+        ultimo_aggiornamento=ultimo,
+        carte=[
+            CartaInLista(
+                id=c.id,
+                codice=c.codice,
+                nome=c.nome,
+                rarita=c.rarita,
+                versione=c.versione,
+                immagine_url=c.immagine_url,
+                set=SetRiassunto(codice=c.set_carte.codice, nome=c.set_carte.nome),
+                prezzi_nm={
+                    lingua: float(r.prezzo_mediana)
+                    for lingua, r in sorted(_migliori_nm(prezzi_per_carta.get(c.id, [])).items())
+                },
+            )
+            for c in carte
+        ],
+    )
+
+
+@router.get("/carte/{carta_id}", response_model=CartaDettaglio)
+def scheda_carta(carta_id: int, db: Session = Depends(get_db)):
+    carta = db.scalar(
+        select(Carta)
+        .where(Carta.id == carta_id)
+        .options(joinedload(Carta.set_carte).joinedload(SetCarte.gioco))
+    )
+    if carta is None:
+        raise HTTPException(status_code=404, detail="Carta non trovata")
+
+    tutti = db.scalars(
+        select(PrezzoGiornaliero)
+        .where(PrezzoGiornaliero.carta_id == carta.id)
+        .order_by(PrezzoGiornaliero.data, PrezzoGiornaliero.lingua)
+    ).all()
+    ultimo = max((p.data for p in tutti), default=None)
+
+    ordine_condizioni = {"NM": 0, "EX": 1, "GD": 2, "LP": 3, "PL": 4, "PO": 5}
+    ultimi = sorted(
+        (p for p in tutti if p.data == ultimo),
+        key=lambda p: (
+            p.lingua,
+            ordine_condizioni.get(p.condizione or "", 9),
+            p.condizione_originale,
+        ),
+    )
+
+    nm_per_giorno: dict[tuple[date, str], list[PrezzoGiornaliero]] = {}
+    for p in tutti:
+        if p.condizione == CONDIZIONE_BASE:
+            nm_per_giorno.setdefault((p.data, p.lingua), []).append(p)
+    storico = [
+        PuntoStorico(
+            data=giorno,
+            lingua=lingua,
+            mediana=float(migliore.prezzo_mediana),
+            n_offerte=migliore.n_offerte,
+        )
+        for (giorno, lingua), righe in sorted(nm_per_giorno.items())
+        for migliore in [max(righe, key=lambda r: r.n_offerte)]
+    ]
+
+    return CartaDettaglio(
+        id=carta.id,
+        codice=carta.codice,
+        nome=carta.nome,
+        rarita=carta.rarita,
+        versione=carta.versione,
+        immagine_url=carta.immagine_url,
+        set=SetRiassunto(codice=carta.set_carte.codice, nome=carta.set_carte.nome),
+        gioco=carta.set_carte.gioco.nome,
+        cardmarket_ids=carta.cardmarket_ids or [],
+        tcgplayer_id=carta.tcgplayer_id,
+        cardtrader_id=carta.cardtrader_id,
+        prezzi=[
+            PrezzoRiga(
+                data=p.data,
+                lingua=p.lingua,
+                condizione=p.condizione,
+                condizione_originale=p.condizione_originale,
+                fonte=p.fonte,
+                n_offerte=p.n_offerte,
+                minimo=float(p.prezzo_min),
+                mediana=float(p.prezzo_mediana),
+                massimo=float(p.prezzo_max),
+            )
+            for p in ultimi
+        ],
+        storico_nm=storico,
+    )

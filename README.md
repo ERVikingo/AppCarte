@@ -219,6 +219,18 @@ npm run lint           # controllo codice
 npm run format         # formattazione con Prettier
 ```
 
+### 5. Vedere le carte (interfaccia provvisoria)
+Con Postgres e Redis accesi (`docker compose up -d`), le tabelle create (`alembic upgrade head`) e i
+dati importati (`python -m scripts.job_giornaliero`), servono due terminali:
+
+```bash
+cd backend && uvicorn app.main:app --reload   # API su http://localhost:8000 (documentazione su /docs)
+cd frontend && npm run dev                    # pagina su http://localhost:3000
+```
+
+La pagina è volutamente brutta: serve a vedere i dati. Ha ricerca per nome o codice, filtro per set
+e una scheda per carta con i prezzi per lingua e condizione e il grafico Near Mint.
+
 ---
 
 ## ⚖️ Disclaimer Legale
