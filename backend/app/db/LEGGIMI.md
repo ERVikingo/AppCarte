@@ -26,6 +26,24 @@ Mancano ancora: utenti e portafoglio, prodotti sigillati.
 - **Venduto e in vendita non si mescolano.** Un vincolo del database accetta solo questi due stati.
 - **I prezzi sono in euro** (`valuta`), con due decimali.
 
+## Riempire il database
+
+Con Postgres acceso, le migrazioni applicate e il token CardTrader nel `.env`:
+
+```bash
+python -m scripts.importa_catalogo --set op01   # un solo set, per provare
+python -m scripts.importa_catalogo              # tutti i set di One Piece
+```
+
+Si può rilanciare quando si vuole, ed è pensato per girare **una volta al giorno**: aggiorna le
+carte, aggiunge quelle nuove e scrive il prezzo del giorno (se per oggi c'è già lo aggiorna, senza
+duplicare). Rilanciato ogni giorno, costruisce lo storico dei grafici. Un set in errore non ferma
+gli altri. Il lavoro è in [`app/importazione/cardtrader.py`](../importazione/cardtrader.py).
+
+Le lingue di CardTrader (`jp`, `kr`, `zh-CN`) vengono tradotte nelle nostre (`ja`, `ko`, `zh`) con
+gli alias di `lingue.yaml`. Il riepilogo per lingua e condizione esclude carte gradate, bundle e
+prezzi non in euro (`app/prezzi/riepilogo.py`); gli outlier saranno compito del motore di stima.
+
 ## Come si usa
 
 Dalla cartella `backend`, con Postgres acceso (`docker compose up -d` dalla radice del progetto):
