@@ -1,0 +1,271 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import create_engine, event, func, select
+from sqlalchemy.orm import Session
+
+from app.cardtrader.client import ErroreCardTrader
+from app.db.modelli import Base, Carta, Gioco, PrezzoGiornaliero, SetCarte
+from app.importazione.cardtrader import importa_gioco
+from app.prezzi.riepilogo import riepiloga_offerte
+
+OGGI = date(2026, 10, 25)
+
+
+def offerta(cent, lingua="en", condizione="Near Mint", graded=False, bundle=1, **proprieta):
+    props = {"onepiece_language": lingua, "condition": condizione, **proprieta}
+    return {
+        "price": {"cents": cent, "currency": "EUR"},
+        "graded": graded,
+        "bundle_size": bundle,
+        "properties_hash": props,
+    }
+
+
+class ClientFinto:
+    def __init__(self, blueprint, offerte, espansioni=None):
+        self._blueprint = blueprint
+        self._offerte = offerte
+        self._espansioni = espansioni or [
+            {"id": 3332, "game_id": 15, "code": "op01", "name": "OP-01: Romance Dawn"}
+        ]
+        self.offerte_per_set = {}
+
+    def giochi(self):
+        return [{"id": 15, "name": "One Piece", "display_name": "One Piece"}]
+
+    def espansioni(self):
+        return self._espansioni
+
+    def categorie(self, game_id=None):
+        return [
+            {"id": 192, "name": "One Piece Single Card"},
+            {"id": 194, "name": "One Piece Boosters"},
+        ]
+
+    def blueprint(self, expansion_id):
+        if isinstance(self._blueprint, Exception):
+            raise self._blueprint
+        return self._blueprint
+
+    def offerte(self, *, expansion_id=None, **_):
+        return self._offerte
+
+
+BLUEPRINT = [
+    {
+        "id": 1,
+        "category_id": 192,
+        "name": 'Eustass"Captain"Kid',
+        "version": "Fixed Reprint",
+        "image_url": "https://img/1.jpg",
+        "card_market_ids": [690858],
+        "tcg_player_id": 454575,
+        "fixed_properties": {"collector_number": "OP01-051", "onepiece_rarity": "Super Rare"},
+    },
+    # Nessuna proprietà fissa: codice e rarità arrivano dalle offerte
+    {"id": 2, "category_id": 192, "name": "Jack", "version": None, "fixed_properties": {}},
+    # Nessuna offerta e nessuna proprietà: la carta esiste lo stesso
+    {
+        "id": 3,
+        "category_id": 192,
+        "name": "Carta senza dati",
+        "version": "",
+        "fixed_properties": {},
+    },
+    # Una bustina: non è una carta singola e non va importata
+    {"id": 4, "category_id": 194, "name": "Booster OP-01", "version": None, "fixed_properties": {}},
+]
+
+OFFERTE = {
+    "1": [
+        offerta(100),
+        offerta(200),
+        offerta(300),
+        offerta(400),
+        offerta(50, lingua="jp"),
+        offerta(30, lingua="kr"),
+        offerta(40, lingua="zh-CN"),
+        offerta(999999, graded=True),  # gradata: esclusa
+        offerta(1, bundle=4),  # bundle: escluso
+        offerta(250, condizione="Slightly Played"),
+    ],
+    "2": [offerta(19, collector_number="OP01-102", onepiece_rarity="Rare")],
+    "3": [],
+    "4": [offerta(450, lingua="en")],
+}
+
+
+@pytest.fixture
+def db():
+    motore = create_engine("sqlite:///:memory:")
+
+    @event.listens_for(motore, "connect")
+    def abilita_chiavi_esterne(conn, _):
+        conn.execute("PRAGMA foreign_keys=ON")
+
+    Base.metadata.create_all(motore)
+    with Session(motore) as sessione:
+        yield sessione
+
+
+def conta(db, modello):
+    return db.scalar(select(func.count()).select_from(modello))
+
+
+def prezzo(db, codice, lingua, condizione="Near Mint", data=OGGI):
+    return db.scalar(
+        select(PrezzoGiornaliero)
+        .join(Carta)
+        .where(
+            Carta.codice == codice,
+            PrezzoGiornaliero.lingua == lingua,
+            PrezzoGiornaliero.condizione_originale == condizione,
+            PrezzoGiornaliero.data == data,
+        )
+    )
+
+
+def test_importa_gioco_set_e_carte(db):
+    risultato = importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    assert not risultato.errori
+    gioco = db.scalar(select(Gioco))
+    assert (gioco.codice, gioco.nome, gioco.cardtrader_id) == ("onepiece", "One Piece", 15)
+    assert db.scalar(select(SetCarte)).codice == "op01"
+    assert conta(db, Carta) == 3
+    kid = db.scalar(select(Carta).where(Carta.cardtrader_id == 1))
+    assert (kid.codice, kid.rarita, kid.versione) == ("OP01-051", "Super Rare", "Fixed Reprint")
+    assert kid.cardmarket_ids == [690858]
+    assert kid.tcgplayer_id == "454575"
+
+
+def test_codice_e_rarita_dalle_offerte_quando_mancano_le_proprieta_fisse(db):
+    importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    jack = db.scalar(select(Carta).where(Carta.cardtrader_id == 2))
+    assert (jack.codice, jack.rarita) == ("OP01-102", "Rare")
+
+
+def test_carta_senza_dati_viene_creata_lo_stesso(db):
+    importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    vuota = db.scalar(select(Carta).where(Carta.cardtrader_id == 3))
+    assert (vuota.codice, vuota.versione) == ("", None)
+    assert vuota.prezzi == []
+
+
+def test_prezzi_per_lingua_e_condizione_con_codici_nostri(db):
+    importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    en = prezzo(db, "OP01-051", "en")
+    assert (en.n_offerte, en.prezzo_min, en.prezzo_mediana, en.prezzo_max) == (
+        4,  # niente gradata e niente bundle
+        Decimal("1.00"),
+        Decimal("2.50"),
+        Decimal("4.00"),
+    )
+    assert prezzo(db, "OP01-051", "ja").prezzo_mediana == Decimal("0.50")  # jp -> ja
+    assert prezzo(db, "OP01-051", "ko").prezzo_mediana == Decimal("0.30")  # kr -> ko
+    assert prezzo(db, "OP01-051", "zh").prezzo_mediana == Decimal("0.40")  # zh-CN -> zh
+    assert prezzo(db, "OP01-051", "en", "Slightly Played").prezzo_mediana == Decimal("2.50")
+    assert prezzo(db, "OP01-051", "en").fonte == "cardtrader"
+    assert prezzo(db, "OP01-051", "en").condizione is None  # corrispondenza ancora da decidere
+
+
+def test_rilanciare_lo_stesso_giorno_non_duplica_e_aggiorna(db):
+    importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    carte, prezzi = conta(db, Carta), conta(db, PrezzoGiornaliero)
+
+    nuove = {**OFFERTE, "1": [offerta(500), offerta(700)]}
+    risultato = importa_gioco(ClientFinto(BLUEPRINT, nuove), db, "one piece", oggi=OGGI)
+
+    assert conta(db, Carta) == carte
+    assert conta(db, PrezzoGiornaliero) == prezzi + 0  # non cresce
+    assert risultato.set_importati[0].prezzi_nuovi == 0
+    assert prezzo(db, "OP01-051", "en").prezzo_mediana == Decimal("6.00")
+
+
+def test_un_nuovo_giorno_aggiunge_una_riga_per_lo_storico(db):
+    importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    prima = conta(db, PrezzoGiornaliero)
+    domani = date(2026, 10, 26)
+    nuove = {**OFFERTE, "1": [offerta(120)]}
+    importa_gioco(ClientFinto(BLUEPRINT, nuove), db, "one piece", oggi=domani)
+
+    # Il giorno dopo ogni gruppo con offerte (carta 1 in inglese e carta 2) ha una riga nuova
+    assert conta(db, PrezzoGiornaliero) == prima + 2
+    assert prezzo(db, "OP01-051", "en", data=OGGI).prezzo_mediana == Decimal("2.50")
+    assert prezzo(db, "OP01-051", "en", data=domani).prezzo_mediana == Decimal("1.20")
+
+
+def test_un_codice_gia_noto_non_viene_cancellato(db):
+    importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    senza_dati = [{**BLUEPRINT[0], "fixed_properties": {}}] + BLUEPRINT[1:]
+    importa_gioco(ClientFinto(senza_dati, {"1": [], "2": [], "3": []}), db, "one piece", oggi=OGGI)
+    kid = db.scalar(select(Carta).where(Carta.cardtrader_id == 1))
+    assert (kid.codice, kid.rarita) == ("OP01-051", "Super Rare")
+
+
+def test_un_set_in_errore_non_ferma_gli_altri(db):
+    class ClientConUnErrore(ClientFinto):
+        def blueprint(self, expansion_id):
+            if expansion_id == 1:
+                raise ErroreCardTrader("boom")
+            return super().blueprint(expansion_id)
+
+    espansioni = [
+        {"id": 1, "game_id": 15, "code": "aaa", "name": "Set rotto"},
+        {"id": 2, "game_id": 15, "code": "op01", "name": "OP-01"},
+    ]
+    risultato = importa_gioco(
+        ClientConUnErrore(BLUEPRINT, OFFERTE, espansioni), db, "one piece", oggi=OGGI
+    )
+    assert list(risultato.errori) == ["aaa"]
+    assert [s.codice for s in risultato.set_importati] == ["op01"]
+    assert conta(db, Carta) == 3
+
+
+def test_importa_un_solo_set(db):
+    espansioni = [
+        {"id": 1, "game_id": 15, "code": "op01", "name": "OP-01"},
+        {"id": 2, "game_id": 15, "code": "op02", "name": "OP-02"},
+    ]
+    risultato = importa_gioco(
+        ClientFinto(BLUEPRINT, OFFERTE, espansioni), db, "one piece", solo_set="OP02", oggi=OGGI
+    )
+    assert [s.codice for s in risultato.set_importati] == ["op02"]
+    with pytest.raises(ErroreCardTrader, match="non trovato"):
+        importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", solo_set="xx")
+
+
+def test_riepilogo_mediana_arrotondata_e_gruppi():
+    righe = riepiloga_offerte([offerta(100), offerta(201), offerta(100, lingua="jp")])
+    en = next(r for r in righe if r.lingua_fonte == "en")
+    assert (en.n_offerte, en.minimo, en.mediana, en.massimo) == (
+        2,
+        Decimal("1.00"),
+        Decimal("1.50"),  # 1.505 arrotondato al centesimo pari
+        Decimal("2.01"),
+    )
+    assert len(righe) == 2
+
+
+def test_riepilogo_ignora_valute_diverse_da_euro_e_offerte_senza_lingua():
+    usd = {**offerta(100), "price": {"cents": 100, "currency": "USD"}}
+    senza_lingua = {"price": {"cents": 100, "currency": "EUR"}, "properties_hash": {}}
+    assert riepiloga_offerte([usd, senza_lingua]) == []
+
+
+def test_le_bustine_e_gli_accessori_non_diventano_carte(db):
+    risultato = importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    assert conta(db, Carta) == 3
+    assert db.scalar(select(Carta).where(Carta.cardtrader_id == 4)) is None
+    assert risultato.set_importati[0].prodotti_saltati == 1
+
+
+def test_senza_categoria_carte_singole_si_ferma(db):
+    class SenzaCategoria(ClientFinto):
+        def categorie(self, game_id=None):
+            return [{"id": 194, "name": "One Piece Boosters"}]
+
+    with pytest.raises(ErroreCardTrader, match="Single Card"):
+        importa_gioco(SenzaCategoria(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    assert conta(db, Carta) == 0

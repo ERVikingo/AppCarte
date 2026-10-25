@@ -62,7 +62,7 @@ lingue:
     etichetta: KO
     nome: Coreano
     attiva: false
-    alias: [coreano, coreana, korean, kor, ko]
+    alias: [coreano, coreana, korean, kor, kr, ko]
 
   - codice: zh
     etichetta: ZH

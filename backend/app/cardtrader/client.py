@@ -116,8 +116,13 @@ class ClientCardTrader:
         """Tutte le espansioni (id, game_id, code, name)."""
         return self._get("/expansions")
 
+    def categorie(self, game_id: int | None = None) -> list[dict]:
+        """Le categorie di prodotto (carte singole, booster, sleeves...), anche per gioco."""
+        return self._get("/categories", {"game_id": game_id})
+
     def blueprint(self, expansion_id: int) -> list[dict]:
-        """Le carte di un'espansione, con immagine, ID Cardmarket/TCGplayer e proprietà."""
+        """Gli articoli di un'espansione (carte ma anche bustine, sleeves...), con immagine,
+        ID Cardmarket/TCGplayer e proprietà. La categoria dice se è una carta singola."""
         return self._get("/blueprints/export", {"expansion_id": expansion_id})
 
     # ---- Marketplace ----
