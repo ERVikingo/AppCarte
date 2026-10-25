@@ -7,15 +7,29 @@ secondo su `/marketplace/products`. Il client resta sotto il limite più stretto
 minima tra le richieste e, se riceve 429, aspetta e riprova.
 """
 
+import json
 import time
 from collections.abc import Callable
 from typing import Any
 
 import httpx
 
+from app.cache import CacheRedis
 from app.config import token_cardtrader
 
 URL_BASE = "https://api.cardtrader.com/api/v2"
+
+# Per quanto tempo (in secondi) teniamo in cache la risposta di ciascun endpoint.
+# Il catalogo cambia di rado; le offerte cambiano di continuo ma per uno storico giornaliero
+# basta una fotografia di poche ore fa, e la cache evita di riscaricare tutto se un'importazione
+# si interrompe e riparte.
+TTL_CACHE = {
+    "/games": 24 * 3600,
+    "/expansions": 24 * 3600,
+    "/categories": 24 * 3600,
+    "/blueprints/export": 24 * 3600,
+    "/marketplace/products": 3 * 3600,
+}
 
 
 class ErroreCardTrader(RuntimeError):
@@ -32,8 +46,10 @@ class ClientCardTrader:
         max_tentativi: int = 4,
         pausa_minima: float = 0.12,
         attendi: Callable[[float], None] = time.sleep,
+        cache: CacheRedis | None = None,
     ):
         self._token = token if token is not None else token_cardtrader()
+        self._cache = cache
         self._http = http or httpx.Client(timeout=60)
         self._url_base = url_base.rstrip("/")
         self._max_tentativi = max_tentativi
@@ -54,6 +70,21 @@ class ClientCardTrader:
         self.chiudi()
 
     def _get(self, percorso: str, params: dict[str, Any] | None = None) -> Any:
+        """Legge dalla cache se possibile, altrimenti da CardTrader (e poi salva in cache)."""
+        ttl = TTL_CACHE.get(percorso)
+        if self._cache is None or ttl is None:
+            return self._get_da_rete(percorso, params)
+        # La chiave non contiene mai il token: la cache vale per chiunque usi lo stesso account.
+        parametri = {k: v for k, v in sorted((params or {}).items()) if v is not None}
+        chiave = f"cardtrader:{percorso}:{json.dumps(parametri, sort_keys=True)}"
+        valore = self._cache.leggi(chiave)
+        if valore is not None:
+            return valore
+        valore = self._get_da_rete(percorso, params)
+        self._cache.scrivi(chiave, valore, ttl)
+        return valore
+
+    def _get_da_rete(self, percorso: str, params: dict[str, Any] | None = None) -> Any:
         parametri = {k: v for k, v in (params or {}).items() if v is not None}
         url = f"{self._url_base}{percorso}"
         intestazioni = {"Authorization": f"Bearer {self._token}"}
