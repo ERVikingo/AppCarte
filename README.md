@@ -88,11 +88,27 @@ La piattaforma adotta un'architettura a microservizi modulari pensata per scalar
 
 ---
 
+## 🧰 Stack Tecnico Scelto (MVP)
+
+Decisioni prese per la prima versione, concentrata sul mercato italiano:
+
+| Area | Scelta | Note |
+| :--- | :--- | :--- |
+| **Piattaforma** | Web responsive (**Next.js**) | Un solo codice per PC e telefono, nessuno store da approvare. App mobile in seguito. |
+| **Backend** | **Python + FastAPI** | Adatto a scraping e calcolo dei prezzi. |
+| **Database / cache** | **PostgreSQL** + **Redis** | In locale con Docker. |
+| **Hosting MVP** | Frontend su Vercel, backend e DB su servizio gestito (es. Railway/Render) | Piani gratuiti o economici, si scala dopo. |
+| **Mercato** | Solo Italia: `vinted.it` e `ebay.it` | Niente domini esteri, annunci con spedizione verso l'Italia. |
+
+Rimandati: piani a pagamento, AI Card Lab, installazione automatica.
+
+---
+
 ## 📊 Motore di Valutazione e Data Pipeline
 
 L'aggregazione dei dati segue un algoritmo di normalizzazione rigido per prevenire distorsioni causate da annunci fake o outlier:
 
-1. **Identificazione ed Estrazione:** Mappatura univoca di Set, Numero Carta, Rarià, Lingua e Finitura (Foil/Non-Foil).
+1. **Identificazione ed Estrazione:** Mappatura univoca di Set, Numero Carta, Rarità, Lingua e Finitura (Foil/Non-Foil).
 2. **Scarto Outlier & Normalizzazione:** Rimozione delle offerte fuori mercato (es. spedizioni anomale o lotti multipli non identificati). Uso della mediana pesata anziché della media aritmetica semplice per evitare distorsioni:
    $$\text{Prezzo Stimato} = \text{Mediana}(\text{Prezzi Normalizzati})$$
 3. **Frequenza di Aggiornamento:** 
@@ -170,15 +186,19 @@ PROXY_POOL_URL=http://your-proxy-provider.com:8080
 cd backend
 python -m venv venv
 source venv/bin/activate # Su Windows: venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload   # http://localhost:8000/health
+pytest                          # test
+ruff check . && ruff format .   # lint e formattazione
 ```
 
 ### 4. Avvio Frontend (Next.js / React Native)
 ```bash
 cd frontend
 npm install
-npm run dev
+npm run dev            # http://localhost:3000
+npm run lint           # controllo codice
+npm run format         # formattazione con Prettier
 ```
 
 ---
