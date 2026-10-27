@@ -60,7 +60,7 @@ _MOTIVI: list[tuple[str, re.Pattern[str]]] = [
     (
         "lotto",
         re.compile(
-            r"\b(lotto|lotti|stock|collezione|set completo|playset|bulk|bundle|carte varie|"
+            r"\b(lotto|lotti|lot|stock|collezione|set completo|playset|bulk|bundle|carte varie|"
             r"carte miste|mix|completo|completa|complete)\b"
         ),
     ),
@@ -90,6 +90,27 @@ def estrai_codici(titolo: str) -> list[str]:
         if codice not in visti:
             visti.append(codice)
     return visti
+
+
+# Indizi sulla versione di carta, per mostrare accanto agli annunci. Non decidono l'abbinamento.
+_INDIZI_VERSIONE: list[tuple[str, re.Pattern[str]]] = [
+    ("alt art", re.compile(r"\b(alt(?:ernate|ernative)?(?: art)?|aa|parallel)\b")),
+    ("manga", re.compile(r"\bmanga\b")),
+    ("wanted", re.compile(r"\bwanted\b")),
+    ("SP", re.compile(r"\bsp\b")),
+    ("SEC", re.compile(r"\b(sec|secret)\b")),
+    ("full art", re.compile(r"\bfull art\b")),
+    ("box topper", re.compile(r"\bbox topper\b")),
+    ("pre-errata", re.compile(r"\bpre ?errata\b")),
+    ("promo", re.compile(r"\bpromo\b")),
+    ("ristampa", re.compile(r"\b(reprint|ristampa)\b")),
+]
+
+
+def indizi_versione(titolo: str) -> list[str]:
+    """Parole del titolo che fanno pensare a una versione particolare (alt art, wanted...)."""
+    norm = normalizza_testo(titolo)
+    return [nome for nome, modello in _INDIZI_VERSIONE if modello.search(norm)]
 
 
 def _quantita(titolo_norm: str) -> int:

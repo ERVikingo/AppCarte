@@ -3,10 +3,48 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense } from "react";
-import { type CartaDettaglio, type PuntoStorico, etichettaLingua, euro } from "@/lib/api";
+import {
+  type CartaDettaglio,
+  type DettaglioVinted,
+  type PrezzoRiga,
+  type PuntoStorico,
+  MOTIVI_SCARTO,
+  dataOra,
+  differenza,
+  etichettaLingua,
+  euro,
+} from "@/lib/api";
 import { useDati } from "@/lib/useDati";
 
-const COLORI = ["#1d4ed8", "#dc2626", "#16a34a", "#9333ea", "#ea580c"];
+const COLORI = ["#4f46e5", "#dc2626", "#16a34a", "#9333ea", "#ea580c"];
+const CELLA = "border border-slate-200 px-2.5 py-1.5";
+
+function Sezione({
+  titolo,
+  nota,
+  children,
+}: {
+  titolo: string;
+  nota?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="mt-5 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 className="text-lg font-bold text-slate-900">{titolo}</h2>
+      {nota && <p className="mb-2 mt-0.5 text-xs text-slate-500">{nota}</p>}
+      {children}
+    </section>
+  );
+}
+
+function Dato({ etichetta, valore }: { etichetta: string; valore: string }) {
+  return (
+    <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2">
+      <div className="text-xs text-slate-500">{etichetta}</div>
+      <div className="text-lg font-bold text-slate-900">{valore}</div>
+    </div>
+  );
+}
 
 /** Linee del prezzo Near Mint nel tempo, una per lingua. Grezzo: serve solo a capire i dati. */
 function Grafico({ punti }: { punti: PuntoStorico[] }) {
@@ -24,11 +62,15 @@ function Grafico({ punti }: { punti: PuntoStorico[] }) {
     altezza - margine - (valore / (massimo || 1)) * (altezza - margine * 2);
 
   return (
-    <svg width={larghezza} height={altezza} className="border border-gray-400 bg-white">
-      <text x={4} y={margine - 8} fontSize={11} fill="#444">
+    <svg
+      width="100%"
+      viewBox={`0 0 ${larghezza} ${altezza}`}
+      className="max-w-xl rounded border border-slate-200 bg-white"
+    >
+      <text x={4} y={margine - 8} fontSize={11} fill="#475569">
         {euro(massimo)}
       </text>
-      <text x={4} y={altezza - margine + 4} fontSize={11} fill="#444">
+      <text x={4} y={altezza - margine + 4} fontSize={11} fill="#475569">
         0
       </text>
       {lingue.map((lingua, i) => {
@@ -51,11 +93,11 @@ function Grafico({ punti }: { punti: PuntoStorico[] }) {
           </g>
         );
       })}
-      <text x={margine} y={altezza - 8} fontSize={11} fill="#444">
+      <text x={margine} y={altezza - 8} fontSize={11} fill="#475569">
         {giorni[0]}
       </text>
       {giorni.length > 1 && (
-        <text x={larghezza - margine - 60} y={altezza - 8} fontSize={11} fill="#444">
+        <text x={larghezza - margine - 60} y={altezza - 8} fontSize={11} fill="#475569">
           {giorni[giorni.length - 1]}
         </text>
       )}
@@ -63,25 +105,215 @@ function Grafico({ punti }: { punti: PuntoStorico[] }) {
   );
 }
 
+function TabellaCardTrader({ prezzi }: { prezzi: PrezzoRiga[] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="border-collapse text-sm">
+        <thead>
+          <tr className="bg-slate-100 text-left">
+            {[
+              "Lingua",
+              "Condizione",
+              "Come la scrive CardTrader",
+              "Offerte",
+              "Minimo",
+              "Mediana",
+              "Massimo",
+            ].map((t) => (
+              <th key={t} className={CELLA}>
+                {t}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {prezzi.map((p) => (
+            <tr key={`${p.lingua}-${p.condizione_originale}`}>
+              <td className={`${CELLA} font-bold`}>{etichettaLingua(p.lingua)}</td>
+              <td className={CELLA}>{p.condizione ?? "?"}</td>
+              <td className={CELLA}>{p.condizione_originale || "—"}</td>
+              <td className={`${CELLA} text-right`}>{p.n_offerte}</td>
+              <td className={`${CELLA} text-right`}>{euro(p.minimo)}</td>
+              <td className={`${CELLA} bg-indigo-50 text-right font-bold`}>{euro(p.mediana)}</td>
+              <td className={`${CELLA} text-right`}>{euro(p.massimo)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Per ogni lingua: mediana Near Mint di CardTrader a fianco della mediana degli annunci Vinted. */
+function Confronto({ carta, vinted }: { carta: CartaDettaglio; vinted: DettaglioVinted }) {
+  const cardtrader = new Map<string, PrezzoRiga>();
+  for (const p of carta.prezzi) {
+    const attuale = cardtrader.get(p.lingua);
+    if (p.condizione === "NM" && (!attuale || p.n_offerte > attuale.n_offerte)) {
+      cardtrader.set(p.lingua, p);
+    }
+  }
+  const perLingua = new Map(vinted.per_lingua.filter((l) => l.lingua).map((l) => [l.lingua, l]));
+  const lingue = [...new Set([...cardtrader.keys(), ...perLingua.keys()])] as string[];
+  if (lingue.length === 0) return null;
+
+  return (
+    <Sezione
+      titolo="Confronto per lingua"
+      nota="CardTrader: mediana delle offerte Near Mint. Vinted: mediana degli annunci con il codice e la lingua nel titolo."
+    >
+      <div className="overflow-x-auto">
+        <table className="border-collapse text-sm">
+          <thead>
+            <tr className="bg-slate-100 text-left">
+              {["Lingua", "CardTrader NM", "Vinted", "Vinted rispetto a CardTrader"].map((t) => (
+                <th key={t} className={CELLA}>
+                  {t}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {lingue.map((lingua) => {
+              const ct = cardtrader.get(lingua);
+              const v = perLingua.get(lingua);
+              return (
+                <tr key={lingua}>
+                  <td className={`${CELLA} font-bold`}>{etichettaLingua(lingua)}</td>
+                  <td className={`${CELLA} text-right`}>
+                    {ct ? `${euro(ct.mediana)} (${ct.n_offerte} offerte)` : "—"}
+                  </td>
+                  <td className={`${CELLA} text-right`}>
+                    {v ? `${euro(v.mediana)} (${v.n_annunci} annunci)` : "—"}
+                  </td>
+                  <td className={`${CELLA} text-right font-semibold`}>
+                    {ct && v ? differenza(v.mediana, ct.mediana) : "—"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Sezione>
+  );
+}
+
+function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
+  const r = vinted.riassunto;
+  const scartati = Object.entries(vinted.scartati);
+  return (
+    <Sezione
+      titolo={`Annunci su Vinted.it con il codice ${vinted.codice}`}
+      nota="Prezzi richiesti dai venditori, non vendite concluse. Il codice vale per tutte le versioni della carta (Alternate Art, ristampe...): guarda gli indizi accanto a ogni annuncio. Elenco mostrato per controllare l'abbinamento, solo per uso privato."
+    >
+      {!r ? (
+        <p className="text-slate-500">
+          Nessun annuncio con questo codice
+          {vinted.ultima_passata ? ` (ultima passata: ${dataOra(vinted.ultima_passata)})` : ""}. Il
+          pilota legge un set alla volta e solo le pagine più recenti del catalogo.
+        </p>
+      ) : (
+        <>
+          <div className="grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-4">
+            <Dato etichetta="Annunci" valore={String(r.n_annunci)} />
+            <Dato etichetta="Più economico" valore={euro(r.minimo)} />
+            <Dato etichetta="Mediana" valore={euro(r.mediana)} />
+            <Dato etichetta="Più caro" valore={euro(r.massimo)} />
+          </div>
+          {scartati.length > 0 && (
+            <p className="mt-2 text-xs text-slate-500">
+              Esclusi dal conteggio:{" "}
+              {scartati.map(([motivo, n]) => `${n} ${MOTIVI_SCARTO[motivo] ?? motivo}`).join(", ")}.
+            </p>
+          )}
+
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="bg-slate-100 text-left">
+                  {["Prezzo", "Titolo", "Lingua", "Condizione (Vinted)", ""].map((t) => (
+                    <th key={t} className={CELLA}>
+                      {t}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {vinted.annunci.map((a) => (
+                  <tr key={a.url}>
+                    <td className={`${CELLA} whitespace-nowrap bg-teal-50 text-right font-bold`}>
+                      {euro(a.prezzo)}
+                    </td>
+                    <td className={CELLA}>
+                      {a.titolo}
+                      {a.indizi.map((indizio) => (
+                        <span
+                          key={indizio}
+                          className="ml-1.5 rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800"
+                        >
+                          {indizio}
+                        </span>
+                      ))}
+                    </td>
+                    <td className={`${CELLA} whitespace-nowrap`}>
+                      {a.lingua ? (
+                        etichettaLingua(a.lingua)
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className={CELLA}>{a.condizione ?? "—"}</td>
+                    <td className={`${CELLA} whitespace-nowrap`}>
+                      <a
+                        href={a.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-indigo-700 underline"
+                      >
+                        apri su Vinted
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            {vinted.n_annunci_mostrati < r.n_annunci
+              ? `Mostrati i ${vinted.n_annunci_mostrati} più economici su ${r.n_annunci}. `
+              : ""}
+            {vinted.ultima_passata
+              ? `Ultima passata del pilota: ${dataOra(vinted.ultima_passata)}.`
+              : ""}
+          </p>
+        </>
+      )}
+    </Sezione>
+  );
+}
+
 function Dettaglio({ carta }: { carta: CartaDettaglio }) {
   const giorni = new Set(carta.storico_nm.map((p) => p.data));
   return (
     <div>
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap gap-5 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
         {carta.immagine_url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={carta.immagine_url} alt={carta.nome} className="w-60 border border-gray-400" />
+          <img src={carta.immagine_url} alt={carta.nome} className="w-56 rounded-lg shadow" />
         ) : (
-          <div className="h-80 w-60 bg-gray-300" />
+          <div className="h-80 w-56 rounded-lg bg-slate-200" />
         )}
-        <div>
-          <div className="font-mono text-gray-600">{carta.codice || "(senza codice)"}</div>
-          <h1 className="text-2xl font-bold">{carta.nome}</h1>
-          <div>{[carta.rarita, carta.versione].filter(Boolean).join(" · ")}</div>
-          <div className="mt-2 text-sm">
+        <div className="min-w-0 flex-1">
+          <div className="font-mono text-slate-500">{carta.codice || "(senza codice)"}</div>
+          <h1 className="text-3xl font-bold leading-tight text-slate-900">{carta.nome}</h1>
+          <div className="mt-1 text-slate-700">
+            {[carta.rarita, carta.versione].filter(Boolean).join(" · ")}
+          </div>
+          <div className="mt-2 text-sm text-slate-500">
             {carta.gioco} · {carta.set.nome}
           </div>
-          <dl className="mt-3 text-sm text-gray-700">
+          <dl className="mt-4 space-y-0.5 text-xs text-slate-500">
             <div>ID CardTrader: {carta.cardtrader_id ?? "—"}</div>
             <div>ID Cardmarket: {carta.cardmarket_ids.join(", ") || "—"}</div>
             <div>ID TCGplayer: {carta.tcgplayer_id ?? "—"}</div>
@@ -89,71 +321,34 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
         </div>
       </div>
 
-      <h2 className="mt-6 text-lg font-bold">
-        Prezzi {carta.prezzi[0] ? `al ${carta.prezzi[0].data}` : ""}
-      </h2>
-      {carta.prezzi.length === 0 ? (
-        <p className="text-gray-600">Nessuna offerta per questa carta.</p>
-      ) : (
-        <>
-          <table className="mt-1 border-collapse text-sm">
-            <thead>
-              <tr className="bg-gray-200 text-left">
-                {[
-                  "Lingua",
-                  "Condizione",
-                  "Come la scrive CardTrader",
-                  "Offerte",
-                  "Minimo",
-                  "Mediana",
-                  "Massimo",
-                ].map((t) => (
-                  <th key={t} className="border border-gray-400 px-2 py-1">
-                    {t}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {carta.prezzi.map((p) => (
-                <tr key={`${p.lingua}-${p.condizione_originale}`}>
-                  <td className="border border-gray-400 px-2 py-1 font-bold">
-                    {etichettaLingua(p.lingua)}
-                  </td>
-                  <td className="border border-gray-400 px-2 py-1">{p.condizione ?? "?"}</td>
-                  <td className="border border-gray-400 px-2 py-1">
-                    {p.condizione_originale || "—"}
-                  </td>
-                  <td className="border border-gray-400 px-2 py-1 text-right">{p.n_offerte}</td>
-                  <td className="border border-gray-400 px-2 py-1 text-right">{euro(p.minimo)}</td>
-                  <td className="border border-gray-400 bg-yellow-100 px-2 py-1 text-right font-bold">
-                    {euro(p.mediana)}
-                  </td>
-                  <td className="border border-gray-400 px-2 py-1 text-right">{euro(p.massimo)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-1 text-xs text-gray-600">
-            Offerte di tutti i paesi, in euro. Il massimo può essere assurdo: nessuno scarto degli
-            outlier è ancora applicato.
-          </p>
-        </>
-      )}
+      <Sezione
+        titolo={`Prezzi CardTrader${carta.prezzi[0] ? ` al ${carta.prezzi[0].data}` : ""}`}
+        nota="Offerte di tutti i paesi, in euro. Il massimo può essere assurdo: nessuno scarto degli outlier è ancora applicato."
+      >
+        {carta.prezzi.length === 0 ? (
+          <p className="text-slate-500">Nessuna offerta per questa carta.</p>
+        ) : (
+          <TabellaCardTrader prezzi={carta.prezzi} />
+        )}
+      </Sezione>
 
-      <h2 className="mt-6 text-lg font-bold">Storico Near Mint (mediana)</h2>
-      {carta.storico_nm.length === 0 ? (
-        <p className="text-gray-600">Nessun dato Near Mint.</p>
-      ) : (
-        <>
-          <Grafico punti={carta.storico_nm} />
-          <p className="mt-1 text-xs text-gray-600">
-            {giorni.size === 1
-              ? "C'è un solo giorno di dati: il grafico si riempie con un punto al giorno."
-              : `${giorni.size} giorni di dati.`}
-          </p>
-        </>
-      )}
+      {carta.vinted && <SezioneVinted vinted={carta.vinted} />}
+      {carta.vinted?.riassunto && <Confronto carta={carta} vinted={carta.vinted} />}
+
+      <Sezione titolo="Storico CardTrader · Near Mint (mediana)">
+        {carta.storico_nm.length === 0 ? (
+          <p className="text-slate-500">Nessun dato Near Mint.</p>
+        ) : (
+          <>
+            <Grafico punti={carta.storico_nm} />
+            <p className="mt-1 text-xs text-slate-500">
+              {giorni.size === 1
+                ? "C'è un solo giorno di dati: il grafico si riempie con un punto al giorno."
+                : `${giorni.size} giorni di dati.`}
+            </p>
+          </>
+        )}
+      </Sezione>
     </div>
   );
 }
@@ -172,14 +367,14 @@ function ContenutoCarta() {
   const { dati, errore, caricamento } = useDati<CartaDettaglio>(`/api/carte/${id}`);
 
   return (
-    <main className="mx-auto w-full max-w-4xl p-4">
-      <Link href="/" className="text-blue-700 underline">
+    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5">
+      <Link href="/" className="text-sm text-indigo-700 underline">
         ← tutte le carte
       </Link>
       <div className="mt-3">
         {caricamento && <p>Carico…</p>}
         {errore && (
-          <p className="border border-red-600 bg-red-100 p-2 text-red-800">
+          <p className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">
             {errore}. La carta esiste? Il backend è acceso?
           </p>
         )}
