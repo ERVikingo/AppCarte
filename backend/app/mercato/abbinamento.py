@@ -2,7 +2,7 @@
 
 Qui non si decide quale stampa precisa è la carta (molte carte condividono il codice con le
 versioni Alternate Art o le ristampe): si estrae il codice e si dice se l'annuncio conta come una
-singola carta. L'abbinamento alla stampa esatta è un passo successivo.
+singola carta. La scelta della stampa esatta è in stampe.py.
 """
 
 import re
@@ -17,6 +17,11 @@ from app.domain.regole import normalizza_testo, regole
 # la lettera indica la stampa e per ora si ignora.
 _CODICE = re.compile(
     r"\b(op|eb|prb|st)[\s\-–]{0,2}(\d{1,2})[\s\-–]{1,3}(\d{3})(?!\d)", re.IGNORECASE
+)
+# Numero di carta senza lo zero iniziale ("OP01-24"): solo con il trattino attaccato, perché
+# "op01 24" potrebbe essere qualunque cosa
+_CODICE_CORTO = re.compile(
+    r"\b(op|eb|prb|st)[\s\-–]{0,2}(\d{1,2})-(\d{2})(?![\d.,])", re.IGNORECASE
 )
 
 # Motivi per cui un annuncio non è "una carta singola", in ordine di controllo.
@@ -38,8 +43,13 @@ _MOTIVI: list[tuple[str, re.Pattern[str]]] = [
     ),
     (
         "gradata",
-        # anche "psa10" attaccato
-        re.compile(r"\b(psa|bgs|cgc|pca)\s?\d{0,2}\b|\b(graded|gradata|gradate|slab|slabbed)\b"),
+        # anche "psa10" attaccato; Akatsu, Nova, CCC sono enti di gradazione europei;
+        # "grade9" viene da "gradé9.5"
+        re.compile(
+            r"\b(psa|bgs|cgc|pca|ccc|ccg)\s?\d{0,2}\b|\bgrade\d|"
+            r"\b(graded|grading|gradata|gradate|gradee?|graad|slab|slabbed|akatsu|nova|"
+            r"gem mint|perfect 10)\b"
+        ),
     ),
     (
         "prodotto_sigillato",
@@ -85,8 +95,8 @@ class Analisi:
 def estrai_codici(titolo: str) -> list[str]:
     """I codici carta nel titolo, normalizzati: "Op01 051" e "op1-051" diventano "OP01-051"."""
     visti: list[str] = []
-    for prefisso, numero_set, numero in _CODICE.findall(titolo):
-        codice = f"{prefisso.upper()}{int(numero_set):02d}-{numero}"
+    for prefisso, numero_set, numero in _CODICE.findall(titolo) + _CODICE_CORTO.findall(titolo):
+        codice = f"{prefisso.upper()}{int(numero_set):02d}-{int(numero):03d}"
         if codice not in visti:
             visti.append(codice)
     return visti
@@ -94,13 +104,14 @@ def estrai_codici(titolo: str) -> list[str]:
 
 # Indizi sulla versione di carta, per mostrare accanto agli annunci. Non decidono l'abbinamento.
 _INDIZI_VERSIONE: list[tuple[str, re.Pattern[str]]] = [
-    ("alt art", re.compile(r"\b(alt(?:ernate|ernative)?(?: art)?|aa|parallel)\b")),
+    ("alt art", re.compile(r"\b(alt(?:ernat[a-z]*)?(?: art)?|aa|parallel[a-z]*|v ?2)\b")),
     ("manga", re.compile(r"\bmanga\b")),
     ("wanted", re.compile(r"\bwanted\b")),
     ("SP", re.compile(r"\bsp\b")),
     ("SEC", re.compile(r"\b(sec|secret)\b")),
-    ("full art", re.compile(r"\bfull art\b")),
-    ("box topper", re.compile(r"\bbox topper\b")),
+    ("full art", re.compile(r"\bfull ?art\b")),
+    ("box topper", re.compile(r"\bbox ?topper\b")),
+    ("For Asia", re.compile(r"\bfor asia\b")),
     ("pre-errata", re.compile(r"\bpre ?errata\b")),
     ("promo", re.compile(r"\bpromo\b")),
     ("ristampa", re.compile(r"\b(reprint|ristampa)\b")),

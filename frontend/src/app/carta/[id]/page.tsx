@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense } from "react";
 import {
+  ABBINAMENTI,
+  type AnnuncioVinted,
   type CartaDettaglio,
   type DettaglioVinted,
   type PrezzoRiga,
@@ -160,7 +162,7 @@ function Confronto({ carta, vinted }: { carta: CartaDettaglio; vinted: Dettaglio
   return (
     <Sezione
       titolo="Confronto per lingua"
-      nota="CardTrader: mediana delle offerte Near Mint. Vinted: mediana degli annunci con il codice e la lingua nel titolo."
+      nota="CardTrader: mediana delle offerte Near Mint. Vinted: mediana degli annunci abbinati a questa stampa con la lingua nel titolo."
     >
       <div className="overflow-x-auto">
         <table className="border-collapse text-sm">
@@ -199,17 +201,103 @@ function Confronto({ carta, vinted }: { carta: CartaDettaglio; vinted: Dettaglio
   );
 }
 
-function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
+const COLORE_ABBINAMENTO: Record<string, string> = {
+  unica: "bg-emerald-100 text-emerald-800",
+  indizi: "bg-emerald-100 text-emerald-800",
+  presunta: "bg-amber-100 text-amber-800",
+  ambiguo: "bg-slate-200 text-slate-700",
+  prezzo_anomalo: "bg-red-100 text-red-800",
+};
+
+function TabellaAnnunci({
+  annunci,
+  prezzoTenue,
+}: {
+  annunci: AnnuncioVinted[];
+  prezzoTenue?: boolean;
+}) {
+  return (
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full border-collapse text-sm">
+        <thead>
+          <tr className="bg-slate-100 text-left">
+            {["Prezzo", "Titolo", "Abbinamento", "Lingua", "Condizione (Vinted)", ""].map((t) => (
+              <th key={t} className={CELLA}>
+                {t}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {annunci.map((a) => {
+            const abbinamento = a.abbinamento ? ABBINAMENTI[a.abbinamento] : undefined;
+            return (
+              <tr key={a.url}>
+                <td
+                  className={`${CELLA} whitespace-nowrap text-right font-bold ${prezzoTenue ? "text-slate-500" : "bg-teal-50"}`}
+                >
+                  {euro(a.prezzo)}
+                </td>
+                <td className={CELLA}>
+                  {a.titolo}
+                  {a.indizi.map((indizio) => (
+                    <span
+                      key={indizio}
+                      className="ml-1.5 rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800"
+                    >
+                      {indizio}
+                    </span>
+                  ))}
+                </td>
+                <td className={`${CELLA} whitespace-nowrap`}>
+                  {abbinamento && a.abbinamento ? (
+                    <span
+                      title={abbinamento.spiegazione}
+                      className={`rounded-full px-2 py-0.5 text-xs ${COLORE_ABBINAMENTO[a.abbinamento] ?? ""}`}
+                    >
+                      {abbinamento.testo}
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">—</span>
+                  )}
+                </td>
+                <td className={`${CELLA} whitespace-nowrap`}>
+                  {a.lingua ? etichettaLingua(a.lingua) : <span className="text-slate-400">—</span>}
+                </td>
+                <td className={CELLA}>{a.condizione ?? "—"}</td>
+                <td className={`${CELLA} whitespace-nowrap`}>
+                  <a
+                    href={a.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-indigo-700 underline"
+                  >
+                    apri su Vinted
+                  </a>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SezioneVinted({ carta, vinted }: { carta: CartaDettaglio; vinted: DettaglioVinted }) {
   const r = vinted.riassunto;
   const scartati = Object.entries(vinted.scartati);
+  const stampa = [carta.codice, carta.versione ?? carta.rarita, carta.set.nome]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Sezione
-      titolo={`Annunci su Vinted.it con il codice ${vinted.codice}`}
-      nota="Prezzi richiesti dai venditori, non vendite concluse. Il codice vale per tutte le versioni della carta (Alternate Art, ristampe...): guarda gli indizi accanto a ogni annuncio. Elenco mostrato per controllare l'abbinamento, solo per uso privato."
+      titolo="Annunci su Vinted.it per questa stampa"
+      nota={`Solo gli annunci abbinati a ${stampa}. Prezzi richiesti dai venditori, non vendite concluse. Elenco mostrato per controllare l'abbinamento, solo per uso privato.`}
     >
       {!r ? (
         <p className="text-slate-500">
-          Nessun annuncio con questo codice
+          Nessun annuncio abbinato a questa stampa
           {vinted.ultima_passata ? ` (ultima passata: ${dataOra(vinted.ultima_passata)})` : ""}. Il
           pilota legge un set alla volta e solo le pagine più recenti del catalogo.
         </p>
@@ -221,64 +309,7 @@ function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
             <Dato etichetta="Mediana" valore={euro(r.mediana)} />
             <Dato etichetta="Più caro" valore={euro(r.massimo)} />
           </div>
-          {scartati.length > 0 && (
-            <p className="mt-2 text-xs text-slate-500">
-              Esclusi dal conteggio:{" "}
-              {scartati.map(([motivo, n]) => `${n} ${MOTIVI_SCARTO[motivo] ?? motivo}`).join(", ")}.
-            </p>
-          )}
-
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="bg-slate-100 text-left">
-                  {["Prezzo", "Titolo", "Lingua", "Condizione (Vinted)", ""].map((t) => (
-                    <th key={t} className={CELLA}>
-                      {t}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {vinted.annunci.map((a) => (
-                  <tr key={a.url}>
-                    <td className={`${CELLA} whitespace-nowrap bg-teal-50 text-right font-bold`}>
-                      {euro(a.prezzo)}
-                    </td>
-                    <td className={CELLA}>
-                      {a.titolo}
-                      {a.indizi.map((indizio) => (
-                        <span
-                          key={indizio}
-                          className="ml-1.5 rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800"
-                        >
-                          {indizio}
-                        </span>
-                      ))}
-                    </td>
-                    <td className={`${CELLA} whitespace-nowrap`}>
-                      {a.lingua ? (
-                        etichettaLingua(a.lingua)
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td className={CELLA}>{a.condizione ?? "—"}</td>
-                    <td className={`${CELLA} whitespace-nowrap`}>
-                      <a
-                        href={a.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-indigo-700 underline"
-                      >
-                        apri su Vinted
-                      </a>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <TabellaAnnunci annunci={vinted.annunci} />
           <p className="mt-2 text-xs text-slate-500">
             {vinted.n_annunci_mostrati < r.n_annunci
               ? `Mostrati i ${vinted.n_annunci_mostrati} più economici su ${r.n_annunci}. `
@@ -288,6 +319,32 @@ function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
               : ""}
           </p>
         </>
+      )}
+
+      {(scartati.length > 0 || vinted.n_altre_stampe > 0) && (
+        <p className="mt-2 text-xs text-slate-500">
+          Con il codice {vinted.codice}, esclusi da questa stampa:{" "}
+          {[
+            ...(vinted.n_altre_stampe > 0
+              ? [`${vinted.n_altre_stampe} abbinati ad altre stampe`]
+              : []),
+            ...scartati.map(([motivo, n]) => `${n} ${MOTIVI_SCARTO[motivo] ?? motivo}`),
+          ].join(", ")}
+          .
+        </p>
+      )}
+
+      {vinted.n_incerti > 0 && (
+        <details className="mt-4 rounded border border-slate-200 bg-slate-50 p-3">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-700">
+            Altri {vinted.n_incerti} annunci con il codice {vinted.codice}: stampa non determinata
+          </summary>
+          <p className="mt-1 text-xs text-slate-500">
+            Potrebbero essere questa stampa o un&apos;altra (Alternate Art, ristampe, promo...). Non
+            entrano nei prezzi qui sopra né nel confronto.
+          </p>
+          <TabellaAnnunci annunci={vinted.incerti} prezzoTenue />
+        </details>
       )}
     </Sezione>
   );
@@ -332,7 +389,7 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
         )}
       </Sezione>
 
-      {carta.vinted && <SezioneVinted vinted={carta.vinted} />}
+      {carta.vinted && <SezioneVinted carta={carta} vinted={carta.vinted} />}
       {carta.vinted?.riassunto && <Confronto carta={carta} vinted={carta.vinted} />}
 
       <Sezione titolo="Storico CardTrader · Near Mint (mediana)">

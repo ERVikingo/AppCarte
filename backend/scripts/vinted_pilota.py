@@ -4,6 +4,8 @@
     python -m scripts.vinted_pilota --set op01 --pagine 2
     python -m scripts.vinted_pilota --misure        # numeri per valutare il pilota
     python -m scripts.vinted_pilota --riclassifica  # rilegge i titoli salvati, senza richieste
+    python -m scripts.vinted_pilota --campione campione.csv   # annunci da controllare a mano
+    python -m scripts.vinted_pilota --valuta campione.csv     # precisione dell'abbinamento
 
 Il pilota è spento di default: serve VINTED_ABILITATO=true nel file .env. Leggi prima
 docs/studio-fattibilita-ebay-vinted.md e backend/app/mercato/LEGGIMI.md.
@@ -16,9 +18,11 @@ import json
 import logging
 import os
 import sys
+from pathlib import Path
 
 from app.cache import CacheRedis
 from app.db.sessione import nuova_sessione
+from app.mercato.valutazione import esporta_campione, valuta_campione
 from app.mercato.vinted import (
     ScaricatoreVinted,
     VintedSpento,
@@ -43,6 +47,19 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="rilegge i titoli già salvati con le regole attuali, senza richieste a Vinted",
     )
+    parser.add_argument(
+        "--campione",
+        type=Path,
+        metavar="FILE.csv",
+        help="esporta un campione di annunci abbinati da controllare a mano",
+    )
+    parser.add_argument("--quanti", type=int, default=300, help="righe del campione")
+    parser.add_argument(
+        "--valuta",
+        type=Path,
+        metavar="FILE.csv",
+        help="precisione dell'abbinamento sul campione controllato a mano",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -50,6 +67,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.riclassifica:
         with nuova_sessione() as db:
             print(f"Annunci cambiati dopo la rilettura: {riclassifica_annunci(db)}")
+        return 0
+
+    if args.campione:
+        with nuova_sessione() as db:
+            n = esporta_campione(db, args.campione, args.quanti)
+        print(f"Scritte {n} righe in {args.campione}: compila la colonna 'giusto' (s, n, ?)")
+        return 0
+
+    if args.valuta:
+        print(json.dumps(valuta_campione(args.valuta), ensure_ascii=False, indent=2))
         return 0
 
     if args.misure:
@@ -68,8 +95,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"[{codice}] ricerca '{r.ricerca}': {r.pagine_lette} pagine, {r.visti} annunci "
                     f"({r.nuovi} nuovi, {r.aggiornati} aggiornati) | con codice {r.con_codice}: "
-                    f"{r.abbinati_unici} carta unica, {r.ambigui} più stampe, "
-                    f"{r.senza_carta} non nel database | "
+                    f"{r.abbinamenti or 0} | "
                     f"scartati {r.scartati or 0} | richieste {r.richieste} ({r.modalita_usata})"
                 )
                 if r.fermata_per_blocco:

@@ -8,11 +8,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.annunci_vinted import (
-    LETTERE,
-    codice_base,
-    codici_con_annunci,
+    carte_con_annunci,
     dettaglio_vinted,
-    riassunti_per_codice,
+    riassunti_per_carta,
 )
 from app.api.schemi import (
     CartaDettaglio,
@@ -75,7 +73,7 @@ def cerca_carte(
     q: str | None = Query(None, description="testo nel nome o nel codice carta"),
     set: str | None = Query(None, description="codice del set, es. op01"),
     con_prezzi: bool = Query(False, description="solo carte con almeno un prezzo"),
-    con_vinted: bool = Query(False, description="solo carte con annunci Vinted (per codice)"),
+    con_vinted: bool = Query(False, description="solo carte con annunci Vinted abbinati"),
     limite: int = Query(48, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
@@ -92,8 +90,7 @@ def cerca_carte(
     if con_prezzi:
         filtro = filtro.where(Carta.prezzi.any())
     if con_vinted:
-        # il codice della carta può avere una lettera finale (OP01-064b), quello degli annunci no
-        filtro = filtro.where(func.rtrim(Carta.codice, LETTERE).in_(codici_con_annunci(db) or {""}))
+        filtro = filtro.where(Carta.id.in_(carte_con_annunci()))
 
     totale = db.scalar(select(func.count()).select_from(filtro.subquery()))
     carte = db.scalars(
@@ -114,7 +111,7 @@ def cerca_carte(
         ):
             prezzi_per_carta.setdefault(riga.carta_id, []).append(riga)
 
-    riassunti = riassunti_per_codice(db, {codice_base(c.codice) for c in carte if c.codice})
+    riassunti = riassunti_per_carta(db, {c.id for c in carte})
 
     return ListaCarte(
         totale=totale,
@@ -134,7 +131,7 @@ def cerca_carte(
                     lingua: float(r.prezzo_mediana)
                     for lingua, r in sorted(_migliori_nm(prezzi_per_carta.get(c.id, [])).items())
                 },
-                vinted=riassunti.get(codice_base(c.codice)) if c.codice else None,
+                vinted=riassunti.get(c.id),
             )
             for c in carte
         ],
@@ -210,5 +207,5 @@ def scheda_carta(carta_id: int, db: Session = Depends(get_db)):
             for p in ultimi
         ],
         storico_nm=storico,
-        vinted=dettaglio_vinted(db, carta.codice) if carta.codice else None,
+        vinted=dettaglio_vinted(db, carta) if carta.codice else None,
     )

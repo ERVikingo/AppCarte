@@ -164,6 +164,8 @@ class Annuncio(Base):
     codice_estratto: Mapped[str | None] = mapped_column(String(40), index=True)
     # Perché l'annuncio non conta nei prezzi (lotto, gradata...). L'annuncio resta salvato.
     scartato_motivo: Mapped[str | None] = mapped_column(String(40))
+    # Come si è scelta la stampa (indizi, presunta, ambiguo...: vedi app/mercato/stampe.py)
+    abbinamento: Mapped[str | None] = mapped_column(String(20))
     data_evento: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # L'ultima volta che l'annuncio era ancora in vendita: serve a stimare quando sparisce
     ultima_vista: Mapped[datetime] = mapped_column(

@@ -1,0 +1,229 @@
+"""Scelta della stampa: casi presi dagli annunci veri della prima passata (OP-01, 27/10/2026).
+
+Le stampe e i prezzi sono quelli di CardTrader di quel giorno, semplificati.
+"""
+
+import pytest
+
+from app.mercato.stampe import (
+    ALT,
+    ALTRO_SET,
+    AMBIGUO,
+    INDIZI,
+    PRESUNTA,
+    PREZZO_ANOMALO,
+    SENZA_CARTA,
+    SP,
+    UNICA,
+    WANTED,
+    Stampa,
+    leggi_indizi,
+    scegli_stampa,
+)
+
+KID = [
+    Stampa(1, "OP01-051", "op01", "Fixed Reprint", "Super Rare", prezzi={"ja": 0.11}),
+    Stampa(2, "OP01-051f", "prb01", "Full Art", "Super Rare", prezzi={"ja": 2.98}),
+    Stampa(3, "OP01-051a", "op01", "Alternate Art | Fixed Reprint", "Alternate Art"),
+    Stampa(4, "OP01-051e", "p-errata", 'Pre-Errata Card | Missing Text "Up to"', "Super Rare"),
+    Stampa(5, "OP01-051", "op03", "WANTED | Alternate Art", "Alternate Art", prezzi={"ja": 42.74}),
+    Stampa(6, "OP01-051ae", "p-errata", "Alternate Art | Pre-Errata Card", "Alternate Art"),
+]
+
+SHANKS = [
+    Stampa(10, "OP01-120", "op01", "Secret Rare", "Secret Rare", prezzi={"en": 1.09}),
+    Stampa(11, "OP01-120", "prb01", "Reprint | missing pen symbol", "Secret Rare"),
+    Stampa(12, "OP01-120a", "prb01", "Alternate Art", "Alternate Art", prezzi={"en": 14.21}),
+    Stampa(13, "OP01-120a", "op01", "Alternate Art", "Alternate Art", prezzi={"en": 32.53}),
+    Stampa(14, "OP01-120m", "op01", "Manga Panel Alternate Art | Secret Rare", "Alternate Art"),
+    Stampa(15, "OP01-120m", "prb01", "Manga Panel Alternate Art | Reprint", "Alternate Art"),
+    Stampa(16, "OP01-120", "op-chp", "Limited Serial Numbered", "Promo"),
+]
+
+SANJI = [
+    Stampa(20, "OP01-013", "op01", "Foil Rare", "Rare", prezzi={"en": 0.18}),
+    Stampa(21, "OP01-013", "rpack", "Non-Foil | Revision Pack", "Rare", prezzi={"en": 0.24}),
+    Stampa(22, "OP01-013a", "op01", "Alternate Art | Errata", "Alternate Art", {"en": 15.2}),
+    Stampa(23, "OP01-013", "bandai", "1st Anniversary Set", "Promo", prezzi={"en": 170.64}),
+]
+
+VERGO = [
+    Stampa(30, "OP02-099", "op02", None, "Super Rare", prezzi={"ja": 0.56}),
+    Stampa(31, "OP02-099a", "op02", "Alternate Art", "Alternate Art", prezzi={"ja": 6.14}),
+    Stampa(32, "OP02-099", "op04", "Alternate Art", "Alternate Art", prezzi={"ja": 50.12}),
+    Stampa(33, "OP02-099a", "prb01", "Alternate Art", "Alternate Art", prezzi={"ja": 6.12}),
+]
+
+
+def scegli(titolo, prezzo, stampe, codice=None, lingua=None):
+    return scegli_stampa(titolo, codice or stampe[0].codice[:8], prezzo, lingua, stampe)
+
+
+# ---- Tratti delle stampe ----
+
+
+def test_tratti_delle_stampe():
+    assert KID[0].tratti() == frozenset()  # la stampa base non ha tratti distintivi
+    assert KID[4].tratti() == {ALT, WANTED, SP, ALTRO_SET}
+    assert VERGO[2].tratti() == {ALT, SP, ALTRO_SET}  # Alternate Art in OP04 = SP
+    assert VERGO[3].tratti() == {ALT, ALTRO_SET}  # la PRB è una ristampa, non una SP
+    special = Stampa(40, "OP14-029", "op16", "Special Rare", "Special Rare")
+    assert {SP, ALT} <= special.tratti()  # CardTrader non dice "Alternate Art", ma lo è
+
+
+# ---- Indizi del titolo ----
+
+
+@pytest.mark.parametrize(
+    ("titolo", "tratti"),
+    [
+        ("Sanji (OP01-013) (V.2) jap", {ALT}),
+        ("Luffy SR AA V2 OP01-024", {ALT}),
+        ("Kaido OP01-094 SR alt Cinese", {ALT}),
+        ("Vergo SP OP02-099 Japonaise – Carte Parallèle", {SP, ALT}),
+        ("Kid wanted sp op01-051 jap", {WANTED, SP}),
+        ("Cavendish op01-008 boxtopper", {"box_topper"}),
+        ('NAMI OP01-016 "For Asia" giapponese', {"for_asia"}),
+        ("Luffy OP01-003 Demo Not for Sale", {"demo", "promo"}),
+        ("Shanks sec op01-120", set()),  # la rarità non è una versione
+        ("Monkey D. Luffy OP01-024 Holo Foil", set()),
+    ],
+)
+def test_indizi(titolo, tratti):
+    assert leggi_indizi(titolo, "OP01-000").tratti == tratti
+
+
+def test_set_citati_e_set_del_codice():
+    assert leggi_indizi("Kid op01-051 PRB01", "OP01-051").set_citati == {"prb01"}
+    assert leggi_indizi("Luffy OP01-024 Romance Dawn OP01", "OP01-024").set_citati == set()
+    assert leggi_indizi("Zoro op01-001 25th collection", "OP01-001").set_citati == {"eb02"}
+
+
+# ---- Scelta ----
+
+
+def test_senza_indizi_si_presume_la_stampa_base():
+    s = scegli("Kid op01-051 jap", 1.5, KID, lingua="ja")
+    assert (s.esito, s.carta_id) == (PRESUNTA, 1)
+
+
+def test_wanted_sp():
+    s = scegli("Kid wanted sp op01-051 jap", 39.0, KID, lingua="ja")
+    assert (s.esito, s.carta_id) == (INDIZI, 5)
+
+
+def test_alt_art_preferisce_il_set_del_codice_alla_ristampa():
+    s = scegli("English OP01-120 Shanks SEC AA V2 Romance Dawn OP01", 85.0, SHANKS)
+    assert (s.esito, s.carta_id) == (INDIZI, 13)
+
+
+def test_alt_art_della_ristampa_se_il_titolo_cita_il_set():
+    s = scegli("Shanks op01-120 alt art prb01", 20.0, SHANKS)
+    assert (s.esito, s.carta_id) == (INDIZI, 12)
+
+
+def test_manga():
+    s = scegli("Shanks op01-120 manga alt", 900.0, SHANKS)
+    assert (s.esito, s.carta_id) == (INDIZI, 14)
+
+
+def test_sp_e_parallel():
+    s = scegli("Vergo SP OP02-099 Japonaise – Carte Parallèle", 59.0, VERGO, lingua="ja")
+    assert (s.esito, s.carta_id) == (INDIZI, 32)
+
+
+def test_v2_e_alternate_art():
+    s = scegli("Sanji (OP01-013) (V.2) jap", 15.9, SANJI)
+    assert (s.esito, s.carta_id) == (INDIZI, 22)
+
+
+def test_box_topper_chiamata_alternate_art_da_cardtrader():
+    stampe = [
+        Stampa(50, "OP01-034", "op01", None, "Common"),
+        Stampa(51, "OP01-034a", "op01", "Alternate Art", "Alternate Art"),
+    ]
+    s = scegli("Inuarashi op01-034 boxtopper", 2.5, stampe)
+    assert (s.esito, s.carta_id) == (INDIZI, 51)
+
+
+def test_indizio_senza_stampa_corrispondente_resta_ambiguo():
+    s = scegli("Kid op01-051 manga", 500.0, KID)
+    assert (s.esito, s.carta_id) == (AMBIGUO, None)
+
+
+def test_promo_senza_altro_resta_ambiguo():
+    stampe = [
+        Stampa(60, "OP01-016", "op01", None, "Rare"),
+        Stampa(61, "OP01-016", "jp-promo", "Non-Foil | Matching Battle", "Promo"),
+        Stampa(62, "OP01-016", "promo", "Foil | Gift Collection 2023", "Promo"),
+    ]
+    assert scegli("Nami OP01-016 (Promo)", 95.0, stampe).esito == AMBIGUO
+
+
+@pytest.mark.parametrize(
+    "titolo",
+    ["carte one piece Sanji OP01-013", "Sanji op01-013", "One Piece - Sanji OP01-013"],
+)
+def test_senza_indizi_ma_prezzo_da_altra_stampa(titolo):
+    # base a 0,18 €: a 15 € è quasi certamente l'Alternate Art, a 170 € il 1st Anniversary
+    for prezzo in (14.9, 170.0):
+        s = scegli(titolo, prezzo, SANJI, lingua="en")
+        assert (s.esito, s.carta_id) == (PREZZO_ANOMALO, None)
+        assert s.stampa.id == 20  # la stampa che sarebbe stata scelta, per capire il caso
+
+
+def test_prezzo_basso_e_plausibile_anche_con_la_spedizione():
+    assert scegli("Sanji op01-013", 2.5, SANJI, lingua="en").esito == PRESUNTA
+
+
+def test_prezzo_troppo_basso_per_la_stampa():
+    s = scegli("Shanks op01-120 alt art", 1.0, SHANKS)
+    assert (s.esito, s.carta_id) == (PREZZO_ANOMALO, None)
+
+
+def test_con_gli_indizi_il_margine_di_prezzo_e_piu_largo():
+    # Alternate Art a 32,53 €: chi la mette a 150 € chiede tanto, ma è ancora quella stampa
+    assert scegli("Shanks op01-120 alt art", 150.0, SHANKS).esito == INDIZI
+
+
+def test_senza_prezzi_cardtrader_non_si_scarta():
+    stampe = [Stampa(70, "OP01-051", "op01"), Stampa(71, "OP01-051a", "op01", "Alternate Art")]
+    assert scegli("Kid op01-051", 999.0, stampe).esito == PRESUNTA
+
+
+def test_stampa_unica():
+    s = scegli("Xebec Op17-055 Holo Foil Jap", 1.5, [Stampa(80, "OP17-055", "op17")])
+    assert (s.esito, s.carta_id) == (UNICA, 80)
+
+
+def test_doppioni_di_cardtrader_contano_come_una_stampa():
+    stampe = [
+        Stampa(90, "OP05-119", "op05", "Secret Rare", "Secret Rare"),
+        Stampa(91, "OP05-119", "op11", "Special Rare ", "Special Rare"),
+        Stampa(92, "OP05-119", "op11", "Special Rare", "Special Rare", prezzi={"en": 300.0}),
+    ]
+    s = scegli("Luffy op05-119 SP", 280.0, stampe)
+    assert (s.esito, s.carta_id) == (INDIZI, 92)  # quella con i prezzi
+
+
+def test_set_citato_per_nome():
+    stampe = [
+        Stampa(100, "ST03-009", "st03", "Foil Super Rare", "Super Rare"),
+        Stampa(101, "ST03-009p", "st03", "Super Pre-Release Stamp", "Super Rare"),
+        Stampa(
+            102,
+            "ST03-009",
+            "op03",
+            "WANTED | Alternate Art",
+            "Alternate Art",
+            set_nome="OP-03: Pillars of Strength",
+        ),
+    ]
+    s = scegli("One Piece Card Game- Pillars Of Strength- Doflamingo ST03-009", 100.0, stampe)
+    assert (s.esito, s.carta_id) == (INDIZI, 102)
+    # e senza nome del set si va sulla base, non sul timbro Pre-Release
+    assert scegli("Doflamingo ST03-009", 1.0, stampe).carta_id == 100
+
+
+def test_codice_non_nel_database():
+    assert scegli_stampa("Zoro op01-025", "OP01-025", 3.0, None, []).esito == SENZA_CARTA

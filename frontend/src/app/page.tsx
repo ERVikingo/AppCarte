@@ -205,8 +205,8 @@ export default function Home() {
         <p className="mt-3 text-xs text-slate-500">
           Prezzi CardTrader: offerte di tutti i paesi
           {dati?.ultimo_aggiornamento ? `, aggiornate al ${dati.ultimo_aggiornamento}` : ""}.
-          Vinted: prezzi <b>richiesti</b> (non venduti) degli annunci con il codice della carta nel
-          titolo, tutte le versioni insieme.
+          Vinted: prezzi <b>richiesti</b> (non venduti) degli annunci abbinati a questa stampa
+          (codice e versione).
         </p>
       </div>
 
