@@ -15,6 +15,12 @@ class SetConConteggio(SetRiassunto):
     n_carte: int
 
 
+class GiocoConConteggio(BaseModel):
+    codice: str
+    nome: str
+    n_carte: int
+
+
 class CartaInLista(BaseModel):
     id: int
     codice: str
