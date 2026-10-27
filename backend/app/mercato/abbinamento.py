@@ -24,6 +24,9 @@ _CODICE_CORTO = re.compile(
     r"\b(op|eb|prb|st)[\s\-–]{0,2}(\d{1,2})-(\d{2})(?![\d.,])", re.IGNORECASE
 )
 
+# Promo senza set: "P-041", "p041". Serve il trattino o nessuno spazio, "P 100" no
+_CODICE_PROMO = re.compile(r"\bp-?(\d{3})(?![\d.,])", re.IGNORECASE)
+
 # Motivi per cui un annuncio non è "una carta singola", in ordine di controllo.
 # Ogni voce: (motivo, espressione sul titolo normalizzato, cioè minuscolo e senza accenti)
 _MOTIVI: list[tuple[str, re.Pattern[str]]] = [
@@ -48,7 +51,7 @@ _MOTIVI: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             r"\b(psa|bgs|cgc|pca|ccc|ccg)\s?\d{0,2}\b|\bgrade\d|"
             r"\b(graded|grading|gradata|gradate|gradee?|graad|slab|slabbed|akatsu|nova|"
-            r"gem mint|perfect 10)\b"
+            r"collect ?aura|gem mint|perfect 10)\b"
         ),
     ),
     (
@@ -99,6 +102,11 @@ def estrai_codici(titolo: str) -> list[str]:
         codice = f"{prefisso.upper()}{int(numero_set):02d}-{int(numero):03d}"
         if codice not in visti:
             visti.append(codice)
+    if not visti:
+        # le promo "P-041" si leggono solo se non c'è un altro codice ("EB04-007 / P107")
+        for numero in _CODICE_PROMO.findall(titolo):
+            if f"P-{numero}" not in visti:
+                visti.append(f"P-{numero}")
     return visti
 
 

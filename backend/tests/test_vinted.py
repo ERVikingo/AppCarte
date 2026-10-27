@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import fakeredis
@@ -7,7 +7,15 @@ from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.orm import Session
 
 from app.cache import CacheRedis
-from app.db.modelli import Annuncio, Base, Carta, Gioco, PrezzoGiornaliero, SetCarte
+from app.db.modelli import (
+    Annuncio,
+    Base,
+    Carta,
+    Gioco,
+    PrezzoGiornaliero,
+    RicercaVinted,
+    SetCarte,
+)
 from app.mercato import vinted
 from app.mercato.abbinamento import analizza_titolo, estrai_codici, motivo_di_scarto
 from app.mercato.pagina_vinted import leggi_pagina, leggi_prezzo, leggi_titolo_completo
@@ -609,3 +617,122 @@ def test_riclassifica_aggiorna_l_abbinamento_alla_stampa(db):
     assert vinted.riclassifica_annunci(db) == 1
     db.refresh(kid)
     assert (kid.carta_id, kid.abbinamento) == (carta(db, "OP01-051").id, "presunta")
+
+
+# ---- Scansione per codice ----
+
+
+class RicercheFinte(ScaricatoreVinted):
+    """Risponde in base al testo cercato: {ricerca: [pagina1, pagina2, ...]}."""
+
+    def __init__(self, risultati, blocca_alla_ricerca=None):
+        super().__init__("auto", pausa=(0, 0), attendi=lambda _: None)
+        self._risultati = risultati
+        self._blocca = blocca_alla_ricerca
+        self.cercati: list[tuple[str, int]] = []
+
+    def pagina(self, testo, numero=1):
+        self.richieste += 1
+        if testo == self._blocca:
+            raise VintedBloccato("bloccato")
+        self.cercati.append((testo, numero))
+        pagine = self._risultati.get(testo, [])
+        return pagine[numero - 1] if numero <= len(pagine) else pagina_html()
+
+
+def pagina_di(prefisso, quanti, titolo="Carta, 2.00 €"):
+    """Una pagina con `quanti` annunci; gli id sono numerici come su Vinted."""
+    return pagina_html(*[(f"{prefisso}{i}", titolo) for i in range(quanti)])
+
+
+def prezzo_nm(carta, valore):
+    return PrezzoGiornaliero(
+        carta=carta,
+        data=ORA.date(),
+        lingua="en",
+        condizione="NM",
+        condizione_originale="Near Mint",
+        fonte="cardtrader",
+        n_offerte=10,
+        prezzo_min=Decimal(valore),
+        prezzo_mediana=Decimal(valore),
+        prezzo_max=Decimal(valore),
+    )
+
+
+def test_la_coda_parte_dai_codici_piu_cari_mai_cercati(db):
+    db.add_all([prezzo_nm(carta(db, "OP01-051a"), "40.00"), prezzo_nm(carta(db, "OP01-064"), "3")])
+    db.commit()
+    assert vinted.coda_codici(db, ORA) == ["OP01-051", "OP01-064", "OP01-001"]
+
+
+def test_la_scansione_cerca_ogni_codice_e_salva_il_progresso(db):
+    db.add(prezzo_nm(carta(db, "OP01-051"), "10.00"))
+    db.commit()
+    ricerche = RicercheFinte(
+        {
+            "one piece OP01-051": [
+                pagina_html(
+                    ("1", "Kid op01-051 en, Brand: OnePiece, Condizioni: Buone, 1.00 €, 1.50 €"),
+                    ("2", "Kid op01-051 alt art, Brand: OnePiece, Condizioni: Buone, 9.00 €"),
+                )
+            ]
+        }
+    )
+    r = vinted.esegui_scansione(db, ricerche, quanti=2, ora=ORA)
+    assert r.codici_cercati == 2 and r.codici_in_coda == 1  # resta OP01-064
+    assert [t for t, _ in ricerche.cercati] == ["one piece OP01-051", "one piece OP01-001"]
+    assert r.nuovi == 2 and r.abbinamenti == {"presunta": 1, "indizi": 1}
+    salvata = db.get(RicercaVinted, "OP01-051")
+    assert (salvata.pagine_lette, salvata.annunci_visti) == (1, 2)
+    assert db.get(RicercaVinted, "OP01-001").annunci_visti == 0  # cercato, nessun risultato
+    # il giro dopo riparte da dove si era fermato
+    ricerche = RicercheFinte({})
+    vinted.esegui_scansione(db, ricerche, ora=ORA)
+    assert [t for t, _ in ricerche.cercati] == ["one piece OP01-064"]
+
+
+def test_fino_a_tre_pagine_ma_si_ferma_alla_pagina_corta(db):
+    piene = [pagina_di(f"{n}00", 96) for n in range(1, 6)]
+    ricerche = RicercheFinte(
+        {
+            "one piece OP01-001": piene,
+            "one piece OP01-051": [pagina_di("700", 96), pagina_di("800", 5)],
+        }
+    )
+    vinted.esegui_scansione(db, ricerche, quanti=2, pagine=3, ora=ORA)
+    pagine = [(t[-8:], n) for t, n in ricerche.cercati]
+    assert pagine.count(("OP01-001", 3)) == 1 and ("OP01-001", 4) not in pagine
+    assert ("OP01-051", 2) in pagine and ("OP01-051", 3) not in pagine  # la 2 era corta
+
+
+def test_i_codici_cercati_di_recente_non_si_rifanno(db):
+    vinted.esegui_scansione(db, RicercheFinte({}), ora=ORA)
+    assert vinted.coda_codici(db, ORA) == []
+    tra_8_giorni = ORA + timedelta(days=8)
+    assert len(vinted.coda_codici(db, tra_8_giorni)) == 3
+
+
+def test_blocco_a_meta_scansione_salva_il_fatto_e_si_ferma(db):
+    cache = CacheRedis(fakeredis.FakeRedis())
+    ricerche = RicercheFinte({}, blocca_alla_ricerca="one piece OP01-051")
+    r = vinted.esegui_scansione(db, ricerche, ora=ORA, cache=cache)
+    assert r.fermata_per_blocco and r.codici_cercati == 1  # OP01-001 fatto
+    assert db.get(RicercaVinted, "OP01-001") is not None
+    assert db.get(RicercaVinted, "OP01-051") is None  # si rifà al prossimo giro
+    assert cache.leggi(vinted.CHIAVE_BLOCCO) is not None
+    dopo = RicercheFinte({})
+    assert vinted.esegui_scansione(db, dopo, ora=ORA, cache=cache).saltata
+    assert dopo.richieste == 0
+
+
+def test_scansione_con_il_pilota_spento(db, monkeypatch):
+    monkeypatch.setenv("VINTED_ABILITATO", "false")
+    with pytest.raises(VintedSpento):
+        vinted.esegui_scansione(db, RicercheFinte({}), ora=ORA)
+
+
+def test_stato_della_scansione(db):
+    vinted.esegui_scansione(db, RicercheFinte({}), quanti=1, ora=ORA)
+    s = vinted.stato_scansione(db, ORA)
+    assert (s["codici_nel_catalogo"], s["codici_cercati"], s["codici_mai_cercati"]) == (3, 1, 2)

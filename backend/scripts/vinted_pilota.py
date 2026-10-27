@@ -2,6 +2,9 @@
 
     python -m scripts.vinted_pilota                 # un giro sui set di VINTED_SET (default op01)
     python -m scripts.vinted_pilota --set op01 --pagine 2
+    python -m scripts.vinted_pilota --per-codice            # un giro della scansione per codice
+    python -m scripts.vinted_pilota --per-codice --codici 50 --pagine 3
+    python -m scripts.vinted_pilota --stato-scansione       # quanta parte del catalogo è cercata
     python -m scripts.vinted_pilota --misure        # numeri per valutare il pilota
     python -m scripts.vinted_pilota --riclassifica  # rilegge i titoli salvati, senza richieste
     python -m scripts.vinted_pilota --campione campione.csv   # annunci da controllare a mano
@@ -24,14 +27,40 @@ from app.cache import CacheRedis
 from app.db.sessione import nuova_sessione
 from app.mercato.valutazione import esporta_campione, valuta_campione
 from app.mercato.vinted import (
+    CODICI_PER_GIRO,
+    PAGINE_PER_CODICE,
     ScaricatoreVinted,
     VintedSpento,
     esegui_passata,
+    esegui_scansione,
     giochi_set_da_ambiente,
     misure,
     modalita_da_ambiente,
     riclassifica_annunci,
+    stato_scansione,
 )
+
+
+def _giro_per_codice(scaricatore: ScaricatoreVinted, cache, codici: int, pagine: int) -> int:
+    try:
+        with nuova_sessione() as db:
+            r = esegui_scansione(db, scaricatore, quanti=codici, pagine=pagine, cache=cache)
+    except VintedSpento as errore:
+        print(errore, file=sys.stderr)
+        return 3
+    print(
+        f"Scansione per codice: {r.codici_cercati} codici cercati "
+        f"(fino a {pagine} pagine ciascuno, {r.pagine_lette} pagine lette), {r.visti} annunci "
+        f"({r.nuovi} nuovi, {r.aggiornati} aggiornati) | con codice {r.con_codice}: "
+        f"{r.abbinamenti or 0} | scartati {r.scartati or 0} | "
+        f"richieste {r.richieste} ({r.modalita_usata}) | ancora in coda: {r.codici_in_coda}"
+    )
+    if r.fermata_per_blocco:
+        print(
+            "   Vinted ha bloccato (o c'è un blocco recente): mi fermo. Il lavoro fatto è salvato."
+        )
+        return 2
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,7 +68,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--set", dest="set_codici", action="append", help="codice del set (ripetibile)"
     )
-    parser.add_argument("--pagine", type=int, default=int(os.environ.get("VINTED_PAGINE", "5")))
+    parser.add_argument(
+        "--pagine",
+        type=int,
+        default=None,
+        help=f"pagine per ricerca (per set: VINTED_PAGINE o 5; per codice: {PAGINE_PER_CODICE})",
+    )
+    parser.add_argument(
+        "--per-codice",
+        action="store_true",
+        help="cerca su Vinted ogni codice del catalogo (un giro: i codici mai cercati o vecchi)",
+    )
+    parser.add_argument(
+        "--codici",
+        type=int,
+        default=int(os.environ.get("VINTED_CODICI_PER_GIRO", str(CODICI_PER_GIRO))),
+        help="quanti codici cercare in un giro della scansione",
+    )
+    parser.add_argument(
+        "--stato-scansione",
+        action="store_true",
+        help="quanta parte del catalogo è già stata cercata, senza richieste a Vinted",
+    )
     parser.add_argument("--modalita", choices=["auto", "onesto", "browser"], default=None)
     parser.add_argument("--misure", action="store_true", help="mostra i numeri del pilota ed esci")
     parser.add_argument(
@@ -84,9 +134,19 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(misure(db), ensure_ascii=False, indent=2))
         return 0
 
+    if args.stato_scansione:
+        with nuova_sessione() as db:
+            print(json.dumps(stato_scansione(db), ensure_ascii=False, indent=2))
+        return 0
+
     modalita = args.modalita or modalita_da_ambiente()
     cache = CacheRedis.da_ambiente()
     scaricatore = ScaricatoreVinted(modalita)
+
+    if args.per_codice:
+        return _giro_per_codice(scaricatore, cache, args.codici, args.pagine or PAGINE_PER_CODICE)
+
+    args.pagine = args.pagine or int(os.environ.get("VINTED_PAGINE", "5"))
     bloccato = False
     try:
         with nuova_sessione() as db:

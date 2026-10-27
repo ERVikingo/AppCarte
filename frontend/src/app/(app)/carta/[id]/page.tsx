@@ -419,6 +419,7 @@ const TONO_ABBINAMENTO: Record<string, "su" | "avviso" | "neutro" | "giu"> = {
   unica: "su",
   indizi: "su",
   presunta: "avviso",
+  dedotta: "avviso",
   ambiguo: "neutro",
   prezzo_anomalo: "giu",
 };

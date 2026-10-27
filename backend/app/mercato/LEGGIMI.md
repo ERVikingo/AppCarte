@@ -11,7 +11,9 @@ richiesti in Italia con il riferimento di CardTrader. **È un pilota, per uso pr
 
 - **Spento di default.** Si accende con `VINTED_ABILITATO=true` nel file `.env`. Se la riga manca o è
   diversa, nessuna richiesta parte.
-- **Poche richieste, lente.** 3-5 secondi tra una pagina e l'altra, 2-3 passate al giorno, un set alla volta.
+- **Richieste lente.** 3-5 secondi tra una pagina e l'altra, sempre. La passata per set fa poche richieste;
+  la **scansione per codice** (sotto) ne fa molte di più, a giri: scelta esplicita del proprietario del
+  progetto, del 27 ottobre 2026, per coprire tutte le carte del catalogo.
 - **Dal PC di casa.** Da server in cloud Vinted blocca. Non usare l'hosting per questo.
 - **Prima onesto, poi (solo se serve) come browser.** La richiesta parte con un User-Agent che dice cos'è.
   Solo se Vinted la blocca, e solo in modalità `auto`, si riprova una volta come un browser
@@ -28,6 +30,8 @@ Dalla cartella `backend`, con Postgres e Redis accesi e le migrazioni applicate 
 
 ```bash
 python -m scripts.vinted_pilota --set op01 --pagine 2    # una passata di prova (richiede VINTED_ABILITATO=true)
+python -m scripts.vinted_pilota --per-codice             # un giro della scansione carta per carta
+python -m scripts.vinted_pilota --stato-scansione        # quanta parte del catalogo è già stata cercata
 python -m scripts.vinted_pilota --misure                 # numeri per valutare il pilota
 python -m scripts.vinted_pilota --riclassifica           # rilegge i titoli già salvati con le regole attuali
 python -m scripts.vinted_pilota --campione campione.csv  # annunci abbinati da controllare a mano
@@ -43,9 +47,26 @@ Impostazioni nel `.env` (tutte facoltative tranne l'interruttore):
 | `VINTED_PAGINE` | pagine per passata (circa 96 annunci a pagina) | `5` |
 | `VINTED_MODALITA` | `auto` (onesta, poi browser se bloccata), `onesto` (mai browser), `browser` | `auto` |
 | `VINTED_ORARI` | orari delle passate dello scheduler | `09:30,15:30,21:30` |
+| `VINTED_CODICI_PER_GIRO` | codici cercati in un giro della scansione per codice | `400` |
 
 Per farlo girare da solo, `python -m scripts.scheduler` (già usato per l'import di CardTrader) pianifica anche le
 passate Vinted agli orari di `VINTED_ORARI`, ma solo se l'interruttore è acceso.
+
+## Scansione per codice (tutte le carte)
+
+La passata per set (`one piece op05`) vede solo gli annunci più recenti, e solo quelli che scrivono il set nel
+titolo: molte carte di un set restano scoperte. La scansione cerca **ogni codice del catalogo**
+(`one piece OP05-119`, circa 2.900 codici) e legge **fino a 3 pagine** per codice, fermandosi prima se i
+risultati finiscono (una pagina con meno di 90 annunci è l'ultima). Si lancia con doppio clic su
+`scansione-vinted.bat` nella cartella del progetto.
+
+- **A giri.** Ogni giro cerca 400 codici (circa 30-40 minuti). Prima i codici mai cercati, dal più caro; poi
+  quelli cercati da più di 7 giorni. La tabella `ricerche_vinted` ricorda quando ogni codice è stato cercato.
+- **Si può interrompere.** Il lavoro si salva dopo ogni codice: chiudere la finestra o un blocco di Vinted non
+  fanno perdere niente, il giro dopo riparte dal codice successivo.
+- **Primo riempimento:** circa 2.900 codici, cioè 7-8 giri, circa 4-5 ore di richieste in tutto. Meglio
+  distribuirli (3-4 giri al giorno) e guardare se Vinted blocca: le regole sui blocchi restano le stesse.
+- **Dopo:** un giro al giorno basta a rifare i codici più vecchi di una settimana.
 
 ## Cosa fa ogni passata
 

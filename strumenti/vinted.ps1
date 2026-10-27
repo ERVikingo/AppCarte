@@ -6,12 +6,16 @@
 #
 # Opzioni (per chi lo lancia da PowerShell):
 #   -SoloControlli   controlla tutto ma non fa richieste a Vinted
-#   -Pagine N        quante pagine leggere (default: quelle del .env, di solito 5)
+#   -Pagine N        quante pagine leggere (per set: quelle del .env, di solito 5; per codice: 3)
+#   -PerCodice       scansione carta per carta: cerca ogni codice del catalogo (scansione-vinted.bat)
+#   -Codici N        quanti codici cercare in un giro della scansione (default 400)
 #   -Si              risponde "si'" alle domande (per prove automatiche)
 
 param(
     [switch]$SoloControlli,
     [int]$Pagine = 0,
+    [switch]$PerCodice,
+    [int]$Codici = 0,
     [switch]$Si
 )
 
@@ -42,8 +46,39 @@ try {
     }
     $env:VINTED_ABILITATO = "true"
 
-    # 2. Non martellare Vinted: se l'ultima passata e' recente, chiedo conferma
     Set-Location $cartellaBackend
+    if ($PerCodice) {
+        # La scansione lavora a giri: si riparte sempre dai codici non ancora cercati
+        $stato = (& $python -m scripts.vinted_pilota --stato-scansione 2>$null) -join "`n" | ConvertFrom-Json
+        $giro = if ($Codici -gt 0) { $Codici } else { 400 }
+        $daFare = [Math]::Min($giro, $stato.codici_da_cercare_ora)
+        Write-Host "Scansione per codice: $($stato.codici_cercati) codici cercati su $($stato.codici_nel_catalogo), $($stato.codici_da_cercare_ora) da cercare ora."
+        if ($daFare -eq 0) {
+            Write-Host "Non c'e' niente da cercare: tutti i codici sono stati cercati negli ultimi 7 giorni."
+            exit 0
+        }
+        $minuti = [int][Math]::Ceiling($daFare * 1.4 * 4 / 60)
+        Write-Host "Questo giro cerca $daFare codici: circa $minuti minuti. Puoi chiudere la finestra quando vuoi, il lavoro fatto resta salvato."
+        if ($SoloControlli) {
+            Write-Host ""
+            Write-Host "CONTROLLI OK: Docker, database e interruttore a posto. Non ho fatto richieste a Vinted."
+            exit 0
+        }
+        $argomenti = @("-m", "scripts.vinted_pilota", "--per-codice")
+        if ($Codici -gt 0) { $argomenti += @("--codici", "$Codici") }
+        if ($Pagine -gt 0) { $argomenti += @("--pagine", "$Pagine") }
+        $codice = Esegui-Python $argomenti
+        Write-Host ""
+        switch ($codice) {
+            0 { Write-Host "FATTO. Rilancia scansione-vinted.bat per il giro successivo (meglio a distanza di un po')." }
+            2 { Write-Host "VINTED HA BLOCCATO. Il lavoro fatto e' salvato; il pilota non riprova per 6 ore. NON insistere." }
+            3 { Write-Host "Il pilota risulta spento." }
+            default { Write-Host "Qualcosa e' andato storto (codice $codice). Guarda i messaggi sopra." }
+        }
+        exit $codice
+    }
+
+    # 2. Non martellare Vinted: se l'ultima passata e' recente, chiedo conferma
     $misure = Leggi-Misure
     if ($misure -and $misure.ultima_passata) {
         $minuti = [int]((Get-Date).ToUniversalTime() - ([datetime]$misure.ultima_passata).ToUniversalTime()).TotalMinutes

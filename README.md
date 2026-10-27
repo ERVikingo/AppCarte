@@ -254,6 +254,7 @@ e il database siano accesi (e avviano Docker Desktop se serve) e poi lanciano l'
 | :--- | :--- | :--- | :--- |
 | `aggiorna-cardtrader.bat` | Aggiorna catalogo e prezzi di tutte le carte da CardTrader e aggiunge il prezzo di oggi allo storico | circa 1 minuto | una volta al giorno |
 | `lancia-vinted.bat` | Una passata del pilota Vinted su OP-01 (5 pagine, richieste lente) | circa 30 secondi | una o due volte al giorno |
+| `scansione-vinted.bat` | Un giro della scansione Vinted carta per carta: 400 codici, fino a 3 pagine ciascuno | circa 30-40 minuti | 3-4 giri al giorno per il primo riempimento, poi uno |
 
 Note:
 - Il pilota Vinted è **spento di default**: se nel file `.env` manca `VINTED_ABILITATO=true`, lo script lo

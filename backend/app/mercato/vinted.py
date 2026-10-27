@@ -18,7 +18,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -27,7 +27,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.cache import CacheRedis
-from app.db.modelli import Annuncio, Carta, PrezzoGiornaliero, SetCarte
+from app.db.modelli import Annuncio, Carta, PrezzoGiornaliero, RicercaVinted, SetCarte
 from app.db.sessione import nuova_sessione
 from app.mercato.abbinamento import Analisi, analizza_titolo
 from app.mercato.pagina_vinted import URL_SITO, AnnuncioLetto, leggi_pagina
@@ -157,10 +157,10 @@ class ScaricatoreVinted:
         return corpo
 
 
-@dataclass
-class RisultatoPassata:
-    set_codice: str
-    ricerca: str
+@dataclass(kw_only=True)
+class ConteggiAnnunci:
+    """Cosa è successo agli annunci letti: comune alla passata per set e alla scansione."""
+
     pagine_lette: int = 0
     visti: int = 0
     nuovi: int = 0
@@ -172,6 +172,12 @@ class RisultatoPassata:
     richieste: int = 0
     fermata_per_blocco: bool = False
     saltata: bool = False  # c'era un blocco recente: non ho nemmeno provato
+
+
+@dataclass(kw_only=True)
+class RisultatoPassata(ConteggiAnnunci):
+    set_codice: str
+    ricerca: str
 
 
 def _ricerca_per_set(codice_set: str) -> str:
@@ -267,7 +273,7 @@ def esegui_passata(
 
     ora = ora or datetime.now(UTC)
     gia_visti: set[str] = set()
-    memoria_carte: dict[str, list[int]] = {}
+    memoria_carte: dict[str, list[Stampa]] = {}
 
     for numero in range(1, pagine + 1):
         try:
@@ -295,8 +301,8 @@ def esegui_passata(
 def _salva_annunci(
     db: Session,
     annunci: list[AnnuncioLetto],
-    risultato: RisultatoPassata,
-    memoria_carte: dict[str, list[int]],
+    risultato: ConteggiAnnunci,
+    memoria_carte: dict[str, list[Stampa]],
     ora: datetime,
 ) -> None:
     esistenti = {
@@ -348,6 +354,161 @@ def _salva_annunci(
                 setattr(annuncio, nome, valore)
             risultato.aggiornati += 1
     db.flush()
+
+
+# ---- Scansione per codice: ogni carta del catalogo, non solo i set ----
+#
+# La passata per set ("one piece op05") vede solo gli annunci più recenti, e solo quelli che
+# scrivono il set nel titolo. La scansione cerca ogni codice ("one piece OP05-119") e legge fino
+# a 3 pagine: trova anche gli annunci vecchi delle carte meno cercate. Lavora a giri: ogni giro
+# prende i codici mai cercati (prima i più cari) e poi quelli cercati da più tempo.
+
+PAGINE_PER_CODICE = 3
+CODICI_PER_GIRO = 400
+GIORNI_PRIMA_DI_RIFARE = 7
+# Vinted mostra circa 96 annunci a pagina: una pagina più corta è l'ultima
+ANNUNCI_PAGINA_PIENA = 90
+_CODICE_CERCABILE = re.compile(r"^((OP|EB|PRB|ST)\d{2}-\d{3}|P-\d{3})", re.IGNORECASE)
+
+
+@dataclass(kw_only=True)
+class RisultatoScansione(ConteggiAnnunci):
+    codici_cercati: int = 0
+    codici_in_coda: int = 0  # ancora da cercare (o da rifare) dopo questo giro
+    ultimo_codice: str | None = None
+
+
+def ricerca_per_codice(codice: str) -> str:
+    return f"one piece {codice}"
+
+
+def codici_del_catalogo(db: Session) -> dict[str, float]:
+    """Ogni codice cercabile del catalogo con il prezzo NM più alto tra le sue stampe.
+
+    Il prezzo serve solo a decidere l'ordine: prima le carte che valgono di più.
+    """
+    righe = db.execute(select(Carta.id, Carta.codice)).all()
+    prezzi = _prezzi_nm(db, [id_ for id_, _ in righe])
+    codici: dict[str, float] = {}
+    for id_, codice in righe:
+        trovato = _CODICE_CERCABILE.match(codice or "")
+        if not trovato:
+            continue
+        base = trovato.group(1).upper()
+        valore = max(prezzi.get(id_, {}).values(), default=0.0)
+        codici[base] = max(codici.get(base, 0.0), valore)
+    return codici
+
+
+def coda_codici(db: Session, ora: datetime, giorni: int = GIORNI_PRIMA_DI_RIFARE) -> list[str]:
+    """I codici da cercare, in ordine: mai cercati (dal più caro), poi i più vecchi."""
+    catalogo = codici_del_catalogo(db)
+    ultime = {
+        r.codice: r.ultima_ricerca.replace(tzinfo=r.ultima_ricerca.tzinfo or UTC)
+        for r in db.scalars(select(RicercaVinted))
+    }
+    limite = ora - timedelta(days=giorni)
+    mai = sorted((c for c in catalogo if c not in ultime), key=lambda c: (-catalogo[c], c))
+    vecchi = sorted(
+        (c for c in catalogo if c in ultime and ultime[c] <= limite), key=lambda c: ultime[c]
+    )
+    return mai + vecchi
+
+
+def _cerca_codice(
+    db: Session,
+    scaricatore: ScaricatoreVinted,
+    codice: str,
+    risultato: RisultatoScansione,
+    memoria_carte: dict[str, list[Stampa]],
+    pagine: int,
+    ora: datetime,
+) -> None:
+    """Fino a `pagine` pagine per un codice; si ferma prima se i risultati finiscono."""
+    ricerca = ricerca_per_codice(codice)
+    gia_visti: set[str] = set()
+    pagine_lette = visti = 0
+    for numero in range(1, pagine + 1):
+        letti = leggi_pagina(scaricatore.pagina(ricerca, numero))  # VintedBloccato risale
+        nuovi = [a for a in letti if a.id_esterno not in gia_visti]
+        if not nuovi:
+            break
+        pagine_lette += 1
+        visti += len(nuovi)
+        gia_visti.update(a.id_esterno for a in nuovi)
+        _salva_annunci(db, nuovi, risultato, memoria_carte, ora)
+        if len(letti) < ANNUNCI_PAGINA_PIENA:
+            break  # pagina corta: era l'ultima
+
+    ricerca_salvata = db.get(RicercaVinted, codice)
+    if ricerca_salvata is None:
+        ricerca_salvata = RicercaVinted(codice=codice)
+        db.add(ricerca_salvata)
+    ricerca_salvata.ultima_ricerca = ora
+    ricerca_salvata.pagine_lette = pagine_lette
+    ricerca_salvata.annunci_visti = visti
+    risultato.pagine_lette += pagine_lette
+    risultato.codici_cercati += 1
+    risultato.ultimo_codice = codice
+
+
+def esegui_scansione(
+    db: Session,
+    scaricatore: ScaricatoreVinted,
+    *,
+    quanti: int = CODICI_PER_GIRO,
+    pagine: int = PAGINE_PER_CODICE,
+    ora: datetime | None = None,
+    cache: CacheRedis | None = None,
+    adesso: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> RisultatoScansione:
+    """Un giro della scansione per codice. Salva dopo ogni codice: se Vinted blocca a metà,
+    il lavoro fatto resta e il giro dopo riparte dal codice successivo."""
+    if not abilitato():
+        raise VintedSpento("Pilota Vinted spento: imposta VINTED_ABILITATO=true nel file .env")
+
+    risultato = RisultatoScansione()
+    if cache is not None and cache.leggi(CHIAVE_BLOCCO) is not None:
+        log.warning("Vinted ha bloccato di recente: salto questo giro")
+        risultato.saltata = risultato.fermata_per_blocco = True
+        return risultato
+
+    inizio = ora or adesso()
+    coda = coda_codici(db, inizio)
+    memoria_carte: dict[str, list[Stampa]] = {}
+    for codice in coda[:quanti]:
+        try:
+            _cerca_codice(
+                db, scaricatore, codice, risultato, memoria_carte, pagine, ora or adesso()
+            )
+        except VintedBloccato as errore:
+            log.warning("%s. Mi fermo e non riprovo per %s ore.", errore, DURATA_BLOCCO // 3600)
+            db.rollback()  # il codice a metà si rifà al prossimo giro
+            if cache is not None:
+                cache.scrivi(CHIAVE_BLOCCO, {"quando": inizio.isoformat()}, DURATA_BLOCCO)
+            risultato.fermata_per_blocco = True
+            break
+        db.commit()
+
+    risultato.codici_in_coda = len(coda) - risultato.codici_cercati
+    risultato.richieste = scaricatore.richieste
+    risultato.modalita_usata = scaricatore.modalita_usata
+    return risultato
+
+
+def stato_scansione(db: Session, ora: datetime | None = None) -> dict[str, Any]:
+    """Quanta parte del catalogo è stata cercata, per i messaggi e le misure."""
+    ora = ora or datetime.now(UTC)
+    catalogo = codici_del_catalogo(db)
+    cercati = set(db.scalars(select(RicercaVinted.codice)))
+    ultima = db.scalar(select(func.max(RicercaVinted.ultima_ricerca)))
+    return {
+        "codici_nel_catalogo": len(catalogo),
+        "codici_cercati": len(cercati & catalogo.keys()),
+        "codici_mai_cercati": len(catalogo.keys() - cercati),
+        "codici_da_cercare_ora": len(coda_codici(db, ora)),
+        "ultima_ricerca": ultima.isoformat() if ultima else None,
+    }
 
 
 def giochi_set_da_ambiente() -> list[str]:
