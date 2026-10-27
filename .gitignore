@@ -62,3 +62,6 @@ yarn-error.log*
 
 # Dati scaricati da servizi esterni (non vanno nel repository)
 backend/dati_scaricati/
+
+# Campioni di annunci controllati a mano (titoli e link di annunci Vinted)
+campione*.csv

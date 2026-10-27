@@ -205,7 +205,15 @@ def test_cors_consente_il_frontend_locale(client):
 
 
 def annuncio_vinted(
-    id_esterno, codice, prezzo, titolo=None, lingua=None, motivo=None, condizione="Ottime"
+    id_esterno,
+    codice,
+    prezzo,
+    titolo=None,
+    lingua=None,
+    motivo=None,
+    condizione="Ottime",
+    carta=None,
+    abbinamento=None,
 ):
     from app.db.modelli import Annuncio
 
@@ -220,89 +228,140 @@ def annuncio_vinted(
         condizione_originale=condizione,
         codice_estratto=codice,
         scartato_motivo=motivo,
+        carta=carta,
+        abbinamento=abbinamento,
     )
+
+
+def carta_per_codice(db, codice):
+    from sqlalchemy import select
+
+    return db.scalar(select(Carta).where(Carta.codice == codice))
 
 
 @pytest.fixture
 def con_vinted(db):
+    kid, law = carta_per_codice(db, "OP01-051"), carta_per_codice(db, "OP01-047")
+    kid_alt = Carta(
+        set_carte=kid.set_carte, codice="OP01-051a", nome="Kid", versione="Alternate Art"
+    )
     db.add_all(
         [
-            annuncio_vinted("1", "OP01-051", "10.00", "Kid op01-051 jap", "ja"),
-            annuncio_vinted("2", "OP01-051", "40.00", "Kid wanted sp op01-051 jap", "ja"),
-            annuncio_vinted("3", "OP01-051", "6.00", "Kid op01-051", None),
+            kid_alt,
+            annuncio_vinted(
+                "1",
+                "OP01-051",
+                "10.00",
+                "Kid op01-051 jap",
+                "ja",
+                carta=kid,
+                abbinamento="presunta",
+            ),
+            annuncio_vinted(
+                "2",
+                "OP01-051",
+                "40.00",
+                "Kid alt art op01-051 jap",
+                "ja",
+                carta=kid_alt,
+                abbinamento="indizi",
+            ),
+            annuncio_vinted(
+                "3", "OP01-051", "6.00", "Kid op01-051", None, carta=kid, abbinamento="presunta"
+            ),
             annuncio_vinted("4", "OP01-051", "99.00", "Kid op01-051 psa 9", "ja", motivo="gradata"),
-            annuncio_vinted("5", "OP01-047", "3.00", "Law op01-047 en", "en"),
+            annuncio_vinted(
+                "5", "OP01-051", "25.00", "Kid op01-051 promo", None, abbinamento="ambiguo"
+            ),
+            annuncio_vinted(
+                "6", "OP01-047", "3.00", "Law op01-047 en", "en", carta=law, abbinamento="presunta"
+            ),
         ]
     )
     db.commit()
 
 
-def test_lista_con_riassunto_vinted_per_codice(client, con_vinted):
+def test_lista_con_riassunto_vinted_per_stampa(client, con_vinted):
     carte = {c["codice"]: c for c in client.get("/api/carte").json()["carte"]}
     assert carte["OP01-051"]["vinted"] == {
-        "n_annunci": 3,  # la gradata non conta
+        "n_annunci": 2,  # né la gradata, né l'Alternate Art, né l'ambiguo
         "minimo": 6.0,
-        "mediana": 10.0,
-        "massimo": 40.0,
+        "mediana": 8.0,
+        "massimo": 10.0,
     }
+    assert carte["OP01-051a"]["vinted"]["n_annunci"] == 1
     assert carte["OP01-047"]["vinted"]["n_annunci"] == 1
     assert carte["OP02-036"]["vinted"] is None
 
 
 def test_filtro_solo_carte_con_annunci_vinted(client, con_vinted):
     corpo = client.get("/api/carte", params={"con_vinted": True}).json()
-    assert {c["codice"] for c in corpo["carte"]} == {"OP01-051", "OP01-047"}
-    assert corpo["totale"] == 2
+    assert {c["codice"] for c in corpo["carte"]} == {"OP01-051", "OP01-051a", "OP01-047"}
+    assert corpo["totale"] == 3
 
 
 def test_filtro_con_vinted_senza_annunci_non_restituisce_nulla(client):
     assert client.get("/api/carte", params={"con_vinted": True}).json()["totale"] == 0
 
 
-def test_filtro_vinted_riconosce_il_codice_con_lettera_finale(client, db):
-    from app.db.modelli import Carta
-
-    op01 = db.scalar(select_set(db))
-    db.add(Carta(set_carte=op01, codice="OP01-064b", nome="Alvida Alt Art"))
-    db.add(annuncio_vinted("9", "OP01-064", "2.00", "Alvida op01-064"))
+def test_un_annuncio_non_abbinato_non_porta_la_carta_nel_filtro(client, db):
+    db.add(annuncio_vinted("9", "OP02-036", "2.00", "Nami op02-036", abbinamento="ambiguo"))
     db.commit()
-    corpo = client.get("/api/carte", params={"con_vinted": True}).json()
-    assert "OP01-064b" in {c["codice"] for c in corpo["carte"]}
+    assert client.get("/api/carte", params={"con_vinted": True}).json()["totale"] == 0
 
 
-def select_set(db):
-    from sqlalchemy import select
-
-    from app.db.modelli import SetCarte
-
-    return select(SetCarte).where(SetCarte.codice == "op01")
+def scheda_vinted(client, codice):
+    lista = client.get("/api/carte", params={"q": codice}).json()["carte"]
+    carta = next(c for c in lista if c["codice"] == codice)
+    return client.get(f"/api/carte/{carta['id']}").json()["vinted"]
 
 
-def test_scheda_con_dettaglio_vinted(client, con_vinted):
-    lista = client.get("/api/carte", params={"q": "OP01-051"}).json()["carte"]
-    v = client.get(f"/api/carte/{lista[0]['id']}").json()["vinted"]
-
+def test_scheda_mostra_solo_gli_annunci_della_stampa(client, con_vinted):
+    v = scheda_vinted(client, "OP01-051")
     assert v["codice"] == "OP01-051"
-    assert (v["riassunto"]["n_annunci"], v["riassunto"]["mediana"]) == (3, 10.0)
+    assert (v["riassunto"]["n_annunci"], v["riassunto"]["mediana"]) == (2, 8.0)
+    assert [a["prezzo"] for a in v["annunci"]] == [6.0, 10.0]  # dal più economico
+    assert {a["abbinamento"] for a in v["annunci"]} == {"presunta"}
     assert v["scartati"] == {"gradata": 1}
-    assert [a["prezzo"] for a in v["annunci"]] == [6.0, 10.0, 40.0]  # dal più economico
-    assert v["annunci"][2]["indizi"] == ["wanted", "SP"]
-    assert v["annunci"][0]["indizi"] == []
+    assert v["n_altre_stampe"] == 1  # l'Alternate Art
     assert v["annunci"][0]["url"].startswith("https://www.vinted.it/items/")
     per_lingua = {p["lingua"]: p for p in v["per_lingua"]}
-    assert per_lingua["ja"]["n_annunci"] == 2 and per_lingua[None]["n_annunci"] == 1
+    assert per_lingua["ja"]["n_annunci"] == 1 and per_lingua[None]["n_annunci"] == 1
+
+
+def test_gli_incerti_si_vedono_a_parte_in_tutte_le_stampe_del_codice(client, con_vinted):
+    for codice in ("OP01-051", "OP01-051a"):
+        v = scheda_vinted(client, codice)
+        assert v["n_incerti"] == 1
+        assert [a["prezzo"] for a in v["incerti"]] == [25.0]
+        assert v["incerti"][0]["abbinamento"] == "ambiguo"
+
+
+def test_scheda_della_alternate_art(client, con_vinted):
+    v = scheda_vinted(client, "OP01-051a")
+    assert v["codice"] == "OP01-051"
+    assert [a["prezzo"] for a in v["annunci"]] == [40.0]
+    assert v["annunci"][0]["indizi"] == ["alt art"]
+    assert v["n_altre_stampe"] == 2
 
 
 def test_scheda_senza_annunci_vinted(client):
-    lista = client.get("/api/carte", params={"q": "OP02-036"}).json()["carte"]
-    v = client.get(f"/api/carte/{lista[0]['id']}").json()["vinted"]
+    v = scheda_vinted(client, "OP02-036")
     assert v["riassunto"] is None and v["annunci"] == [] and v["per_lingua"] == []
+    assert v["incerti"] == [] and v["n_incerti"] == 0
 
 
 def test_la_scheda_non_espone_utenti_ne_foto(client, con_vinted):
-    lista = client.get("/api/carte", params={"q": "OP01-051"}).json()["carte"]
-    annuncio = client.get(f"/api/carte/{lista[0]['id']}").json()["vinted"]["annunci"][0]
-    assert set(annuncio) == {"titolo", "prezzo", "condizione", "lingua", "indizi", "url"}
+    annuncio = scheda_vinted(client, "OP01-051")["annunci"][0]
+    assert set(annuncio) == {
+        "titolo",
+        "prezzo",
+        "condizione",
+        "lingua",
+        "indizi",
+        "abbinamento",
+        "url",
+    }
 
 
 def test_elenco_rarita(client):

@@ -73,7 +73,7 @@ class CartaDettaglio(BaseModel):
 
 
 class RiassuntoVinted(BaseModel):
-    """Annunci Vinted che nel titolo hanno il codice della carta (tutte le versioni insieme)."""
+    """Annunci Vinted abbinati a questa stampa (non a tutte le versioni con lo stesso codice)."""
 
     n_annunci: int
     minimo: float
@@ -94,6 +94,8 @@ class AnnuncioVinted(BaseModel):
     condizione: str | None  # come la scrive Vinted
     lingua: str | None
     indizi: list[str]  # parole del titolo che fanno pensare a una versione (alt art, wanted...)
+    # come è stata scelta la stampa: unica, indizi, presunta; ambiguo o prezzo_anomalo se incerto
+    abbinamento: str | None
     url: str
 
 
@@ -101,8 +103,12 @@ class DettaglioVinted(BaseModel):
     codice: str
     riassunto: RiassuntoVinted | None
     per_lingua: list[VintedPerLingua]
-    annunci: list[AnnuncioVinted]  # i più economici
+    annunci: list[AnnuncioVinted]  # abbinati a questa stampa, i più economici
     n_annunci_mostrati: int
+    # stesso codice ma stampa non determinata: fuori dai prezzi, mostrati a parte
+    incerti: list[AnnuncioVinted]
+    n_incerti: int
+    n_altre_stampe: int  # annunci con lo stesso codice abbinati a un'altra stampa
     scartati: dict[str, int]  # annunci con lo stesso codice esclusi (gradate, lotti...)
     ultima_passata: datetime | None
 

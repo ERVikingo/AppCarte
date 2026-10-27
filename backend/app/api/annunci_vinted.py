@@ -1,8 +1,9 @@
 """Annunci Vinted per le schede carta.
 
-Gli annunci sono abbinati per CODICE carta (es. OP01-051), non per stampa: un codice può
-corrispondere a più versioni (Alternate Art, ristampe...). Per questo qui si parla sempre di
-"annunci con il codice", e nel dettaglio ogni annuncio porta gli indizi di versione del titolo.
+Ogni annuncio è abbinato a una STAMPA precisa (vedi app/mercato/stampe.py), non solo al codice:
+lo stesso codice esiste in più versioni (Alternate Art, ristampe...) con prezzi molto diversi.
+Nella scheda di una stampa si contano solo gli annunci abbinati a lei. Quelli con lo stesso
+codice ma stampa non determinata si mostrano a parte e non entrano mai nei prezzi.
 """
 
 import re
@@ -19,11 +20,11 @@ from app.api.schemi import (
     RiassuntoVinted,
     VintedPerLingua,
 )
-from app.db.modelli import Annuncio
+from app.db.modelli import Annuncio, Carta
 from app.mercato.abbinamento import indizi_versione
+from app.mercato.stampe import AMBIGUO, PREZZO_ANOMALO
 
 PIATTAFORMA = "vinted_it"
-LETTERE = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 MASSIMO_ANNUNCI_MOSTRATI = 30
 
 
@@ -32,7 +33,7 @@ def codice_base(codice: str) -> str:
     return re.sub(r"[A-Za-z]+$", "", codice)
 
 
-def _validi():
+def _in_vendita():
     """Annunci che contano come singola carta, ancora in vendita."""
     return (
         Annuncio.piattaforma == PIATTAFORMA,
@@ -42,8 +43,13 @@ def _validi():
     )
 
 
-def codici_con_annunci(db: Session) -> set[str]:
-    return set(db.scalars(select(Annuncio.codice_estratto).where(*_validi()).distinct()))
+def _abbinati():
+    return (*_in_vendita(), Annuncio.carta_id.is_not(None))
+
+
+def carte_con_annunci():
+    """Sottoquery degli id delle carte con almeno un annuncio abbinato."""
+    return select(Annuncio.carta_id).where(*_abbinati()).distinct()
 
 
 def _riassumi(prezzi: list[float]) -> RiassuntoVinted | None:
@@ -57,27 +63,54 @@ def _riassumi(prezzi: list[float]) -> RiassuntoVinted | None:
     )
 
 
-def riassunti_per_codice(db: Session, codici: set[str]) -> dict[str, RiassuntoVinted]:
-    """Per ogni codice, minimo, mediana e massimo degli annunci validi."""
-    if not codici:
+def riassunti_per_carta(db: Session, carte_id: set[int]) -> dict[int, RiassuntoVinted]:
+    """Per ogni carta, minimo, mediana e massimo degli annunci abbinati a lei."""
+    if not carte_id:
         return {}
-    prezzi: dict[str, list[float]] = defaultdict(list)
-    for codice, prezzo in db.execute(
-        select(Annuncio.codice_estratto, Annuncio.prezzo).where(
-            *_validi(), Annuncio.codice_estratto.in_(codici)
+    prezzi: dict[int, list[float]] = defaultdict(list)
+    for carta_id, prezzo in db.execute(
+        select(Annuncio.carta_id, Annuncio.prezzo).where(
+            *_abbinati(), Annuncio.carta_id.in_(carte_id)
         )
     ):
-        prezzi[codice].append(float(prezzo))
-    return {codice: r for codice, p in prezzi.items() if (r := _riassumi(p))}
+        prezzi[carta_id].append(float(prezzo))
+    return {carta_id: r for carta_id, p in prezzi.items() if (r := _riassumi(p))}
 
 
-def dettaglio_vinted(db: Session, codice_carta: str) -> DettaglioVinted:
-    codice = codice_base(codice_carta)
+def _in_risposta(r: Annuncio) -> AnnuncioVinted:
+    return AnnuncioVinted(
+        titolo=r.titolo,
+        prezzo=float(r.prezzo),
+        condizione=r.condizione_originale,
+        lingua=r.lingua,
+        indizi=indizi_versione(r.titolo),
+        abbinamento=r.abbinamento,
+        url=r.url,
+    )
+
+
+def dettaglio_vinted(db: Session, carta: Carta) -> DettaglioVinted:
+    codice = codice_base(carta.codice)
     righe = db.scalars(
         select(Annuncio)
-        .where(*_validi(), Annuncio.codice_estratto == codice)
+        .where(*_abbinati(), Annuncio.carta_id == carta.id)
         .order_by(Annuncio.prezzo)
     ).all()
+    incerti = db.scalars(
+        select(Annuncio)
+        .where(
+            *_in_vendita(),
+            Annuncio.codice_estratto == codice,
+            Annuncio.carta_id.is_(None),
+            Annuncio.abbinamento.in_((AMBIGUO, PREZZO_ANOMALO)),
+        )
+        .order_by(Annuncio.prezzo)
+    ).all()
+    altre_stampe = db.scalar(
+        select(func.count())
+        .select_from(Annuncio)
+        .where(*_abbinati(), Annuncio.codice_estratto == codice, Annuncio.carta_id != carta.id)
+    )
 
     per_lingua: dict[str | None, list[float]] = defaultdict(list)
     for r in righe:
@@ -110,18 +143,11 @@ def dettaglio_vinted(db: Session, codice_carta: str) -> DettaglioVinted:
             )
             for lingua, prezzi in sorted(per_lingua.items(), key=lambda v: (-len(v[1]), str(v[0])))
         ],
-        annunci=[
-            AnnuncioVinted(
-                titolo=r.titolo,
-                prezzo=float(r.prezzo),
-                condizione=r.condizione_originale,
-                lingua=r.lingua,
-                indizi=indizi_versione(r.titolo),
-                url=r.url,
-            )
-            for r in mostrati
-        ],
+        annunci=[_in_risposta(r) for r in mostrati],
         n_annunci_mostrati=len(mostrati),
+        incerti=[_in_risposta(r) for r in incerti[:MASSIMO_ANNUNCI_MOSTRATI]],
+        n_incerti=len(incerti),
+        n_altre_stampe=altre_stampe or 0,
         scartati=scartati,
         ultima_passata=ultima,
     )

@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -26,10 +27,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.cache import CacheRedis
-from app.db.modelli import Annuncio, Carta
+from app.db.modelli import Annuncio, Carta, PrezzoGiornaliero, SetCarte
 from app.db.sessione import nuova_sessione
-from app.mercato.abbinamento import analizza_titolo
+from app.mercato.abbinamento import Analisi, analizza_titolo
 from app.mercato.pagina_vinted import URL_SITO, AnnuncioLetto, leggi_pagina
+from app.mercato.stampe import Scelta, Stampa, scegli_stampa
 
 log = logging.getLogger(__name__)
 
@@ -163,10 +165,8 @@ class RisultatoPassata:
     visti: int = 0
     nuovi: int = 0
     aggiornati: int = 0
-    con_codice: int = 0  # annunci con un solo codice carta nel titolo
-    abbinati_unici: int = 0  # il codice corrisponde a una sola carta nel database
-    ambigui: int = 0  # il codice corrisponde a più stampe (Alternate Art, ristampe...)
-    senza_carta: int = 0  # codice non presente nel database
+    con_codice: int = 0  # carte singole con un solo codice nel titolo
+    abbinamenti: dict[str, int] = field(default_factory=dict)  # esiti di scegli_stampa
     scartati: dict[str, int] = field(default_factory=dict)
     modalita_usata: str = "onesta"
     richieste: int = 0
@@ -178,13 +178,70 @@ def _ricerca_per_set(codice_set: str) -> str:
     return f"one piece {re.sub(r'[^a-z0-9]', '', codice_set.lower())}"
 
 
-def _carte_con_codice(db: Session, codice: str, memoria: dict[str, list[int]]) -> list[int]:
-    """ID delle carte con quel codice, comprese le versioni con lettera finale (OP01-064b)."""
+def _prezzi_nm(db: Session, carte_id: list[int]) -> dict[int, dict[str, float]]:
+    """Per ogni carta, la mediana Near Mint CardTrader per lingua dell'ultimo giorno con dati."""
+    if not carte_id:
+        return {}
+    ultimo = (
+        select(PrezzoGiornaliero.carta_id, func.max(PrezzoGiornaliero.data).label("data"))
+        .where(PrezzoGiornaliero.carta_id.in_(carte_id))
+        .group_by(PrezzoGiornaliero.carta_id)
+        .subquery()
+    )
+    righe = db.scalars(
+        select(PrezzoGiornaliero)
+        .join(
+            ultimo,
+            (PrezzoGiornaliero.carta_id == ultimo.c.carta_id)
+            & (PrezzoGiornaliero.data == ultimo.c.data),
+        )
+        .where(PrezzoGiornaliero.condizione == "NM")
+        .order_by(PrezzoGiornaliero.n_offerte)  # a parità di lingua vince la riga con più offerte
+    )
+    prezzi: dict[int, dict[str, float]] = {}
+    for r in righe:
+        prezzi.setdefault(r.carta_id, {})[r.lingua] = float(r.prezzo_mediana)
+    return prezzi
+
+
+def _stampe_con_codice(db: Session, codice: str, memoria: dict[str, list[Stampa]]) -> list[Stampa]:
+    """Le stampe con quel codice, comprese le versioni con lettera finale (OP01-064b)."""
     if codice not in memoria:
         modello = re.compile(rf"^{re.escape(codice)}[a-z]{{0,2}}$", re.IGNORECASE)
-        righe = db.execute(select(Carta.id, Carta.codice).where(Carta.codice.ilike(f"{codice}%")))
-        memoria[codice] = [id_ for id_, cod in righe if modello.match(cod)]
+        carte = [
+            (c, codice_set, nome_set)
+            for c, codice_set, nome_set in db.execute(
+                select(Carta, SetCarte.codice, SetCarte.nome)
+                .join(SetCarte, SetCarte.id == Carta.set_id)
+                .where(Carta.codice.ilike(f"{codice}%"))
+            )
+            if modello.match(c.codice)
+        ]
+        prezzi = _prezzi_nm(db, [c.id for c, _, _ in carte])
+        memoria[codice] = [
+            Stampa(
+                id=c.id,
+                codice=c.codice,
+                set_codice=codice_set,
+                set_nome=nome_set,
+                versione=c.versione,
+                rarita=c.rarita,
+                prezzi=prezzi.get(c.id, {}),
+            )
+            for c, codice_set, nome_set in carte
+        ]
     return memoria[codice]
+
+
+def _abbina(
+    db: Session, titolo: str, prezzo: Decimal, memoria: dict[str, list[Stampa]]
+) -> tuple[Analisi, Scelta | None]:
+    """Analisi del titolo e, se è una carta singola con codice, la scelta della stampa."""
+    analisi = analizza_titolo(titolo)
+    if analisi.scartato_motivo or not analisi.codice:
+        return analisi, None
+    stampe = _stampe_con_codice(db, analisi.codice, memoria)
+    return analisi, scegli_stampa(titolo, analisi.codice, float(prezzo), analisi.lingua, stampe)
 
 
 def esegui_passata(
@@ -253,25 +310,18 @@ def _salva_annunci(
     }
     for letto in annunci:
         risultato.visti += 1
-        analisi = analizza_titolo(letto.titolo)
-        carta_id = None
+        analisi, scelta = _abbina(db, letto.titolo, letto.prezzo, memoria_carte)
         if analisi.scartato_motivo:
             risultato.scartati[analisi.scartato_motivo] = (
                 risultato.scartati.get(analisi.scartato_motivo, 0) + 1
             )
-        elif analisi.codice:
+        if scelta is not None:
             risultato.con_codice += 1
-            candidati = _carte_con_codice(db, analisi.codice, memoria_carte)
-            if len(candidati) == 1:
-                risultato.abbinati_unici += 1
-                carta_id = candidati[0]
-            elif len(candidati) > 1:
-                risultato.ambigui += 1
-            else:
-                risultato.senza_carta += 1
+            risultato.abbinamenti[scelta.esito] = risultato.abbinamenti.get(scelta.esito, 0) + 1
 
         campi = {
-            "carta_id": carta_id,
+            "carta_id": scelta.carta_id if scelta else None,
+            "abbinamento": scelta.esito if scelta else None,
             "titolo": letto.titolo,
             "url": letto.url,
             "prezzo": letto.prezzo,
@@ -329,6 +379,7 @@ def misure(db: Session) -> dict[str, Any]:
         ),
         "scartati_per_motivo": conteggi(Annuncio.scartato_motivo),
         "lingue": conteggi(Annuncio.lingua),
+        "abbinamento_alla_stampa": conteggi(Annuncio.abbinamento),
         "condizioni_vinted": conteggi(Annuncio.condizione_originale),
         "ultima_passata": ultima.isoformat() if ultima else None,
     }
@@ -359,23 +410,31 @@ def riclassifica_annunci(db: Session) -> int:
     sono cambiati.
     """
     cambiati = 0
-    memoria_carte: dict[str, list[int]] = {}
+    memoria_carte: dict[str, list[Stampa]] = {}
     for annuncio in db.scalars(select(Annuncio).where(Annuncio.piattaforma == PIATTAFORMA)):
-        analisi = analizza_titolo(annuncio.titolo)
-        carta_id = None
-        if not analisi.scartato_motivo and analisi.codice:
-            candidati = _carte_con_codice(db, analisi.codice, memoria_carte)
-            carta_id = candidati[0] if len(candidati) == 1 else None
-        nuovi = (analisi.codice, analisi.lingua, analisi.scartato_motivo, carta_id)
+        analisi, scelta = _abbina(db, annuncio.titolo, annuncio.prezzo, memoria_carte)
+        nuovi = (
+            analisi.codice,
+            analisi.lingua,
+            analisi.scartato_motivo,
+            scelta.carta_id if scelta else None,
+            scelta.esito if scelta else None,
+        )
         vecchi = (
             annuncio.codice_estratto,
             annuncio.lingua,
             annuncio.scartato_motivo,
             annuncio.carta_id,
+            annuncio.abbinamento,
         )
         if nuovi != vecchi:
-            annuncio.codice_estratto, annuncio.lingua = nuovi[0], nuovi[1]
-            annuncio.scartato_motivo, annuncio.carta_id = nuovi[2], nuovi[3]
+            (
+                annuncio.codice_estratto,
+                annuncio.lingua,
+                annuncio.scartato_motivo,
+                annuncio.carta_id,
+                annuncio.abbinamento,
+            ) = nuovi
             cambiati += 1
     db.commit()
     return cambiati

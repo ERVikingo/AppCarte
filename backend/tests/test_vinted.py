@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.orm import Session
 
 from app.cache import CacheRedis
-from app.db.modelli import Annuncio, Base, Carta, Gioco, SetCarte
+from app.db.modelli import Annuncio, Base, Carta, Gioco, PrezzoGiornaliero, SetCarte
 from app.mercato import vinted
 from app.mercato.abbinamento import analizza_titolo, estrai_codici, motivo_di_scarto
 from app.mercato.pagina_vinted import leggi_pagina, leggi_prezzo, leggi_titolo_completo
@@ -324,10 +324,10 @@ def db():
         sessione.add_all(
             [
                 Carta(set_carte=op01, codice="OP01-001", nome="Luffy"),  # una sola stampa
-                Carta(set_carte=op01, codice="OP01-051", nome="Kid"),  # due stampe: ambigua
-                Carta(set_carte=op01, codice="OP01-051a", nome="Kid Alt Art"),
+                Carta(set_carte=op01, codice="OP01-051", nome="Kid"),  # base e Alternate Art
+                Carta(set_carte=op01, codice="OP01-051a", nome="Kid", versione="Alternate Art"),
                 Carta(set_carte=op01, codice="OP01-064", nome="Alvida"),
-                Carta(set_carte=op01, codice="OP01-064b", nome="Alvida Alt Art"),
+                Carta(set_carte=op01, codice="OP01-064b", nome="Alvida", versione="Box Topper"),
             ]
         )
         sessione.commit()
@@ -369,9 +369,9 @@ def test_passata_salva_annunci_e_conta(db):
     r = esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
     assert (r.pagine_lette, r.visti, r.nuovi, r.aggiornati) == (1, 7, 7, 0)
     assert r.con_codice == 4  # annunci con un solo codice e non scartati
-    assert r.abbinati_unici == 1  # solo OP01-001 ha una sola stampa
-    assert r.ambigui == 2  # OP01-051 e OP01-064 hanno più stampe (anche con la lettera finale)
-    assert r.senza_carta == 1  # OP01-025 non è nel database di prova
+    # OP01-001 ha una sola stampa; Kid e Alvida senza indizi vanno sulla stampa base;
+    # OP01-025 non è nel database di prova
+    assert r.abbinamenti == {"unica": 1, "presunta": 2, "senza_carta": 1}
     assert r.scartati == {"gradata": 1, "lotto": 1}
     assert not r.fermata_per_blocco and not r.saltata
 
@@ -384,27 +384,70 @@ def test_i_campi_salvati(db):
     assert luffy.lingua == "ja"
     assert luffy.condizione_originale == "Ottime"
     assert luffy.codice_estratto == "OP01-001"
-    assert luffy.carta_id is not None
+    assert luffy.carta_id is not None and luffy.abbinamento == "unica"
     assert luffy.scartato_motivo is None
     assert luffy.url == "https://www.vinted.it/items/1-carta"
     assert luffy.spedizione is None
 
 
-def test_un_annuncio_ambiguo_o_scartato_non_ha_carta(db):
+def carta(db, codice):
+    return db.scalar(select(Carta).where(Carta.codice == codice))
+
+
+def test_uno_scartato_o_senza_codice_non_ha_carta(db):
     esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
-    kid = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "2"))
-    assert kid.codice_estratto == "OP01-051" and kid.carta_id is None
     psa = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "5"))
-    assert psa.scartato_motivo == "gradata" and psa.carta_id is None
+    assert psa.scartato_motivo == "gradata" and psa.carta_id is None and psa.abbinamento is None
     senza = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "7"))
-    assert senza.codice_estratto is None
+    assert senza.codice_estratto is None and senza.abbinamento is None
 
 
-def test_la_stampa_con_lettera_finale_conta_come_stampa_distinta(db):
-    # OP01-064 e OP01-064b hanno lo stesso codice nel titolo: l'annuncio è ambiguo
-    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
-    alvida = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "3"))
-    assert alvida.carta_id is None
+def test_la_stampa_si_sceglie_dagli_indizi_del_titolo(db):
+    pagina = pagina_html(
+        ("1", "Kid op01-051 en, Brand: OnePiece, Condizioni: Buone, 9.00 €, 9.95 €"),
+        ("2", "Kid op01-051 alt art, Brand: OnePiece, Condizioni: Buone, 30.00 €, 31.95 €"),
+        ("3", "Alvida op01-064 boxtopper, Brand: OnePiece, Condizioni: Ottime, 2.00 €, 2.80 €"),
+        ("4", "Kid op01-051 manga, Brand: OnePiece, Condizioni: Ottime, 500.00 €, 510.00 €"),
+    )
+    esegui_passata(db, PagineFinte([pagina]), "op01", ora=ORA)
+    annunci = {a.id_esterno: a for a in db.scalars(select(Annuncio))}
+    assert (annunci["1"].carta_id, annunci["1"].abbinamento) == (
+        carta(db, "OP01-051").id,
+        "presunta",
+    )
+    assert (annunci["2"].carta_id, annunci["2"].abbinamento) == (
+        carta(db, "OP01-051a").id,
+        "indizi",
+    )
+    assert annunci["3"].carta_id == carta(db, "OP01-064b").id
+    # nessuna stampa "manga" per Kid nel database: si resta incerti, senza carta
+    assert (annunci["4"].carta_id, annunci["4"].abbinamento) == (None, "ambiguo")
+
+
+def test_prezzo_lontano_da_cardtrader_non_si_abbina(db):
+    db.add(
+        PrezzoGiornaliero(
+            carta=carta(db, "OP01-051"),
+            data=ORA.date(),
+            lingua="en",
+            condizione="NM",
+            condizione_originale="Near Mint",
+            fonte="cardtrader",
+            n_offerte=50,
+            prezzo_min=Decimal("0.10"),
+            prezzo_mediana=Decimal("0.20"),
+            prezzo_max=Decimal("2.00"),
+        )
+    )
+    db.commit()
+    pagina = pagina_html(
+        ("1", "Kid op01-051, Brand: OnePiece, Condizioni: Buone, 1.50 €, 2.00 €"),
+        ("2", "Kid op01-051, Brand: OnePiece, Condizioni: Buone, 90.00 €, 95.00 €"),
+    )
+    esegui_passata(db, PagineFinte([pagina]), "op01", ora=ORA)
+    annunci = {a.id_esterno: a for a in db.scalars(select(Annuncio))}
+    assert annunci["1"].abbinamento == "presunta"
+    assert (annunci["2"].carta_id, annunci["2"].abbinamento) == (None, "prezzo_anomalo")
 
 
 def test_secondo_passaggio_aggiorna_senza_duplicare(db):
@@ -474,7 +517,13 @@ def test_misure(db):
     m = misure(db)
     assert m["annunci_totali"] == 7
     assert m["con_codice"] == 5  # il codice si salva anche per i scartati (la PSA 10)
-    assert m["abbinati_a_una_carta"] == 1
+    assert m["abbinati_a_una_carta"] == 3
+    assert m["abbinamento_alla_stampa"] == {
+        "(vuoto)": 3,
+        "presunta": 2,
+        "unica": 1,
+        "senza_carta": 1,
+    }
     assert m["scartati_per_motivo"]["gradata"] == 1
     assert m["lingue"]["ja"] == 1
     assert m["condizioni_vinted"]["Ottime"] == 5
@@ -497,6 +546,9 @@ def test_risultato_ha_valori_di_partenza_sensati():
         ("Kid op01-051a alt art", ["OP01-051"]),
         ("Doflamingo OP01 – 060", ["OP01-060"]),  # trattino lungo
         ("op01-0512 non è un codice", []),
+        ("Monkey D.Luffy OP01-24", ["OP01-024"]),  # numero senza lo zero
+        ("Boa Hancock op01-78", ["OP01-078"]),
+        ("op01 24 euro", []),  # senza trattino attaccato non si legge
     ],
 )
 def test_codici_con_trattini_spaziati_e_lettera_finale(titolo, atteso):
@@ -514,6 +566,14 @@ def test_codici_con_trattini_spaziati_e_lettera_finale(titolo, atteso):
         ("One piece Set promo 4th anniversario completo", "lotto"),
         ("Shikishi One piece Luffy promo quadro panel manga", "accessorio"),
         ("Perona - Op01 - 077", None),
+        ("Otama OP01-006 Alternate Art – Akatsu 9,5 Mint", "gradata"),
+        ("Baby 5 OP05-034 Japonaise Gradée Nova 9.5 Mint One Piece", "gradata"),
+        ("Carte One Piece Trafalgar Law ENG OP01-047 CCC Grading 10", "gradata"),
+        ("Carte One Piece Pérona OP01 077 gradé9.5 Akatsu", "gradata"),
+        ("Boa Hancock #OP01-078 graad 9.5", "gradata"),
+        ("Yamato OP01-121 10 Gem mint", "gradata"),
+        ("Luffy OP01-003 Romance Dawn Leader Alt Art CCG 10", "gradata"),
+        ("Portgas D. Ace op02-013", None),  # "ace" non è un ente di gradazione
     ],
 )
 def test_rumore_emerso_dal_campione_vero(titolo, motivo):
@@ -539,3 +599,13 @@ def test_riclassifica_rilegge_i_titoli_salvati_senza_rete(db):
     db.refresh(kid)
     assert (kid.codice_estratto, kid.scartato_motivo) == ("OP01-051", None)
     assert vinted.riclassifica_annunci(db) == 0  # già a posto
+
+
+def test_riclassifica_aggiorna_l_abbinamento_alla_stampa(db):
+    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    kid = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "2"))
+    kid.carta_id, kid.abbinamento = None, None  # come i dati salvati prima di stampe.py
+    db.commit()
+    assert vinted.riclassifica_annunci(db) == 1
+    db.refresh(kid)
+    assert (kid.carta_id, kid.abbinamento) == (carta(db, "OP01-051").id, "presunta")

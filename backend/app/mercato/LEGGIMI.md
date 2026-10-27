@@ -30,6 +30,8 @@ Dalla cartella `backend`, con Postgres e Redis accesi e le migrazioni applicate 
 python -m scripts.vinted_pilota --set op01 --pagine 2    # una passata di prova (richiede VINTED_ABILITATO=true)
 python -m scripts.vinted_pilota --misure                 # numeri per valutare il pilota
 python -m scripts.vinted_pilota --riclassifica           # rilegge i titoli già salvati con le regole attuali
+python -m scripts.vinted_pilota --campione campione.csv  # annunci abbinati da controllare a mano
+python -m scripts.vinted_pilota --valuta campione.csv    # precisione dell'abbinamento sul campione
 ```
 
 Impostazioni nel `.env` (tutte facoltative tranne l'interruttore):
@@ -50,9 +52,11 @@ passate Vinted agli orari di `VINTED_ORARI`, ma solo se l'interruttore è acceso
 1. Cerca `one piece op01` (ordinato dai più recenti), legge le prime pagine.
 2. Per ogni annuncio legge il titolo e ne ricava: **codice carta** (es. `OP01-051`), **lingua** e se è
    **rumore** (carta gradata, lotto, prodotto sigillato, accessorio, carta falsa, altro gioco).
-3. Salva tutto nella tabella `annunci` con stato `in_vendita`. Gli annunci scartati restano salvati con il
+3. Sceglie la **stampa esatta** tra quelle con lo stesso codice (`stampe.py`, vedi sotto) e la salva in
+   `carta_id`, con il modo in cui l'ha scelta in `abbinamento`.
+4. Salva tutto nella tabella `annunci` con stato `in_vendita`. Gli annunci scartati restano salvati con il
    motivo, ma non devono contare nei prezzi.
-4. Gli annunci già visti vengono aggiornati (prezzo e `ultima_vista`), non duplicati. Un annuncio non più visto
+5. Gli annunci già visti vengono aggiornati (prezzo e `ultima_vista`), non duplicati. Un annuncio non più visto
    in passate successive è un **candidato venduto** (da verificare: potrebbe essere solo stato tolto).
 
 ## Cosa ha mostrato la prima passata (27 ottobre 2026, OP-01, 2 pagine)
@@ -66,9 +70,41 @@ passate Vinted agli orari di `VINTED_ORARI`, ma solo se l'interruttore è acceso
   (alt art, wanted, manga, SP, il set) e la lingua.
 - La lingua si capisce solo per il 45% degli annunci (`jap`, `en`...): il resto non la dice.
 
+## Falsi abbinamenti: come si sceglie la stampa
+
+Lo stesso codice (OP01-051) esiste in più stampe (base, Alternate Art, WANTED, Full Art, pre-errata, promo,
+ristampe) con prezzi anche 100 volte diversi. Abbinare per codice mescolava tutto. Ora (`stampe.py`):
+
+- ogni stampa ha dei **tratti** presi da CardTrader (alt, manga, wanted, SP, set diverso da quello del codice...);
+- il titolo dà degli **indizi** (alt art, AA, parallel, V2, wanted, SP, boxtopper, pre errata, For Asia, PRB01,
+  "Pillars of Strength"...);
+- restano le stampe con tutti i tratti detti e nessun altro tratto distintivo. Senza indizi resta la stampa base
+  del set del codice;
+- il **prezzo serve solo per scartare**: se è troppo lontano da CardTrader l'annuncio diventa `prezzo_anomalo`.
+  Non si sceglie mai la stampa dal prezzo.
+
+| `abbinamento` | Significato | Conta nei prezzi della stampa |
+| :--- | :--- | :--- |
+| `unica` | il codice ha una sola stampa | sì |
+| `indizi` | il titolo indica la versione | sì |
+| `presunta` | nessun indizio: stampa base, prezzo coerente | sì |
+| `ambiguo` | il titolo non basta (o indica una versione che non c'è nel database) | no, mostrato a parte |
+| `prezzo_anomalo` | una stampa sola, ma il prezzo è da un'altra stampa | no, mostrato a parte |
+| `senza_carta` | il codice non è nel database | no |
+
+Nella scheda di una stampa si vedono solo i suoi annunci; quelli incerti con lo stesso codice sono in un riquadro
+a parte, fuori dai prezzi e dal confronto. Dopo aver cambiato le regole: `--riclassifica`.
+
+**Sulla prima passata** (27 ottobre 2026, 102 carte singole con codice): 22 dal titolo, 25 presunte, 1 unica,
+10 ambigue, 28 con prezzo anomalo (quasi tutte Alternate Art non dichiarate: "Sanji op01-013" a 15 €, base 0,18 €).
+
+**La precisione va misurata** su un campione controllato a mano (`--campione`, poi `--valuta`): finché non c'è,
+`presunta` è un'ipotesi ragionevole, non una certezza. Il file del campione resta fuori dal repository.
+
 ## Limiti noti
 
-- Non c'è ancora l'abbinamento alla stampa esatta: si salva il codice, non la carta (card "Abbinare annunci").
+- La stampa non si riconosce dalla foto: un venditore che scrive solo il codice e mette un prezzo da base può
+  vendere un'Alternate Art (finisce in `presunta`). Le foto sono la fase 3 della card dedicata.
 - Le regole sul rumore sono in `abbinamento.py`: sono state tarate su 191 annunci, vanno riviste con più dati.
 - Le condizioni di Vinted (Nuovo con cartellino, Ottime, Buone...) non sono ancora collegate alle nostre (NM, EX...).
 - Il prezzo salvato è quello senza protezione acquirenti. La spedizione non si legge dalla pagina.

@@ -20,6 +20,8 @@ import {
   classi,
 } from "@/components/ui";
 import {
+  ABBINAMENTI,
+  type AnnuncioVinted,
   type CartaDettaglio,
   type DettaglioVinted,
   type ListaCarte,
@@ -413,10 +415,68 @@ function Confronto({ carta, vinted }: { carta: CartaDettaglio; vinted: Dettaglio
   );
 }
 
+const TONO_ABBINAMENTO: Record<string, "su" | "avviso" | "neutro" | "giu"> = {
+  unica: "su",
+  indizi: "su",
+  presunta: "avviso",
+  ambiguo: "neutro",
+  prezzo_anomalo: "giu",
+};
+
+function ListaAnnunci({ annunci, tenue }: { annunci: AnnuncioVinted[]; tenue?: boolean }) {
+  const euro = useSoldi();
+  return (
+    <ul className="mt-4 divide-y divide-linea">
+      {annunci.map((a) => {
+        const abbinamento = a.abbinamento ? ABBINAMENTI[a.abbinamento] : undefined;
+        return (
+          <li key={a.url} className="flex items-center gap-3 py-3">
+            <div className={classi("cifre titolo w-24 shrink-0 text-2xl", tenue && "text-tenue")}>
+              {euro(a.prezzo)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm">{a.titolo}</div>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                {abbinamento && a.abbinamento && (
+                  <span title={abbinamento.spiegazione}>
+                    <Etichetta tono={TONO_ABBINAMENTO[a.abbinamento] ?? "neutro"}>
+                      {abbinamento.testo}
+                    </Etichetta>
+                  </span>
+                )}
+                {a.lingua && <TagLingua lingua={etichettaLingua(a.lingua)} />}
+                {a.condizione && <Etichetta>{a.condizione}</Etichetta>}
+                {a.indizi.map((indizio) => (
+                  <Etichetta key={indizio} tono="vinted">
+                    {indizio}
+                  </Etichetta>
+                ))}
+              </div>
+            </div>
+            <a
+              href={a.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-linea text-tenue transition hover:-rotate-12 hover:border-vinted hover:bg-vinted hover:text-white"
+              aria-label="Apri su Vinted"
+            >
+              <IconaEsterno className="h-4 w-4" />
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
   const euro = useSoldi();
   const r = vinted.riassunto;
   const scartati = Object.entries(vinted.scartati);
+  const esclusi = [
+    ...(vinted.n_altre_stampe > 0 ? [`${vinted.n_altre_stampe} di altre stampe`] : []),
+    ...scartati.map(([motivo, n]) => `${n} ${MOTIVI_SCARTO[motivo] ?? motivo}`),
+  ];
   return (
     <Pannello
       titolo={
@@ -429,7 +489,7 @@ function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
     >
       {!r ? (
         <Avviso>
-          Nessun annuncio con questo codice
+          Nessun annuncio abbinato a questa stampa
           {vinted.ultima_passata ? ` (ultima passata: ${dataOra(vinted.ultima_passata)})` : ""}. Il
           pilota legge un set alla volta e solo le pagine più recenti del catalogo.
         </Avviso>
@@ -448,46 +508,30 @@ function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
               </div>
             ))}
           </div>
-
-          <ul className="mt-4 divide-y divide-linea">
-            {vinted.annunci.map((a) => (
-              <li key={a.url} className="flex items-center gap-3 py-3">
-                <div className="cifre titolo w-24 shrink-0 text-2xl">{euro(a.prezzo)}</div>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm">{a.titolo}</div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    {a.lingua && <TagLingua lingua={etichettaLingua(a.lingua)} />}
-                    {a.condizione && <Etichetta>{a.condizione}</Etichetta>}
-                    {a.indizi.map((indizio) => (
-                      <Etichetta key={indizio} tono="vinted">
-                        {indizio}
-                      </Etichetta>
-                    ))}
-                  </div>
-                </div>
-                <a
-                  href={a.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-linea text-tenue transition hover:-rotate-12 hover:border-vinted hover:bg-vinted hover:text-white"
-                  aria-label="Apri su Vinted"
-                >
-                  <IconaEsterno className="h-4 w-4" />
-                </a>
-              </li>
-            ))}
-          </ul>
-
-          <p className="mt-3 text-[11px] text-spento">
-            Il codice vale per tutte le versioni della carta (Alternate Art, ristampe…): guarda gli
-            indizi.{" "}
-            {scartati.length > 0 &&
-              `Esclusi: ${scartati.map(([motivo, n]) => `${n} ${MOTIVI_SCARTO[motivo] ?? motivo}`).join(", ")}. `}
-            {vinted.n_annunci_mostrati < r.n_annunci &&
-              `Mostrati i ${vinted.n_annunci_mostrati} più economici su ${r.n_annunci}. `}
-            {vinted.ultima_passata && `Ultima passata: ${dataOra(vinted.ultima_passata)}.`}
-          </p>
+          <ListaAnnunci annunci={vinted.annunci} />
         </>
+      )}
+
+      <p className="mt-3 text-[11px] text-spento">
+        Solo gli annunci abbinati a questa stampa (codice e versione).{" "}
+        {esclusi.length > 0 && `Esclusi con lo stesso codice: ${esclusi.join(", ")}. `}
+        {r &&
+          vinted.n_annunci_mostrati < r.n_annunci &&
+          `Mostrati i ${vinted.n_annunci_mostrati} più economici su ${r.n_annunci}. `}
+        {r && vinted.ultima_passata && `Ultima passata: ${dataOra(vinted.ultima_passata)}.`}
+      </p>
+
+      {vinted.n_incerti > 0 && (
+        <details className="mt-4 rounded-2xl bg-superficie-2 p-4">
+          <summary className="cursor-pointer text-sm font-semibold">
+            Altri {vinted.n_incerti} annunci con il codice {vinted.codice}: stampa non determinata
+          </summary>
+          <p className="mt-1 text-[11px] text-spento">
+            Potrebbero essere questa stampa o un&apos;altra (Alternate Art, ristampe, promo…). Non
+            entrano nei prezzi qui sopra né nel confronto con CardTrader.
+          </p>
+          <ListaAnnunci annunci={vinted.incerti} tenue />
+        </details>
       )}
     </Pannello>
   );

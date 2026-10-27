@@ -6,7 +6,7 @@ export type SetRiassunto = { codice: string; nome: string };
 
 export type SetConConteggio = SetRiassunto & { gioco: string; n_carte: number };
 
-/** Annunci Vinted che nel titolo hanno il codice della carta (tutte le versioni insieme). */
+/** Annunci Vinted abbinati a questa stampa (non a tutte le versioni con lo stesso codice). */
 export type RiassuntoVinted = {
   n_annunci: number;
   minimo: number;
@@ -61,6 +61,8 @@ export type AnnuncioVinted = {
   condizione: string | null;
   lingua: string | null;
   indizi: string[];
+  /** Come è stata scelta la stampa: unica, indizi, presunta (oppure ambiguo, prezzo_anomalo). */
+  abbinamento: string | null;
   url: string;
 };
 
@@ -70,6 +72,11 @@ export type DettaglioVinted = {
   per_lingua: VintedPerLingua[];
   annunci: AnnuncioVinted[];
   n_annunci_mostrati: number;
+  /** Stesso codice, stampa non determinata: fuori dai prezzi. */
+  incerti: AnnuncioVinted[];
+  n_incerti: number;
+  /** Annunci con lo stesso codice abbinati a un'altra stampa. */
+  n_altre_stampe: number;
   scartati: Record<string, number>;
   ultima_passata: string | null;
 };
@@ -125,6 +132,27 @@ export function differenza(valore: number, riferimento: number): string {
   const percento = Math.round(((valore - riferimento) / riferimento) * 100);
   return `${percento > 0 ? "+" : ""}${percento}%`;
 }
+
+/** Perché un annuncio è (o non è) di questa stampa. */
+export const ABBINAMENTI: Record<string, { testo: string; spiegazione: string }> = {
+  unica: { testo: "unica stampa", spiegazione: "Il codice ha una sola stampa." },
+  indizi: {
+    testo: "dal titolo",
+    spiegazione: "Il titolo indica la versione (alt art, wanted, set...).",
+  },
+  presunta: {
+    testo: "presunta base",
+    spiegazione: "Il titolo non indica la versione: si assume la stampa base, prezzo coerente.",
+  },
+  ambiguo: {
+    testo: "stampa incerta",
+    spiegazione: "Il titolo non basta a scegliere tra le stampe con questo codice.",
+  },
+  prezzo_anomalo: {
+    testo: "prezzo anomalo",
+    spiegazione: "Il prezzo è troppo lontano da CardTrader: forse è un'altra stampa.",
+  },
+};
 
 export const MOTIVI_SCARTO: Record<string, string> = {
   gradata: "carte gradate",
