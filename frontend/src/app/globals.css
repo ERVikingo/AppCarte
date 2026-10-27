@@ -1,14 +1,281 @@
 @import "tailwindcss";
 
+/*
+ * Design system · token (seconda bozza, stile "street": vedi la pagina /design).
+ * Tema scuro di base, tema chiaro con data-theme="light" su <html>.
+ * I colori si usano con le classi Tailwind generate da @theme: bg-fondo, bg-superficie,
+ * text-testo, text-tenue, border-linea, bg-brand, text-su, text-giu...
+ */
+
 :root {
+  color-scheme: dark;
+  --fondo: #0a0a0b;
+  --superficie: #141416;
+  --superficie-2: #1c1c1f;
+  --superficie-3: #29292d;
+  --linea: #2a2a2e;
+  --testo: #f5f3ee;
+  --tenue: #a09e98;
+  --spento: #6c6a66;
+  /* Colore dell'ombra piena sfalsata (stile adesivo). */
+  --ombra: #000000;
+
+  /* Verde acido: azioni, valore, stato attivo. */
+  --brand: #c8ff2e;
+  --brand-chiaro: #dbff74;
+  --brand-tenue: rgb(200 255 46 / 0.12);
+  --su-brand: #0a0a0b;
+  /* Il verde acido come colore del testo: in chiaro serve più scuro per leggersi. */
+  --brand-testo: #c8ff2e;
+
+  /* Secondo accento e colori da adesivo. */
+  --viola: #7c5cff;
+  --viola-tenue: rgb(124 92 255 / 0.16);
+  --rosa: #ff9ee5;
+  --pesca: #ffb47a;
+  --cielo: #8fd8ff;
+
+  --su: #c8ff2e;
+  --su-tenue: rgb(200 255 46 / 0.12);
+  --giu: #ff4f6e;
+  --giu-tenue: rgb(255 79 110 / 0.14);
+  --avviso: #ffc94d;
+  --avviso-tenue: rgb(255 201 77 / 0.14);
+  --vinted: #9d86ff;
+  --vinted-tenue: rgb(157 134 255 / 0.16);
+}
+
+:root[data-theme="light"] {
   color-scheme: light;
+  --fondo: #efece4;
+  --superficie: #fbfaf6;
+  --superficie-2: #f1eee6;
+  --superficie-3: #e3dfd4;
+  --linea: #d9d4c7;
+  --testo: #111111;
+  --tenue: #5f5c55;
+  --spento: #8d897f;
+  --ombra: #111111;
+
+  --brand: #c8ff2e;
+  --brand-chiaro: #d6ff5c;
+  --brand-tenue: rgb(160 210 0 / 0.18);
+  --su-brand: #111111;
+  --brand-testo: #4a8a00;
+
+  --viola: #6a47ff;
+  --viola-tenue: rgb(106 71 255 / 0.12);
+  --rosa: #ff8fdd;
+  --pesca: #ffaa66;
+  --cielo: #7fd0ff;
+
+  --su: #3d8a00;
+  --su-tenue: rgb(61 138 0 / 0.12);
+  --giu: #e0254a;
+  --giu-tenue: rgb(224 37 74 / 0.1);
+  --avviso: #a86d00;
+  --avviso-tenue: rgb(168 109 0 / 0.12);
+  --vinted: #5b3fe6;
+  --vinted-tenue: rgb(91 63 230 / 0.1);
 }
 
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-bricolage);
+  --font-pennarello: var(--font-marker);
+
+  --color-fondo: var(--fondo);
+  --color-superficie: var(--superficie);
+  --color-superficie-2: var(--superficie-2);
+  --color-superficie-3: var(--superficie-3);
+  --color-linea: var(--linea);
+  --color-testo: var(--testo);
+  --color-tenue: var(--tenue);
+  --color-spento: var(--spento);
+  --color-ombra: var(--ombra);
+  --color-brand: var(--brand);
+  --color-brand-chiaro: var(--brand-chiaro);
+  --color-brand-tenue: var(--brand-tenue);
+  --color-su-brand: var(--su-brand);
+  --color-brand-testo: var(--brand-testo);
+  --color-viola: var(--viola);
+  --color-viola-tenue: var(--viola-tenue);
+  --color-rosa: var(--rosa);
+  --color-pesca: var(--pesca);
+  --color-cielo: var(--cielo);
+  --color-su: var(--su);
+  --color-su-tenue: var(--su-tenue);
+  --color-giu: var(--giu);
+  --color-giu-tenue: var(--giu-tenue);
+  --color-avviso: var(--avviso);
+  --color-avviso-tenue: var(--avviso-tenue);
+  --color-vinted: var(--vinted);
+  --color-vinted-tenue: var(--vinted-tenue);
+
+  --radius-pannello: 1.5rem;
+
+  --animate-nastro: nastro 40s linear infinite;
+  --animate-apri: apri 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+  --animate-pop: pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.5) both;
+  --animate-dondola: dondola 0.5s ease-in-out;
+}
+
+@keyframes nastro {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes apri {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.94) rotate(-1deg);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-20deg);
+  }
+}
+
+@keyframes dondola {
+  25% {
+    rotate: -6deg;
+  }
+  75% {
+    rotate: 6deg;
+  }
+}
+
+/*
+ * Ingresso: i blocchi salgono uno dopo l'altro. Il ritardo si dà con la variabile --ordine
+ * (0, 1, 2...) direttamente sull'elemento: style={{ "--ordine": i }}.
+ */
+@keyframes entra {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+    scale: 0.98;
+  }
+}
+.entra {
+  animation: entra 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: calc(var(--ordine, 0) * 70ms);
+}
+
+/* Carta che entra girando su se stessa (scheda carta). */
+@keyframes gira {
+  from {
+    opacity: 0;
+    transform: rotateY(-75deg) translateY(16px) scale(0.92);
+  }
+  60% {
+    opacity: 1;
+  }
+}
+.gira {
+  animation: gira 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  transform-style: preserve-3d;
+}
+
+/* Linee dei grafici che si disegnano da sinistra (serve pathLength="1" sull'elemento). */
+@keyframes disegna {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.disegna {
+  stroke-dasharray: 1;
+  animation: disegna 1.4s cubic-bezier(0.6, 0, 0.2, 1) both;
+}
+
+/* Grafici stirati (preserveAspectRatio="none"): si scoprono da sinistra con una maschera,
+   perché lì il trucco di .disegna sbaglierebbe la lunghezza della linea. */
+@keyframes svela {
+  from {
+    clip-path: inset(-10% 100% -10% 0);
+  }
+  to {
+    clip-path: inset(-10% 0 -10% 0);
+  }
+}
+.svela {
+  animation: svela 1.4s cubic-bezier(0.6, 0, 0.2, 1) both;
+}
+
+/* Aree e punti dei grafici che compaiono dopo la linea. */
+@keyframes appare {
+  from {
+    opacity: 0;
+  }
+}
+.appare {
+  animation: appare 0.8s ease 0.9s both;
 }
 
 body {
+  background: var(--fondo);
+  color: var(--testo);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Numeri allineati in colonna: prezzi e percentuali non "ballano". */
+.cifre {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Titoli: Bricolage stretto e pesantissimo, interlinea corta. */
+.titolo {
+  font-family: var(--font-bricolage);
+  font-weight: 800;
+  font-stretch: 80%;
+  letter-spacing: -0.03em;
+  line-height: 0.92;
+}
+
+/* Grana leggera sopra le superfici colorate: dà l'effetto "stampato". */
+.grana {
+  position: relative;
+  isolation: isolate;
+}
+.grana::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0.18;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Griglia a quadretti dietro la carta (come un tappetino da gioco). */
+.quadretti {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--testo) 7%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--testo) 7%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 28px 28px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-nastro,
+  .entra,
+  .gira,
+  .svela,
+  .disegna,
+  .appare {
+    animation: none;
+  }
 }

@@ -68,10 +68,25 @@ def elenco_set(db: Session = Depends(get_db)):
     ]
 
 
+@router.get("/rarita", response_model=list[str])
+def elenco_rarita(db: Session = Depends(get_db)):
+    """Le rarità presenti nel catalogo, per il filtro della ricerca."""
+    return list(
+        db.scalars(
+            select(Carta.rarita).where(Carta.rarita.is_not(None)).distinct().order_by(Carta.rarita)
+        )
+    )
+
+
 @router.get("/carte", response_model=ListaCarte)
 def cerca_carte(
     q: str | None = Query(None, description="testo nel nome o nel codice carta"),
     set: str | None = Query(None, description="codice del set, es. op01"),
+    rarita: str | None = Query(None, description="rarità esatta, es. Super Rare"),
+    lingua: str | None = Query(None, description="solo carte con un prezzo NM in questa lingua"),
+    prezzo_min: float | None = Query(None, ge=0, description="prezzo NM minimo in euro"),
+    prezzo_max: float | None = Query(None, ge=0, description="prezzo NM massimo in euro"),
+    ordina: str = Query("set", pattern="^(set|nome|prezzo_alto|prezzo_basso)$"),
     con_prezzi: bool = Query(False, description="solo carte con almeno un prezzo"),
     con_vinted: bool = Query(False, description="solo carte con annunci Vinted abbinati"),
     limite: int = Query(48, ge=1, le=200),
@@ -87,17 +102,46 @@ def cerca_carte(
         )
     if set:
         filtro = filtro.where(func.lower(SetCarte.codice) == set.strip().lower())
+    if rarita:
+        filtro = filtro.where(Carta.rarita == rarita)
+
+    # Prezzo di riferimento di ogni carta: la mediana NM più bassa dell'ultimo giorno ("da"),
+    # oppure quella della lingua scelta. Serve per filtrare e ordinare per prezzo.
+    serve_prezzo = lingua or prezzo_min is not None or prezzo_max is not None
+    serve_prezzo = serve_prezzo or ordina in ("prezzo_alto", "prezzo_basso")
+    prezzo = None
+    if serve_prezzo:
+        sotto = select(
+            PrezzoGiornaliero.carta_id,
+            func.min(PrezzoGiornaliero.prezzo_mediana).label("valore"),
+        ).where(
+            PrezzoGiornaliero.data == ultimo,
+            PrezzoGiornaliero.condizione == CONDIZIONE_BASE,
+        )
+        if lingua:
+            sotto = sotto.where(PrezzoGiornaliero.lingua == lingua.strip().lower())
+        prezzo = sotto.group_by(PrezzoGiornaliero.carta_id).subquery()
+        filtro = filtro.join(prezzo, prezzo.c.carta_id == Carta.id)
+        if prezzo_min is not None:
+            filtro = filtro.where(prezzo.c.valore >= prezzo_min)
+        if prezzo_max is not None:
+            filtro = filtro.where(prezzo.c.valore <= prezzo_max)
     if con_prezzi:
         filtro = filtro.where(Carta.prezzi.any())
     if con_vinted:
         filtro = filtro.where(Carta.id.in_(carte_con_annunci()))
 
     totale = db.scalar(select(func.count()).select_from(filtro.subquery()))
+    if ordina == "prezzo_alto" and prezzo is not None:
+        ordine = (prezzo.c.valore.desc(), Carta.id)
+    elif ordina == "prezzo_basso" and prezzo is not None:
+        ordine = (prezzo.c.valore.asc(), Carta.id)
+    elif ordina == "nome":
+        ordine = (Carta.nome, Carta.id)
+    else:
+        ordine = (SetCarte.codice, Carta.codice, Carta.nome, Carta.id)
     carte = db.scalars(
-        filtro.options(joinedload(Carta.set_carte))
-        .order_by(SetCarte.codice, Carta.codice, Carta.nome, Carta.id)
-        .limit(limite)
-        .offset(offset)
+        filtro.options(joinedload(Carta.set_carte)).order_by(*ordine).limit(limite).offset(offset)
     ).all()
 
     prezzi_per_carta: dict[int, list[PrezzoGiornaliero]] = {}

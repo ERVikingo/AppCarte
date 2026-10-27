@@ -2,59 +2,81 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Suspense } from "react";
+import { type CSSProperties, Suspense, useState } from "react";
+import { CartaOlografica } from "@/components/CartaOlografica";
+import { IconaEsterno, IconaIndietro } from "@/components/icone";
+import {
+  Adesivo,
+  Avviso,
+  BadgeConfidenza,
+  ImmagineCarta,
+  type Confidenza,
+  Contatore,
+  Etichetta,
+  Pannello,
+  Segnaposto,
+  TagCondizione,
+  TagLingua,
+  classi,
+} from "@/components/ui";
 import {
   ABBINAMENTI,
   type AnnuncioVinted,
   type CartaDettaglio,
   type DettaglioVinted,
+  type ListaCarte,
   type PrezzoRiga,
   type PuntoStorico,
   MOTIVI_SCARTO,
   dataOra,
   differenza,
   etichettaLingua,
-  euro,
+  immagine,
 } from "@/lib/api";
+import { useSoldi } from "@/lib/preferenze";
 import { useDati } from "@/lib/useDati";
 
-const COLORI = ["#4f46e5", "#dc2626", "#16a34a", "#9333ea", "#ea580c"];
-const CELLA = "border border-slate-200 px-2.5 py-1.5";
+const COLORI = [
+  "var(--brand-testo)",
+  "var(--viola)",
+  "var(--rosa)",
+  "var(--cielo)",
+  "var(--pesca)",
+];
 
-function Sezione({
-  titolo,
-  nota,
-  children,
-}: {
-  titolo: string;
-  nota?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="mt-5 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-      <h2 className="text-lg font-bold text-slate-900">{titolo}</h2>
-      {nota && <p className="mb-2 mt-0.5 text-xs text-slate-500">{nota}</p>}
-      {children}
-    </section>
-  );
+// Provvisorio: il motore di stima (card Trello "Intervallo di confidenza") deciderà le soglie vere.
+const COMMISSIONI = 0.12;
+function confidenzaDa(nOfferte: number): Confidenza {
+  if (nOfferte >= 10) return "alta";
+  if (nOfferte >= 4) return "media";
+  return "bassa";
 }
 
-function Dato({ etichetta, valore }: { etichetta: string; valore: string }) {
-  return (
-    <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2">
-      <div className="text-xs text-slate-500">{etichetta}</div>
-      <div className="text-lg font-bold text-slate-900">{valore}</div>
-    </div>
-  );
+// Finché non c'è lo scarto degli outlier, un massimo oltre 3 volte la mediana esce dalla barra.
+const FUORI_SCALA = 3;
+
+const ORDINE_CONDIZIONI = ["NM", "EX", "GD", "LP"];
+
+/** Per ogni lingua, la riga Near Mint con più offerte. */
+function righeNm(prezzi: PrezzoRiga[]): PrezzoRiga[] {
+  const migliori = new Map<string, PrezzoRiga>();
+  for (const p of prezzi) {
+    const attuale = migliori.get(p.lingua);
+    if (p.condizione === "NM" && (!attuale || p.n_offerte > attuale.n_offerte)) {
+      migliori.set(p.lingua, p);
+    }
+  }
+  return [...migliori.values()].sort((a, b) => b.n_offerte - a.n_offerte);
 }
 
-/** Linee del prezzo Near Mint nel tempo, una per lingua. Grezzo: serve solo a capire i dati. */
-function Grafico({ punti }: { punti: PuntoStorico[] }) {
+/** Grafico ad area del prezzo Near Mint nel tempo, una linea per lingua. */
+function Grafico({ punti, lingua }: { punti: PuntoStorico[]; lingua: string | undefined }) {
+  const euro = useSoldi();
   const lingue = [...new Set(punti.map((p) => p.lingua))];
   const giorni = [...new Set(punti.map((p) => p.data))].sort();
-  const larghezza = 520;
-  const altezza = 180;
-  const margine = 36;
+  const larghezza = 640;
+  const altezza = 200;
+  const margine = 14;
   const massimo = Math.max(...punti.map((p) => p.mediana));
   const x = (giorno: string) =>
     giorni.length === 1
@@ -64,80 +86,290 @@ function Grafico({ punti }: { punti: PuntoStorico[] }) {
     altezza - margine - (valore / (massimo || 1)) * (altezza - margine * 2);
 
   return (
-    <svg
-      width="100%"
-      viewBox={`0 0 ${larghezza} ${altezza}`}
-      className="max-w-xl rounded border border-slate-200 bg-white"
-    >
-      <text x={4} y={margine - 8} fontSize={11} fill="#475569">
-        {euro(massimo)}
-      </text>
-      <text x={4} y={altezza - margine + 4} fontSize={11} fill="#475569">
-        0
-      </text>
-      {lingue.map((lingua, i) => {
-        const serie = punti.filter((p) => p.lingua === lingua);
-        const colore = COLORI[i % COLORI.length];
-        return (
-          <g key={lingua}>
-            <polyline
-              fill="none"
-              stroke={colore}
-              strokeWidth={2}
-              points={serie.map((p) => `${x(p.data)},${y(p.mediana)}`).join(" ")}
+    <div>
+      <div className="mb-3 flex flex-wrap gap-3 text-xs">
+        {lingue.map((l, i) => (
+          <span
+            key={l}
+            className={classi(
+              "flex items-center gap-1.5",
+              l === lingua ? "font-bold text-testo" : "text-tenue",
+            )}
+          >
+            <span
+              className="h-2.5 w-2.5 rounded-full"
+              style={{ background: COLORI[i % COLORI.length] }}
             />
-            {serie.map((p) => (
-              <circle key={p.data} cx={x(p.data)} cy={y(p.mediana)} r={4} fill={colore} />
+            {etichettaLingua(l)}
+          </span>
+        ))}
+        <span className="ml-auto text-spento">max {euro(massimo)}</span>
+      </div>
+      <svg viewBox={`0 0 ${larghezza} ${altezza}`} className="h-52 w-full" aria-hidden>
+        <defs>
+          <linearGradient id="area-carta" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="var(--brand-testo)" stopOpacity="0.4" />
+            <stop offset="100%" stopColor="var(--brand-testo)" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[0.25, 0.5, 0.75].map((f) => (
+          <line
+            key={f}
+            x1={0}
+            x2={larghezza}
+            y1={altezza * f}
+            y2={altezza * f}
+            stroke="var(--linea)"
+            strokeDasharray="2 8"
+            strokeLinecap="round"
+          />
+        ))}
+        {lingue.map((l, i) => {
+          const serie = punti.filter((p) => p.lingua === l);
+          const colore = COLORI[i % COLORI.length];
+          const linea = serie.map((p) => `${x(p.data)},${y(p.mediana)}`).join(" ");
+          const scelta = l === lingua;
+          return (
+            <g key={l} opacity={lingua && !scelta ? 0.35 : 1}>
+              {scelta && serie.length > 1 && (
+                <polygon
+                  points={`${x(serie[0].data)},${altezza} ${linea} ${x(serie[serie.length - 1].data)},${altezza}`}
+                  fill="url(#area-carta)"
+                  className="appare"
+                />
+              )}
+              <polyline
+                className="disegna"
+                pathLength={1}
+                fill="none"
+                stroke={colore}
+                strokeWidth={scelta ? 3 : 2}
+                strokeLinejoin="round"
+                points={linea}
+              />
+              {serie.map((p) => (
+                <circle
+                  key={p.data}
+                  cx={x(p.data)}
+                  cy={y(p.mediana)}
+                  r={scelta ? 6 : 4}
+                  fill={colore}
+                  stroke="var(--superficie)"
+                  strokeWidth={2}
+                />
+              ))}
+            </g>
+          );
+        })}
+      </svg>
+      <div className="mt-1 flex justify-between text-[11px] text-spento">
+        <span>{giorni[0]}</span>
+        {giorni.length > 1 && <span>{giorni[giorni.length - 1]}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Barra min-mediana-max. Il massimo assurdo esce dalla scala invece di schiacciarla. */
+function Fascia({ riga }: { riga: PrezzoRiga }) {
+  const euro = useSoldi();
+  const tetto = Math.min(riga.massimo, riga.mediana * FUORI_SCALA);
+  const fuori = riga.massimo > tetto;
+  const posizione =
+    tetto > riga.minimo ? ((riga.mediana - riga.minimo) / (tetto - riga.minimo)) * 100 : 50;
+  return (
+    <div>
+      <div className="relative h-3 rounded-full bg-gradient-to-r from-cielo via-brand to-rosa">
+        <span
+          className="absolute top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-fondo bg-testo shadow-lg"
+          style={{ left: `${posizione}%` }}
+        />
+      </div>
+      <div className="cifre mt-2.5 flex justify-between text-xs">
+        <span className="text-tenue">
+          min <b className="text-testo">{euro(riga.minimo)}</b>
+        </span>
+        <span className={fuori ? "text-giu" : "text-tenue"}>
+          max <b>{euro(riga.massimo)}</b>
+          {fuori && " · fuori scala"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** In alto a destra: nome, lingue, prezzo grande e i tre riquadri colorati. */
+function Intestazione({
+  carta,
+  righe,
+  riga,
+  onLingua,
+}: {
+  carta: CartaDettaglio;
+  righe: PrezzoRiga[];
+  riga: PrezzoRiga | undefined;
+  onLingua: (lingua: string) => void;
+}) {
+  const euro = useSoldi();
+  const vinted = carta.vinted?.riassunto;
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="rounded-md bg-superficie-3 px-2 py-0.5 font-mono font-bold">
+            {carta.codice || "senza codice"}
+          </span>
+          <span className="text-tenue">{carta.set.nome}</span>
+        </div>
+        <h1 className="entra titolo mt-3 text-5xl uppercase sm:text-7xl">{carta.nome}</h1>
+      </div>
+
+      {righe.length === 0 || !riga ? (
+        <Avviso>Nessuna offerta Near Mint su CardTrader per questa carta.</Avviso>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-semibold uppercase tracking-[0.12em] text-tenue">
+              Lingua
+            </span>
+            {righe.map((r) => (
+              <button
+                key={r.lingua}
+                type="button"
+                onClick={() => onLingua(r.lingua)}
+                className={classi(
+                  "rounded-full border-2 px-3.5 py-1 font-mono text-xs font-bold transition",
+                  r === riga
+                    ? "-rotate-2 border-brand bg-brand text-su-brand"
+                    : "border-linea text-tenue hover:border-tenue hover:text-testo",
+                )}
+              >
+                {etichettaLingua(r.lingua)}
+              </button>
             ))}
-            <text x={larghezza - 60} y={16 + i * 14} fontSize={12} fill={colore}>
-              ● {etichettaLingua(lingua)}
-            </text>
-          </g>
-        );
-      })}
-      <text x={margine} y={altezza - 8} fontSize={11} fill="#475569">
-        {giorni[0]}
-      </text>
-      {giorni.length > 1 && (
-        <text x={larghezza - margine - 60} y={altezza - 8} fontSize={11} fill="#475569">
-          {giorni[giorni.length - 1]}
-        </text>
+          </div>
+
+          <div>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs font-semibold uppercase tracking-[0.12em] text-tenue">
+                Prezzo stimato · Near Mint
+              </span>
+              <BadgeConfidenza livello={confidenzaDa(riga.n_offerte)} />
+            </div>
+            {/* La chiave fa ripartire il contatore quando cambi lingua. */}
+            <div className="cifre titolo mt-2 text-7xl text-brand-testo sm:text-8xl">
+              <Contatore key={riga.lingua} valore={riga.mediana} formatta={euro} durata={700} />
+            </div>
+            <div className="mt-2 text-sm text-tenue">
+              mediana di {riga.n_offerte} offert{riga.n_offerte === 1 ? "a" : "e"} su CardTrader ·{" "}
+              {riga.data}
+            </div>
+          </div>
+
+          <Fascia riga={riga} />
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="grana entra -rotate-1 rounded-2xl bg-viola p-4 text-white transition duration-300 [--ordine:2] hover:-translate-y-1 hover:rotate-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-75">
+                Se vendi
+              </div>
+              <div className="cifre titolo mt-2 text-2xl">
+                {euro(riga.mediana * (1 - COMMISSIONI))}
+              </div>
+              <div className="mt-1 text-[11px] opacity-75">netto, −{COMMISSIONI * 100}%</div>
+            </div>
+            <div className="grana entra rotate-1 rounded-2xl bg-pesca p-4 text-[#111] transition duration-300 [--ordine:3] hover:-translate-y-1 hover:-rotate-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60">
+                Offerte
+              </div>
+              <div className="cifre titolo mt-2 text-2xl">{riga.n_offerte}</div>
+              <div className="mt-1 text-[11px] opacity-60">su CardTrader</div>
+            </div>
+            <div className="grana entra -rotate-[0.5deg] rounded-2xl bg-cielo p-4 text-[#111] transition duration-300 [--ordine:4] hover:-translate-y-1 hover:rotate-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60">
+                Vinted
+              </div>
+              <div className="cifre titolo mt-2 text-2xl">{vinted ? euro(vinted.minimo) : "—"}</div>
+              <div className="mt-1 text-[11px] opacity-60">
+                {vinted ? `da · ${vinted.n_annunci} annunci` : "nessun annuncio"}
+              </div>
+            </div>
+          </div>
+        </>
       )}
-    </svg>
+    </div>
+  );
+}
+
+/** Prezzi della lingua scelta divisi per condizione, come pillole da scorrere. */
+function PerCondizione({ prezzi, lingua }: { prezzi: PrezzoRiga[]; lingua: string }) {
+  const euro = useSoldi();
+  const righe = prezzi
+    .filter((p) => p.lingua === lingua)
+    .sort(
+      (a, b) =>
+        ORDINE_CONDIZIONI.indexOf(a.condizione ?? "") -
+        ORDINE_CONDIZIONI.indexOf(b.condizione ?? ""),
+    );
+  if (righe.length === 0) return null;
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      {righe.map((p) => (
+        <div
+          key={p.condizione_originale}
+          className="rounded-2xl border border-linea bg-superficie-2 p-4"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <TagCondizione condizione={p.condizione} />
+            <span className="text-[11px] text-spento">{p.n_offerte} off.</span>
+          </div>
+          <div className="cifre titolo mt-3 text-3xl">{euro(p.mediana)}</div>
+          <div className="mt-1 truncate text-[11px] text-tenue">
+            {p.condizione_originale || "—"}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
 function TabellaCardTrader({ prezzi }: { prezzi: PrezzoRiga[] }) {
+  const euro = useSoldi();
   return (
-    <div className="overflow-x-auto">
-      <table className="border-collapse text-sm">
+    <div className="-mx-5 overflow-x-auto px-5">
+      <table className="w-full text-sm">
         <thead>
-          <tr className="bg-slate-100 text-left">
-            {[
-              "Lingua",
-              "Condizione",
-              "Come la scrive CardTrader",
-              "Offerte",
-              "Minimo",
-              "Mediana",
-              "Massimo",
-            ].map((t) => (
-              <th key={t} className={CELLA}>
-                {t}
-              </th>
-            ))}
+          <tr className="text-left text-[11px] uppercase tracking-wider text-spento">
+            {["Lingua", "Condizione", "CardTrader scrive", "Offerte", "Min", "Mediana", "Max"].map(
+              (t, i) => (
+                <th key={t} className={classi("pb-3 font-semibold", i >= 3 && "text-right")}>
+                  {t}
+                </th>
+              ),
+            )}
           </tr>
         </thead>
-        <tbody>
+        <tbody className="cifre divide-y divide-linea">
           {prezzi.map((p) => (
             <tr key={`${p.lingua}-${p.condizione_originale}`}>
-              <td className={`${CELLA} font-bold`}>{etichettaLingua(p.lingua)}</td>
-              <td className={CELLA}>{p.condizione ?? "?"}</td>
-              <td className={CELLA}>{p.condizione_originale || "—"}</td>
-              <td className={`${CELLA} text-right`}>{p.n_offerte}</td>
-              <td className={`${CELLA} text-right`}>{euro(p.minimo)}</td>
-              <td className={`${CELLA} bg-indigo-50 text-right font-bold`}>{euro(p.mediana)}</td>
-              <td className={`${CELLA} text-right`}>{euro(p.massimo)}</td>
+              <td className="py-2.5">
+                <TagLingua lingua={etichettaLingua(p.lingua)} />
+              </td>
+              <td className="py-2.5">
+                <TagCondizione condizione={p.condizione} />
+              </td>
+              <td className="py-2.5 text-tenue">{p.condizione_originale || "—"}</td>
+              <td className="py-2.5 text-right text-tenue">{p.n_offerte}</td>
+              <td className="py-2.5 text-right">{euro(p.minimo)}</td>
+              <td className="py-2.5 text-right font-bold">{euro(p.mediana)}</td>
+              <td
+                className={classi(
+                  "py-2.5 text-right",
+                  p.massimo > p.mediana * FUORI_SCALA && "text-giu",
+                )}
+              >
+                {euro(p.massimo)}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -148,264 +380,383 @@ function TabellaCardTrader({ prezzi }: { prezzi: PrezzoRiga[] }) {
 
 /** Per ogni lingua: mediana Near Mint di CardTrader a fianco della mediana degli annunci Vinted. */
 function Confronto({ carta, vinted }: { carta: CartaDettaglio; vinted: DettaglioVinted }) {
-  const cardtrader = new Map<string, PrezzoRiga>();
-  for (const p of carta.prezzi) {
-    const attuale = cardtrader.get(p.lingua);
-    if (p.condizione === "NM" && (!attuale || p.n_offerte > attuale.n_offerte)) {
-      cardtrader.set(p.lingua, p);
-    }
-  }
+  const euro = useSoldi();
+  const cardtrader = new Map(righeNm(carta.prezzi).map((r) => [r.lingua, r]));
   const perLingua = new Map(vinted.per_lingua.filter((l) => l.lingua).map((l) => [l.lingua, l]));
   const lingue = [...new Set([...cardtrader.keys(), ...perLingua.keys()])] as string[];
   if (lingue.length === 0) return null;
 
   return (
-    <Sezione
-      titolo="Confronto per lingua"
-      nota="CardTrader: mediana delle offerte Near Mint. Vinted: mediana degli annunci abbinati a questa stampa con la lingua nel titolo."
-    >
-      <div className="overflow-x-auto">
-        <table className="border-collapse text-sm">
-          <thead>
-            <tr className="bg-slate-100 text-left">
-              {["Lingua", "CardTrader NM", "Vinted", "Vinted rispetto a CardTrader"].map((t) => (
-                <th key={t} className={CELLA}>
-                  {t}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {lingue.map((lingua) => {
-              const ct = cardtrader.get(lingua);
-              const v = perLingua.get(lingua);
-              return (
-                <tr key={lingua}>
-                  <td className={`${CELLA} font-bold`}>{etichettaLingua(lingua)}</td>
-                  <td className={`${CELLA} text-right`}>
-                    {ct ? `${euro(ct.mediana)} (${ct.n_offerte} offerte)` : "—"}
-                  </td>
-                  <td className={`${CELLA} text-right`}>
-                    {v ? `${euro(v.mediana)} (${v.n_annunci} annunci)` : "—"}
-                  </td>
-                  <td className={`${CELLA} text-right font-semibold`}>
-                    {ct && v ? differenza(v.mediana, ct.mediana) : "—"}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </Sezione>
+    <Pannello titolo="CardTrader vs Vinted">
+      <ul className="space-y-3">
+        {lingue.map((lingua) => {
+          const ct = cardtrader.get(lingua);
+          const v = perLingua.get(lingua);
+          const scarto = ct && v ? differenza(v.mediana, ct.mediana) : null;
+          return (
+            <li key={lingua} className="flex items-center gap-3 text-sm">
+              <TagLingua lingua={etichettaLingua(lingua)} />
+              <div className="cifre flex-1">
+                <span className="text-tenue">CT</span> {ct ? euro(ct.mediana) : "—"}
+                <span className="mx-2 text-spento">·</span>
+                <span className="text-vinted">Vinted</span> {v ? euro(v.mediana) : "—"}
+              </div>
+              {scarto && (
+                <Etichetta tono={scarto.startsWith("-") ? "su" : "giu"}>{scarto}</Etichetta>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-4 text-[11px] text-spento">
+        Mediane Near Mint. Verde: su Vinted costa meno che su CardTrader.
+      </p>
+    </Pannello>
   );
 }
 
-const COLORE_ABBINAMENTO: Record<string, string> = {
-  unica: "bg-emerald-100 text-emerald-800",
-  indizi: "bg-emerald-100 text-emerald-800",
-  presunta: "bg-amber-100 text-amber-800",
-  ambiguo: "bg-slate-200 text-slate-700",
-  prezzo_anomalo: "bg-red-100 text-red-800",
+const TONO_ABBINAMENTO: Record<string, "su" | "avviso" | "neutro" | "giu"> = {
+  unica: "su",
+  indizi: "su",
+  presunta: "avviso",
+  ambiguo: "neutro",
+  prezzo_anomalo: "giu",
 };
 
-function TabellaAnnunci({
-  annunci,
-  prezzoTenue,
-}: {
-  annunci: AnnuncioVinted[];
-  prezzoTenue?: boolean;
-}) {
+function ListaAnnunci({ annunci, tenue }: { annunci: AnnuncioVinted[]; tenue?: boolean }) {
+  const euro = useSoldi();
   return (
-    <div className="mt-3 overflow-x-auto">
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="bg-slate-100 text-left">
-            {["Prezzo", "Titolo", "Abbinamento", "Lingua", "Condizione (Vinted)", ""].map((t) => (
-              <th key={t} className={CELLA}>
-                {t}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {annunci.map((a) => {
-            const abbinamento = a.abbinamento ? ABBINAMENTI[a.abbinamento] : undefined;
-            return (
-              <tr key={a.url}>
-                <td
-                  className={`${CELLA} whitespace-nowrap text-right font-bold ${prezzoTenue ? "text-slate-500" : "bg-teal-50"}`}
-                >
-                  {euro(a.prezzo)}
-                </td>
-                <td className={CELLA}>
-                  {a.titolo}
-                  {a.indizi.map((indizio) => (
-                    <span
-                      key={indizio}
-                      className="ml-1.5 rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800"
-                    >
-                      {indizio}
-                    </span>
-                  ))}
-                </td>
-                <td className={`${CELLA} whitespace-nowrap`}>
-                  {abbinamento && a.abbinamento ? (
-                    <span
-                      title={abbinamento.spiegazione}
-                      className={`rounded-full px-2 py-0.5 text-xs ${COLORE_ABBINAMENTO[a.abbinamento] ?? ""}`}
-                    >
+    <ul className="mt-4 divide-y divide-linea">
+      {annunci.map((a) => {
+        const abbinamento = a.abbinamento ? ABBINAMENTI[a.abbinamento] : undefined;
+        return (
+          <li key={a.url} className="flex items-center gap-3 py-3">
+            <div className={classi("cifre titolo w-24 shrink-0 text-2xl", tenue && "text-tenue")}>
+              {euro(a.prezzo)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm">{a.titolo}</div>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                {abbinamento && a.abbinamento && (
+                  <span title={abbinamento.spiegazione}>
+                    <Etichetta tono={TONO_ABBINAMENTO[a.abbinamento] ?? "neutro"}>
                       {abbinamento.testo}
-                    </span>
-                  ) : (
-                    <span className="text-slate-400">—</span>
-                  )}
-                </td>
-                <td className={`${CELLA} whitespace-nowrap`}>
-                  {a.lingua ? etichettaLingua(a.lingua) : <span className="text-slate-400">—</span>}
-                </td>
-                <td className={CELLA}>{a.condizione ?? "—"}</td>
-                <td className={`${CELLA} whitespace-nowrap`}>
-                  <a
-                    href={a.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-indigo-700 underline"
-                  >
-                    apri su Vinted
-                  </a>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                    </Etichetta>
+                  </span>
+                )}
+                {a.lingua && <TagLingua lingua={etichettaLingua(a.lingua)} />}
+                {a.condizione && <Etichetta>{a.condizione}</Etichetta>}
+                {a.indizi.map((indizio) => (
+                  <Etichetta key={indizio} tono="vinted">
+                    {indizio}
+                  </Etichetta>
+                ))}
+              </div>
+            </div>
+            <a
+              href={a.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-linea text-tenue transition hover:-rotate-12 hover:border-vinted hover:bg-vinted hover:text-white"
+              aria-label="Apri su Vinted"
+            >
+              <IconaEsterno className="h-4 w-4" />
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
+  const euro = useSoldi();
+  const r = vinted.riassunto;
+  const scartati = Object.entries(vinted.scartati);
+  const esclusi = [
+    ...(vinted.n_altre_stampe > 0 ? [`${vinted.n_altre_stampe} di altre stampe`] : []),
+    ...scartati.map(([motivo, n]) => `${n} ${MOTIVI_SCARTO[motivo] ?? motivo}`),
+  ];
+  return (
+    <Pannello
+      titolo={
+        <span className="flex items-center gap-2">
+          In vendita su Vinted.it
+          <span className="font-mono normal-case tracking-normal">{vinted.codice}</span>
+        </span>
+      }
+      azione={<Etichetta tono="vinted">prezzi richiesti</Etichetta>}
+    >
+      {!r ? (
+        <Avviso>
+          Nessun annuncio abbinato a questa stampa
+          {vinted.ultima_passata ? ` (ultima passata: ${dataOra(vinted.ultima_passata)})` : ""}. Il
+          pilota legge un set alla volta e solo le pagine più recenti del catalogo.
+        </Avviso>
+      ) : (
+        <>
+          <div className="cifre grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              ["Annunci", String(r.n_annunci)],
+              ["Più economico", euro(r.minimo)],
+              ["Mediana", euro(r.mediana)],
+              ["Più caro", euro(r.massimo)],
+            ].map(([etichetta, valore]) => (
+              <div key={etichetta} className="rounded-2xl bg-superficie-2 p-3">
+                <div className="text-[11px] uppercase tracking-wider text-tenue">{etichetta}</div>
+                <div className="titolo mt-1.5 text-2xl">{valore}</div>
+              </div>
+            ))}
+          </div>
+          <ListaAnnunci annunci={vinted.annunci} />
+        </>
+      )}
+
+      <p className="mt-3 text-[11px] text-spento">
+        Solo gli annunci abbinati a questa stampa (codice e versione).{" "}
+        {esclusi.length > 0 && `Esclusi con lo stesso codice: ${esclusi.join(", ")}. `}
+        {r &&
+          vinted.n_annunci_mostrati < r.n_annunci &&
+          `Mostrati i ${vinted.n_annunci_mostrati} più economici su ${r.n_annunci}. `}
+        {r && vinted.ultima_passata && `Ultima passata: ${dataOra(vinted.ultima_passata)}.`}
+      </p>
+
+      {vinted.n_incerti > 0 && (
+        <details className="mt-4 rounded-2xl bg-superficie-2 p-4">
+          <summary className="cursor-pointer text-sm font-semibold">
+            Altri {vinted.n_incerti} annunci con il codice {vinted.codice}: stampa non determinata
+          </summary>
+          <p className="mt-1 text-[11px] text-spento">
+            Potrebbero essere questa stampa o un&apos;altra (Alternate Art, ristampe, promo…). Non
+            entrano nei prezzi qui sopra né nel confronto con CardTrader.
+          </p>
+          <ListaAnnunci annunci={vinted.incerti} tenue />
+        </details>
+      )}
+    </Pannello>
+  );
+}
+
+/** Al primo giorno lo storico è un punto solo: invece del grafico, si spiega cosa arriverà. */
+function StoricoInPartenza({
+  punti,
+  lingua,
+}: {
+  punti: PuntoStorico[];
+  lingua: string | undefined;
+}) {
+  const euro = useSoldi();
+  const lingue = [...new Set(punti.map((p) => p.lingua))];
+  return (
+    <div className="flex h-full flex-col">
+      <div className="relative flex h-40 items-center justify-center overflow-hidden rounded-2xl border border-dashed border-linea">
+        <svg
+          viewBox="0 0 400 100"
+          preserveAspectRatio="none"
+          className="absolute inset-0 h-full w-full"
+        >
+          <path
+            d="M0 80 C 60 70, 90 85, 140 60 S 230 50, 270 40 S 350 30, 400 18"
+            fill="none"
+            stroke="var(--superficie-3)"
+            strokeWidth={3}
+            strokeDasharray="6 8"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <div className="relative text-center">
+          <Adesivo tono="cielo" inclinazione={-3} mano>
+            giorno 1
+          </Adesivo>
+          <p className="mx-auto mt-3 max-w-64 text-xs text-tenue">
+            Lo storico parte dal {punti[0].data}: ogni notte si aggiunge un punto e qui comparirà
+            l&apos;andamento.
+          </p>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {lingue.map((l, i) => {
+          const p = punti.find((x) => x.lingua === l);
+          return (
+            <span
+              key={l}
+              className={classi(
+                "flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs",
+                l === lingua ? "border-tenue text-testo" : "border-linea text-tenue",
+              )}
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ background: COLORI[i % COLORI.length] }}
+              />
+              <b>{etichettaLingua(l)}</b>
+              <span className="cifre">{p ? euro(p.mediana) : "—"}</span>
+            </span>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
-function SezioneVinted({ carta, vinted }: { carta: CartaDettaglio; vinted: DettaglioVinted }) {
-  const r = vinted.riassunto;
-  const scartati = Object.entries(vinted.scartati);
-  const stampa = [carta.codice, carta.versione ?? carta.rarita, carta.set.nome]
-    .filter(Boolean)
-    .join(" · ");
+/** Le altre stampe con lo stesso codice (Alternate Art, promo, ristampe...), da scorrere. */
+function AltreStampe({ carta }: { carta: CartaDettaglio }) {
+  const euro = useSoldi();
+  // OP01-120, OP09-004s, P-075: la parte prima delle lettere finali è il codice comune.
+  const base = carta.codice.match(/^[A-Z0-9]+-\d+/)?.[0] ?? null;
+  const { dati } = useDati<ListaCarte>(
+    base ? `/api/carte?q=${encodeURIComponent(base)}&limite=24` : null,
+  );
+  const altre = (dati?.carte ?? []).filter((c) => c.id !== carta.id);
+  if (!base || altre.length === 0) return null;
   return (
-    <Sezione
-      titolo="Annunci su Vinted.it per questa stampa"
-      nota={`Solo gli annunci abbinati a ${stampa}. Prezzi richiesti dai venditori, non vendite concluse. Elenco mostrato per controllare l'abbinamento, solo per uso privato.`}
+    <Pannello
+      titolo={`Altre stampe di ${base} · ${altre.length}`}
+      azione={<span className="text-[11px] text-spento">scorri →</span>}
     >
-      {!r ? (
-        <p className="text-slate-500">
-          Nessun annuncio abbinato a questa stampa
-          {vinted.ultima_passata ? ` (ultima passata: ${dataOra(vinted.ultima_passata)})` : ""}. Il
-          pilota legge un set alla volta e solo le pagine più recenti del catalogo.
-        </p>
-      ) : (
-        <>
-          <div className="grid max-w-2xl grid-cols-2 gap-2 sm:grid-cols-4">
-            <Dato etichetta="Annunci" valore={String(r.n_annunci)} />
-            <Dato etichetta="Più economico" valore={euro(r.minimo)} />
-            <Dato etichetta="Mediana" valore={euro(r.mediana)} />
-            <Dato etichetta="Più caro" valore={euro(r.massimo)} />
-          </div>
-          <TabellaAnnunci annunci={vinted.annunci} />
-          <p className="mt-2 text-xs text-slate-500">
-            {vinted.n_annunci_mostrati < r.n_annunci
-              ? `Mostrati i ${vinted.n_annunci_mostrati} più economici su ${r.n_annunci}. `
-              : ""}
-            {vinted.ultima_passata
-              ? `Ultima passata del pilota: ${dataOra(vinted.ultima_passata)}.`
-              : ""}
-          </p>
-        </>
-      )}
-
-      {(scartati.length > 0 || vinted.n_altre_stampe > 0) && (
-        <p className="mt-2 text-xs text-slate-500">
-          Con il codice {vinted.codice}, esclusi da questa stampa:{" "}
-          {[
-            ...(vinted.n_altre_stampe > 0
-              ? [`${vinted.n_altre_stampe} abbinati ad altre stampe`]
-              : []),
-            ...scartati.map(([motivo, n]) => `${n} ${MOTIVI_SCARTO[motivo] ?? motivo}`),
-          ].join(", ")}
-          .
-        </p>
-      )}
-
-      {vinted.n_incerti > 0 && (
-        <details className="mt-4 rounded border border-slate-200 bg-slate-50 p-3">
-          <summary className="cursor-pointer text-sm font-semibold text-slate-700">
-            Altri {vinted.n_incerti} annunci con il codice {vinted.codice}: stampa non determinata
-          </summary>
-          <p className="mt-1 text-xs text-slate-500">
-            Potrebbero essere questa stampa o un&apos;altra (Alternate Art, ristampe, promo...). Non
-            entrano nei prezzi qui sopra né nel confronto.
-          </p>
-          <TabellaAnnunci annunci={vinted.incerti} prezzoTenue />
-        </details>
-      )}
-    </Sezione>
+      <div className="-mx-5 flex snap-x gap-4 overflow-x-auto px-5 pb-2">
+        {altre.map((c, i) => {
+          const prezzo = Object.entries(c.prezzi_nm).sort((a, b) => a[1] - b[1])[0];
+          return (
+            <Link
+              key={c.id}
+              href={`/carta/${c.id}`}
+              className="entra group w-36 shrink-0 snap-start"
+              style={{ "--ordine": i } as CSSProperties}
+            >
+              <ImmagineCarta
+                src={immagine(c.immagine_url, "media")}
+                alt={c.nome}
+                className="aspect-[5/7] shadow-[0_14px_24px_-12px_rgb(0_0_0/0.7)] transition duration-300 group-hover:-translate-y-1 group-hover:-rotate-2"
+              />
+              <div className="mt-2.5 truncate text-xs font-bold">
+                {c.versione || c.rarita || c.codice}
+              </div>
+              <div className="truncate text-[11px] text-tenue">{c.set.nome}</div>
+              <div className="cifre titolo mt-1 text-xl">
+                {prezzo ? euro(prezzo[1]) : "—"}
+                {prezzo && (
+                  <span className="ml-1 font-sans text-[10px] font-semibold text-spento">
+                    {etichettaLingua(prezzo[0])}
+                  </span>
+                )}
+              </div>
+            </Link>
+          );
+        })}
+      </div>
+    </Pannello>
   );
 }
 
 function Dettaglio({ carta }: { carta: CartaDettaglio }) {
+  const righe = righeNm(carta.prezzi);
+  const [scelta, setScelta] = useState<string | null>(null);
+  const riga = righe.find((r) => r.lingua === scelta) ?? righe[0];
   const giorni = new Set(carta.storico_nm.map((p) => p.data));
+
   return (
-    <div>
-      <div className="flex flex-wrap gap-5 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-        {carta.immagine_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={carta.immagine_url} alt={carta.nome} className="w-56 rounded-lg shadow" />
-        ) : (
-          <div className="h-80 w-56 rounded-lg bg-slate-200" />
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="font-mono text-slate-500">{carta.codice || "(senza codice)"}</div>
-          <h1 className="text-3xl font-bold leading-tight text-slate-900">{carta.nome}</h1>
-          <div className="mt-1 text-slate-700">
-            {[carta.rarita, carta.versione].filter(Boolean).join(" · ")}
+    <div className="flex flex-col gap-4">
+      <section className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-10">
+        {/* Il "palco" della carta: quadretti, alone colorato preso dall'immagine, adesivi. */}
+        <div className="entra quadretti relative flex min-h-[30rem] items-center justify-center overflow-hidden rounded-[2rem] border border-linea bg-superficie px-6 py-12">
+          {carta.immagine_url && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={carta.immagine_url}
+              alt=""
+              aria-hidden
+              className="pointer-events-none absolute left-1/2 top-1/2 w-[85%] -translate-x-1/2 -translate-y-1/2 scale-110 opacity-80 blur-[70px] saturate-200"
+            />
+          )}
+          <div className="relative w-[min(20rem,85%)]">
+            <CartaOlografica
+              src={immagine(carta.immagine_url, "grande")}
+              anteprima={carta.immagine_url}
+              alt={carta.nome}
+            />
           </div>
-          <div className="mt-2 text-sm text-slate-500">
-            {carta.gioco} · {carta.set.nome}
+          {carta.rarita && (
+            <div className="absolute left-5 top-5">
+              <Adesivo tono="brand" inclinazione={-8}>
+                {carta.rarita}
+              </Adesivo>
+            </div>
+          )}
+          {carta.versione && carta.versione !== carta.rarita && (
+            <div className="absolute bottom-6 right-5 max-w-[60%] text-right">
+              <Adesivo tono="rosa" inclinazione={5} mano>
+                {carta.versione}
+              </Adesivo>
+            </div>
+          )}
+          <div className="absolute bottom-5 left-5 font-mono text-[10px] text-spento">
+            CT {carta.cardtrader_id ?? "—"} · CM {carta.cardmarket_ids[0] ?? "—"}
           </div>
-          <dl className="mt-4 space-y-0.5 text-xs text-slate-500">
-            <div>ID CardTrader: {carta.cardtrader_id ?? "—"}</div>
-            <div>ID Cardmarket: {carta.cardmarket_ids.join(", ") || "—"}</div>
-            <div>ID TCGplayer: {carta.tcgplayer_id ?? "—"}</div>
-          </dl>
         </div>
+
+        <div className="lg:py-4">
+          <Intestazione carta={carta} righe={righe} riga={riga} onLingua={setScelta} />
+        </div>
+      </section>
+
+      <div
+        className="entra grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
+        style={{ "--ordine": 4 } as CSSProperties}
+      >
+        <Pannello titolo="Storico · Near Mint">
+          {carta.storico_nm.length === 0 ? (
+            <Avviso>Nessun dato Near Mint.</Avviso>
+          ) : giorni.size < 2 ? (
+            <StoricoInPartenza punti={carta.storico_nm} lingua={riga?.lingua} />
+          ) : (
+            <Grafico punti={carta.storico_nm} lingua={riga?.lingua} />
+          )}
+        </Pannello>
+
+        <Pannello
+          titolo={`Per condizione · ${riga ? etichettaLingua(riga.lingua) : ""}`}
+          className="flex flex-col"
+        >
+          {riga ? (
+            <PerCondizione prezzi={carta.prezzi} lingua={riga.lingua} />
+          ) : (
+            <Avviso>Nessun prezzo.</Avviso>
+          )}
+          <p className="mt-auto pt-4 text-[11px] text-spento">
+            Mediane CardTrader per lingua scelta. Cambia lingua in alto.
+          </p>
+        </Pannello>
       </div>
 
-      <Sezione
-        titolo={`Prezzi CardTrader${carta.prezzi[0] ? ` al ${carta.prezzi[0].data}` : ""}`}
-        nota="Offerte di tutti i paesi, in euro. Il massimo può essere assurdo: nessuno scarto degli outlier è ancora applicato."
-      >
-        {carta.prezzi.length === 0 ? (
-          <p className="text-slate-500">Nessuna offerta per questa carta.</p>
-        ) : (
-          <TabellaCardTrader prezzi={carta.prezzi} />
-        )}
-      </Sezione>
+      <AltreStampe carta={carta} />
 
-      {carta.vinted && <SezioneVinted carta={carta} vinted={carta.vinted} />}
-      {carta.vinted?.riassunto && <Confronto carta={carta} vinted={carta.vinted} />}
+      {carta.vinted && (
+        <div
+          className={classi(
+            "grid gap-4",
+            carta.vinted.riassunto && "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
+          )}
+        >
+          <SezioneVinted vinted={carta.vinted} />
+          {carta.vinted.riassunto && <Confronto carta={carta} vinted={carta.vinted} />}
+        </div>
+      )}
 
-      <Sezione titolo="Storico CardTrader · Near Mint (mediana)">
-        {carta.storico_nm.length === 0 ? (
-          <p className="text-slate-500">Nessun dato Near Mint.</p>
-        ) : (
-          <>
-            <Grafico punti={carta.storico_nm} />
-            <p className="mt-1 text-xs text-slate-500">
-              {giorni.size === 1
-                ? "C'è un solo giorno di dati: il grafico si riempie con un punto al giorno."
-                : `${giorni.size} giorni di dati.`}
-            </p>
-          </>
-        )}
-      </Sezione>
+      <details className="group rounded-pannello border border-linea bg-superficie p-5">
+        <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold uppercase tracking-[0.12em] text-tenue">
+          Tutte le offerte CardTrader{carta.prezzi[0] ? ` · ${carta.prezzi[0].data}` : ""}
+          <span className="text-lg transition group-open:rotate-45">+</span>
+        </summary>
+        <div className="mt-4">
+          {carta.prezzi.length === 0 ? (
+            <Avviso>Nessuna offerta per questa carta.</Avviso>
+          ) : (
+            <TabellaCardTrader prezzi={carta.prezzi} />
+          )}
+        </div>
+      </details>
     </div>
   );
 }
@@ -413,7 +764,7 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
 export default function PaginaCarta() {
   // useParams() legge dati noti solo a richiesta: Next.js vuole che stia dentro <Suspense>.
   return (
-    <Suspense fallback={<p className="p-4">Carico…</p>}>
+    <Suspense fallback={<Segnaposto className="h-96" />}>
       <ContenutoCarta />
     </Suspense>
   );
@@ -424,19 +775,21 @@ function ContenutoCarta() {
   const { dati, errore, caricamento } = useDati<CartaDettaglio>(`/api/carte/${id}`);
 
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5">
-      <Link href="/" className="text-sm text-indigo-700 underline">
-        ← tutte le carte
+    <main className="mx-auto w-full max-w-6xl">
+      <Link
+        href="/carte"
+        className="mb-5 inline-flex items-center gap-1.5 rounded-full border border-linea px-3 py-1.5 text-sm text-tenue transition hover:-rotate-2 hover:border-brand hover:text-testo"
+      >
+        <IconaIndietro className="h-4 w-4" /> Catalogo
       </Link>
-      <div className="mt-3">
-        {caricamento && <p>Carico…</p>}
-        {errore && (
-          <p className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-            {errore}. La carta esiste? Il backend è acceso?
-          </p>
-        )}
-        {dati && <Dettaglio carta={dati} />}
-      </div>
+      {caricamento && (
+        <div className="grid gap-8 lg:grid-cols-[5fr_7fr]">
+          <Segnaposto className="h-[30rem] rounded-[2rem]" />
+          <Segnaposto className="h-[30rem]" />
+        </div>
+      )}
+      {errore && <Avviso tono="errore">{errore}. La carta esiste? Il backend è acceso?</Avviso>}
+      {dati && <Dettaglio carta={dati} />}
     </main>
   );
 }

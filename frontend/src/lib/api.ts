@@ -99,6 +99,15 @@ export async function leggi<T>(percorso: string, segnale?: AbortSignal): Promise
   return risposta.json() as Promise<T>;
 }
 
+/**
+ * Immagine CardTrader in un'altra misura. Nel database c'è la miniatura ("preview_", 180 px);
+ * "media" è quella da 500 px, "grande" l'originale (circa 870 px).
+ */
+export function immagine(url: string | null, misura: "media" | "grande"): string | null {
+  if (!url || !url.includes("/preview_")) return url;
+  return url.replace("/preview_", misura === "media" ? "/show_" : "/");
+}
+
 const formatoEuro = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });
 
 export function euro(valore: number): string {

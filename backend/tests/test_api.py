@@ -362,3 +362,32 @@ def test_la_scheda_non_espone_utenti_ne_foto(client, con_vinted):
         "abbinamento",
         "url",
     }
+
+
+def test_elenco_rarita(client):
+    assert client.get("/api/rarita").json() == ["Rare", "Super Rare"]
+
+
+def test_filtro_rarita(client):
+    nomi = [c["nome"] for c in client.get("/api/carte?rarita=Rare").json()["carte"]]
+    assert nomi == ["Nami"]
+
+
+def test_ordina_per_prezzo(client):
+    # Prezzo di riferimento: la mediana NM più bassa (Kid 0,45 in ja, Law 1,10). Nami non ha NM.
+    alto = [c["nome"] for c in client.get("/api/carte?ordina=prezzo_alto").json()["carte"]]
+    assert alto == ["Trafalgar Law", 'Eustass"Captain"Kid']
+    basso = [c["nome"] for c in client.get("/api/carte?ordina=prezzo_basso").json()["carte"]]
+    assert basso == ['Eustass"Captain"Kid', "Trafalgar Law"]
+
+
+def test_filtro_lingua_e_fascia_di_prezzo(client):
+    solo_ja = [c["nome"] for c in client.get("/api/carte?lingua=ja").json()["carte"]]
+    assert solo_ja == ['Eustass"Captain"Kid']
+    fascia = client.get("/api/carte?lingua=en&prezzo_min=1&prezzo_max=1.09").json()
+    assert fascia["totale"] == 1
+    assert fascia["carte"][0]["nome"] == 'Eustass"Captain"Kid'
+
+
+def test_ordinamento_non_valido(client):
+    assert client.get("/api/carte?ordina=a_caso").status_code == 422
