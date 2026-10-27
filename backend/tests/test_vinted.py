@@ -582,6 +582,12 @@ def test_codici_con_trattini_spaziati_e_lettera_finale(titolo, atteso):
         ("Yamato OP01-121 10 Gem mint", "gradata"),
         ("Luffy OP01-003 Romance Dawn Leader Alt Art CCG 10", "gradata"),
         ("Portgas D. Ace op02-013", None),  # "ace" non è un ente di gradazione
+        ("Don!! Gold EB04-061 V2 Jap", "carta_don"),
+        ("DON!! Tony tony Chopper prb02", "carta_don"),
+        ("Nico robin don gold prb02 eng one piece", "carta_don"),
+        ("Carte One Piece Don gold Zeus Prb02", "carta_don"),
+        ("One Piece Don Quijote Rosinante OP05-030 R", None),  # nome vero
+        ("Don Krieg OP15-001 leader", None),
     ],
 )
 def test_rumore_emerso_dal_campione_vero(titolo, motivo):

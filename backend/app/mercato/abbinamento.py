@@ -45,6 +45,17 @@ _MOTIVI: list[tuple[str, re.Pattern[str]]] = [
         ),
     ),
     (
+        # Le carte DON!! (anche "DON!! Gold") hanno a volte l'illustrazione di un personaggio e
+        # il venditore scrive il codice della carta: non sono quella carta. Attenzione ai nomi
+        # veri: Don Quijote Rosinante, Don Krieg, Don Chinjao, Don Sai
+        "carta_don",
+        re.compile(
+            r"\bdon (gold|card|cards|carta|carte|cartes|karte|foil|prb ?\d+|op ?\d+|eb ?\d+)\b|"
+            r"\b(gold|carta|carte|cartes|card|cards) don\b|"
+            r"^don\b(?! (quijote|quixote|krieg|chinjao|sai|accino))"
+        ),
+    ),
+    (
         "gradata",
         # anche "psa10" attaccato; Akatsu, Nova, CCC sono enti di gradazione europei;
         # "grade9" viene da "gradé9.5"
@@ -78,6 +89,8 @@ _MOTIVI: list[tuple[str, re.Pattern[str]]] = [
         ),
     ),
 ]
+
+_DON_ESCLAMATIVO = re.compile(r"\bdon\s*!", re.IGNORECASE)
 
 # Quantità: "x2", "2x", "x 10", "4 pezzi", "3 copie"
 _QUANTITA = [
@@ -143,6 +156,8 @@ def _quantita(titolo_norm: str) -> int:
 def motivo_di_scarto(titolo: str, codici: list[str] | None = None) -> str | None:
     """Perché l'annuncio non è una carta singola (lotto, gradata, falsa...), oppure None."""
     norm = normalizza_testo(titolo)
+    if _DON_ESCLAMATIVO.search(titolo):
+        return "carta_don"  # "DON!!" con i punti esclamativi, che il testo normalizzato perde
     for motivo, modello in _MOTIVI:
         if modello.search(norm):
             return motivo
