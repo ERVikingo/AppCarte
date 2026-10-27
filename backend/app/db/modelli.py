@@ -313,3 +313,18 @@ class Vendita(Base):
     note: Mapped[str | None] = mapped_column(Text)
 
     posizione: Mapped[PosizionePortafoglio] = relationship(back_populates="vendite")
+
+
+class RicercaVinted(Base):
+    """Quando un codice carta è stato cercato su Vinted l'ultima volta (scansione per codice).
+
+    Serve a riprendere la scansione da dove si era fermata e a rifare per primi i codici
+    cercati da più tempo.
+    """
+
+    __tablename__ = "ricerche_vinted"
+
+    codice: Mapped[str] = mapped_column(String(40), primary_key=True)  # es. OP01-051, P-041
+    ultima_ricerca: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    pagine_lette: Mapped[int] = mapped_column(default=0)
+    annunci_visti: Mapped[int] = mapped_column(default=0)
