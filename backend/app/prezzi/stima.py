@@ -13,6 +13,9 @@ Passi:
   4. La stima è la mediana pesata, con le stesse regole della mediana normale (con pesi uguali
      coincide con essa).
   5. La confronta con il prezzo di riferimento dell'API (CardTrader), se c'è.
+  6. Calcola la fascia (dal quartile basso a quello alto delle offerte usate) e il livello di
+     confidenza (alta, media, bassa) da numero di vendite, recenza e dispersione dei prezzi,
+     con un messaggio in italiano per l'utente.
 
 Gli outlier si cercano solo con abbastanza offerte (`minimo_per_outlier`): con tre prezzi non si
 può dire quale sia "fuori".
@@ -67,9 +70,26 @@ class PesiStima:
     minimo_per_outlier: int = 5
     # Il prezzo di riferimento è "divergente" se la stima se ne allontana di oltre questa quota
     soglia_divergenza: float = 0.5
+    # Fascia: dal quartile basso a quello alto delle offerte usate (pesate come la mediana)
+    quantile_fascia: float = 0.25
+    # Confidenza. Il campione conta le vendite concluse doppie: valgono di più degli annunci
+    campione_buono: float = 12.0
+    campione_sufficiente: float = 5.0
+    # Fascia larga in rapporto alla stima: sotto la prima soglia i prezzi sono concordi
+    larghezza_stretta: float = 0.25
+    larghezza_media: float = 0.6
+    # Una offerta è "recente" se ha al massimo questi giorni; servono almeno metà recenti
+    giorni_recente: int = 30
+    quota_recenti: float = 0.5
+    # Sotto queste offerte usate la confidenza è sempre bassa, qualunque cosa dica il resto
+    minimo_per_confidenza: int = 3
 
 
 PESI_PREDEFINITI = PesiStima()
+
+BASSA = "bassa"
+MEDIA = "media"
+ALTA = "alta"
 
 
 @dataclass(frozen=True)
@@ -85,6 +105,10 @@ class Stima:
     riferimento: Decimal | None = None
     scostamento_riferimento: float | None = None  # (stima - riferimento) / riferimento
     divergente: bool = False  # la stima si allontana molto dal riferimento
+    fascia_min: Decimal | None = None  # es. 92,00 in "100 € (fascia 92 - 108)"
+    fascia_max: Decimal | None = None
+    confidenza: str | None = None  # "alta", "media" o "bassa" (None se non c'è stima)
+    messaggio: str = ""  # frase da mostrare all'utente, in italiano
 
 
 def _euro(valore: Decimal) -> Decimal:
@@ -124,6 +148,78 @@ def mediana_pesata(valori_e_pesi: list[tuple[Numero, float]]) -> Numero:
     return ordinati[-1][0]
 
 
+def quantile_pesato(valori_e_pesi: list[tuple[Numero, float]], quota: float) -> Numero:
+    """Il primo valore (in ordine) che porta il peso cumulato ad almeno `quota` del totale."""
+    ordinati = sorted(valori_e_pesi)
+    obiettivo = sum(p for _, p in ordinati) * quota
+    cumulato = 0.0
+    for valore, peso in ordinati:
+        cumulato += peso
+        if cumulato >= obiettivo or math.isclose(cumulato, obiettivo, rel_tol=1e-9):
+            return valore
+    return ordinati[-1][0]
+
+
+def _livello_confidenza(
+    usate: list[tuple[Offerta, Decimal]],
+    valore: Decimal,
+    fascia: tuple[Decimal, Decimal],
+    oggi: date,
+    divergente: bool,
+    pesi: PesiStima,
+) -> str:
+    """Alta, media o bassa da campione, recenza e dispersione (da 0 a 2 punti ciascuno)."""
+    n_vendute = sum(1 for o, _ in usate if o.stato == STATO_VENDUTO)
+    campione = len(usate) + n_vendute
+    punti = (
+        2 if campione >= pesi.campione_buono else 1 if campione >= pesi.campione_sufficiente else 0
+    )
+
+    recenti = sum(
+        1 for o, _ in usate if o.data is not None and (oggi - o.data).days <= pesi.giorni_recente
+    )
+    punti += 2 if recenti / len(usate) >= pesi.quota_recenti else 0
+
+    larghezza = float((fascia[1] - fascia[0]) / valore)
+    punti += (
+        2 if larghezza <= pesi.larghezza_stretta else 1 if larghezza <= pesi.larghezza_media else 0
+    )
+
+    # Troppo pochi dati o prezzi molto sparsi: bassa, qualunque cosa dica il resto
+    if len(usate) < pesi.minimo_per_confidenza or larghezza > pesi.larghezza_media or punti <= 2:
+        return BASSA
+    # Per essere "alta" serve almeno una vendita conclusa: i soli annunci sono prezzi richiesti
+    livello = ALTA if punti >= 5 and n_vendute > 0 else MEDIA
+    # Se il riferimento dice tutt'altro, non ci si può fidare del tutto
+    return MEDIA if divergente and livello == ALTA else livello
+
+
+def _messaggio(
+    livello: str,
+    n_usate: int,
+    n_vendute: int,
+    sparsi: bool,
+    divergente: bool,
+) -> str:
+    if livello == BASSA:
+        base = f"Pochi dati ({_offerte(n_usate)}): la stima è solo indicativa."
+    elif livello == MEDIA:
+        base = f"Stima discreta, su {_offerte(n_usate)}."
+    else:
+        base = f"Stima affidabile, su {_offerte(n_usate)}."
+    if n_vendute == 0:
+        base += " Si basa solo su annunci in vendita, non su vendite concluse."
+    if sparsi:
+        base += " I prezzi sono molto sparsi."
+    if divergente:
+        base += " Si discosta molto dal prezzo di riferimento."
+    return base
+
+
+def _offerte(n: int) -> str:
+    return "1 offerta" if n == 1 else f"{n} offerte"
+
+
 def _indici_outlier(totali: list[Decimal], pesi: PesiStima) -> set[int]:
     """Posizioni dei prezzi troppo lontani dagli altri (in rapporto, non in euro)."""
     if len(totali) < pesi.minimo_per_outlier:
@@ -159,10 +255,22 @@ def stima_prezzo(
         scartate[OUTLIER] += len(fuori)
 
     if not usate:
-        return Stima(valore=None, n_offerte=len(offerte), n_usate=0, scartate=dict(scartate))
+        return Stima(
+            valore=None,
+            n_offerte=len(offerte),
+            n_usate=0,
+            scartate=dict(scartate),
+            messaggio="Nessuna offerta utilizzabile: stima non disponibile.",
+        )
 
-    valore = _euro(mediana_pesata([(t, peso_offerta(o, oggi, pesi)) for o, t in usate]))
+    pesate = [(t, peso_offerta(o, oggi, pesi)) for o, t in usate]
+    valore = _euro(mediana_pesata(pesate))
     totali = [t for _, t in usate]
+    # La fascia non può non contenere la stima (succede con la media dei due valori centrali)
+    fascia = (
+        min(_euro(quantile_pesato(pesate, pesi.quantile_fascia)), valore),
+        max(_euro(quantile_pesato(pesate, 1 - pesi.quantile_fascia)), valore),
+    )
 
     scostamento = None
     divergente = False
@@ -170,12 +278,25 @@ def stima_prezzo(
         scostamento = float((valore - riferimento) / riferimento)
         divergente = abs(scostamento) > pesi.soglia_divergenza
 
+    n_vendute = sum(1 for o, _ in usate if o.stato == STATO_VENDUTO)
+    confidenza = _livello_confidenza(usate, valore, fascia, oggi, divergente, pesi)
+
     return Stima(
         valore=valore,
+        fascia_min=fascia[0],
+        fascia_max=fascia[1],
+        confidenza=confidenza,
+        messaggio=_messaggio(
+            confidenza,
+            len(usate),
+            n_vendute,
+            float((fascia[1] - fascia[0]) / valore) > pesi.larghezza_media,
+            divergente,
+        ),
         n_offerte=len(offerte),
         n_usate=len(usate),
         scartate=dict(scartate),
-        n_vendute=sum(1 for o, _ in usate if o.stato == STATO_VENDUTO),
+        n_vendute=n_vendute,
         n_italiane=sum(1 for o, _ in usate if o.italiana),
         minimo=_euro(min(totali)),
         massimo=_euro(max(totali)),
