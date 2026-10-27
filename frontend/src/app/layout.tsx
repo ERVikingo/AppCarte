@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, Geist, Geist_Mono, Permanent_Marker } from "next/font/google";
-import { Guscio } from "@/components/Guscio";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -45,9 +44,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA }} />
       </head>
-      <body className="min-h-full">
-        <Guscio>{children}</Guscio>
-      </body>
+      <body className="min-h-full">{children}</body>
     </html>
   );
 }

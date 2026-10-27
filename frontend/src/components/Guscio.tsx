@@ -3,8 +3,8 @@
 // Struttura comune a tutte le pagine: barra laterale su PC, barra in basso su telefono.
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { type ReactNode, Suspense } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { type ReactNode, Suspense, useEffect } from "react";
 import {
   IconaCarte,
   IconaDashboard,
@@ -14,6 +14,7 @@ import {
   IconaStella,
 } from "./icone";
 import { MarchioLogo } from "./Logo";
+import { useSessione } from "@/lib/sessione";
 import { MenuProfilo } from "./MenuProfilo";
 import { classi } from "./ui";
 
@@ -146,9 +147,35 @@ function ConPercorso({ Nav }: { Nav: (p: { percorso: string }) => ReactNode }) {
   return <Nav percorso={usePathname()} />;
 }
 
+/** Per chi non ha fatto l'accesso: un invito discreto accanto all'avatar. */
+function InvitoAccesso() {
+  const { fase } = useSessione();
+  if (fase !== "ospite") return null;
+  return (
+    <Link
+      href="/registrati"
+      className="hidden rounded-full border-2 border-ombra bg-brand px-4 py-2 text-xs font-bold text-su-brand shadow-[2px_2px_0_0_var(--ombra)] transition hover:-translate-y-px sm:block"
+    >
+      Crea il tuo account
+    </Link>
+  );
+}
+
+/** Chi ha l'account ma non ha finito il primo avvio ci viene riportato. */
+function ControlloPrimoAvvio() {
+  const { utente } = useSessione();
+  const router = useRouter();
+  const daCompletare = utente !== null && !utente.onboarding_completato;
+  useEffect(() => {
+    if (daCompletare) router.replace("/benvenuto");
+  }, [daCompletare, router]);
+  return null;
+}
+
 export function Guscio({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-full">
+      <ControlloPrimoAvvio />
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-linea bg-superficie px-4 py-6 lg:flex">
         <div className="px-2">
           <Logo />
@@ -167,7 +194,10 @@ export function Guscio({ children }: { children: ReactNode }) {
             <span className="h-2 w-2 animate-pulse rounded-full bg-brand" />
             One Piece TCG · prezzi aggiornati ogni giorno
           </div>
-          <MenuProfilo />
+          <div className="flex items-center gap-2">
+            <InvitoAccesso />
+            <MenuProfilo />
+          </div>
         </header>
 
         <div className="flex-1 px-4 pb-28 pt-6 lg:px-8 lg:pb-10">{children}</div>

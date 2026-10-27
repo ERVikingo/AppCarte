@@ -391,3 +391,44 @@ def test_filtro_lingua_e_fascia_di_prezzo(client):
 
 def test_ordinamento_non_valido(client):
     assert client.get("/api/carte?ordina=a_caso").status_code == 422
+
+
+def test_ricerca_con_piu_parole_devono_esserci_tutte(client):
+    def codici(q):
+        corpo = client.get("/api/carte", params={"q": q}).json()
+        return [c["codice"] for c in corpo["carte"]]
+
+    assert codici("kid op01") == ["OP01-051"]
+    assert codici("op01 captain") == ["OP01-051"]
+    assert codici("kid nami") == []
+    assert client.get("/api/carte", params={"q": "   "}).json()["totale"] == 4
+
+
+def test_elenco_giochi_con_conteggio(client):
+    assert client.get("/api/giochi").json() == [
+        {"codice": "onepiece", "nome": "One Piece", "n_carte": 4}
+    ]
+
+
+def test_filtro_per_gioco(client, db):
+    pokemon = Gioco(codice="pokemon", nome="Pokémon")
+    base = SetCarte(gioco=pokemon, codice="base1", nome="Set Base")
+    db.add(Carta(set_carte=base, codice="BS-4", nome="Charizard"))
+    db.commit()
+    assert client.get("/api/carte", params={"gioco": "pokemon"}).json()["totale"] == 1
+    assert client.get("/api/carte", params={"gioco": "ONEPIECE"}).json()["totale"] == 4
+    assert client.get("/api/carte", params={"gioco": "boh"}).json()["totale"] == 0
+    # Il filtro per gioco si combina con gli altri
+    corpo = client.get("/api/carte", params={"gioco": "onepiece", "q": "nami"}).json()
+    assert [c["codice"] for c in corpo["carte"]] == ["OP02-036"]
+    assert [s["codice"] for s in client.get("/api/set", params={"gioco": "pokemon"}).json()] == [
+        "base1"
+    ]
+
+
+def test_gioco_con_prezzo_e_ordinamento_insieme(client):
+    corpo = client.get(
+        "/api/carte", params={"gioco": "onepiece", "lingua": "en", "ordina": "prezzo_alto"}
+    ).json()
+    # In inglese Law (1,10 €) costa più di Kid (1,08 €); Nami non ha prezzi NM
+    assert [c["codice"] for c in corpo["carte"]] == ["OP01-047", "OP01-051"]

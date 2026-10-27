@@ -32,3 +32,19 @@ def token_cardtrader() -> str:
             "del progetto e inserisci il tuo token CardTrader."
         )
     return token
+
+
+# Valori d'esempio di .env.example: firmare i token con questi vorrebbe dire firmarli con una
+# chiave che chiunque conosce.
+_CHIAVI_DI_ESEMPIO = ("change_me", "your_")
+
+
+def chiave_segreta() -> str:
+    """Chiave con cui si firmano i token di accesso. Non viene mai stampata né registrata."""
+    chiave = os.environ.get("SECRET_KEY", "").strip()
+    if not chiave or chiave.startswith(_CHIAVI_DI_ESEMPIO) or len(chiave) < 32:
+        raise RuntimeError(
+            "SECRET_KEY manca o è quella d'esempio. Mettine una lunga e casuale nel file .env, "
+            'per esempio con: python -c "import secrets; print(secrets.token_urlsafe(48))"'
+        )
+    return chiave

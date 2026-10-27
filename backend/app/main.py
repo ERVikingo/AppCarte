@@ -3,6 +3,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.accesso import router as router_accesso
 from app.api.carte import router as router_carte
 
 app = FastAPI(title="TCG Portfolio Tracker")
@@ -14,10 +15,14 @@ origini = [
     if o.strip()
 ]
 app.add_middleware(
-    CORSMiddleware, allow_origins=origini, allow_methods=["GET"], allow_headers=["*"]
+    CORSMiddleware,
+    allow_origins=origini,
+    allow_methods=["GET", "POST", "PUT"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 app.include_router(router_carte)
+app.include_router(router_accesso)
 
 
 @app.get("/health")
