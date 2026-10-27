@@ -309,3 +309,44 @@ def test_offerta_senza_condizione_non_e_un_avviso(db, caplog):
         importa_gioco(ClientFinto(BLUEPRINT, nuove), db, "one piece", oggi=OGGI)
     assert prezzo(db, "OP01-051", "en", "").condizione is None
     assert "senza corrispondenza" not in caplog.text
+
+
+def test_una_carta_spostata_in_un_altro_set_non_da_errore(db):
+    primo = [{"id": 1, "game_id": 15, "code": "aaa", "name": "Set A"}]
+    importa_gioco(ClientFinto(BLUEPRINT, OFFERTE, primo), db, "one piece", oggi=OGGI)
+    prima = db.scalar(select(Carta).where(Carta.cardtrader_id == 1)).id
+
+    # CardTrader sposta le carte nel set B: stesse carte, set diverso
+    secondo = [{"id": 2, "game_id": 15, "code": "bbb", "name": "Set B"}]
+    risultato = importa_gioco(ClientFinto(BLUEPRINT, OFFERTE, secondo), db, "one piece", oggi=OGGI)
+
+    assert not risultato.errori
+    assert conta(db, Carta) == 3  # nessun doppione
+    spostata = db.scalar(select(Carta).where(Carta.cardtrader_id == 1))
+    assert spostata.id == prima
+    assert spostata.set_carte.codice == "bbb"
+
+
+def test_un_errore_del_database_su_un_set_non_ferma_gli_altri(db, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    from app.importazione import cardtrader as modulo
+
+    originale = modulo.importa_set
+
+    def con_errore_sul_primo(ct, db_, gioco, espansione, *args, **kwargs):
+        if espansione["code"] == "aaa":
+            raise IntegrityError("INSERT", {}, Exception("doppione"))
+        return originale(ct, db_, gioco, espansione, *args, **kwargs)
+
+    monkeypatch.setattr(modulo, "importa_set", con_errore_sul_primo)
+    espansioni = [
+        {"id": 1, "game_id": 15, "code": "aaa", "name": "Set rotto"},
+        {"id": 2, "game_id": 15, "code": "op01", "name": "OP-01"},
+    ]
+    risultato = importa_gioco(
+        ClientFinto(BLUEPRINT, OFFERTE, espansioni), db, "one piece", oggi=OGGI
+    )
+    assert list(risultato.errori) == ["aaa"]
+    assert [s.codice for s in risultato.set_importati] == ["op01"]
+    assert conta(db, Carta) == 3

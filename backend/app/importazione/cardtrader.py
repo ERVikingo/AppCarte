@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.cardtrader.client import ClientCardTrader, ErroreCardTrader
@@ -152,10 +153,12 @@ def importa_set(
     offerte = ct.offerte(expansion_id=espansione["id"])
 
     set_carte = _upsert_set(db, gioco, espansione)
+    # Si cercano le carte in TUTTI i set: CardTrader a volte sposta una carta da un set a un altro
     carte = {
         c.cardtrader_id: c
-        for c in db.scalars(select(Carta).where(Carta.set_id == set_carte.id))
-        if c.cardtrader_id is not None
+        for c in db.scalars(
+            select(Carta).where(Carta.cardtrader_id.in_([bp["id"] for bp in blueprint]))
+        )
     }
 
     for bp in blueprint:
@@ -168,6 +171,9 @@ def importa_set(
             carte[bp["id"]] = carta
             risultato.carte_nuove += 1
         else:
+            if carta.set_id != set_carte.id:
+                log.info("Carta %s spostata da CardTrader nel set %s", bp["id"], espansione["code"])
+                carta.set_carte = set_carte
             # Non cancelliamo un codice o una rarità già noti se oggi la fonte non li dà.
             for campo, valore in dati.items():
                 if valore not in (None, "", []):
@@ -267,7 +273,7 @@ def importa_gioco(
         try:
             parziale = importa_set(ct, db, gioco, espansione, oggi, r, ids_carte)
             db.commit()
-        except ErroreCardTrader as errore:
+        except (ErroreCardTrader, SQLAlchemyError) as errore:
             db.rollback()
             risultato.errori[espansione["code"]] = str(errore)
             avanzamento(f"{etichetta}: ERRORE {errore}")
