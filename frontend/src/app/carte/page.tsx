@@ -1,0 +1,356 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { IconaCerca } from "@/components/icone";
+import { Tessera } from "@/components/Tessera";
+import {
+  Adesivo,
+  Avviso,
+  Bottone,
+  Campo,
+  Filtro,
+  Segnaposto,
+  Selettore,
+  classi,
+} from "@/components/ui";
+import { type ListaCarte, type SetConConteggio, etichettaLingua } from "@/lib/api";
+import { useDati } from "@/lib/useDati";
+
+const PER_PAGINA = 48;
+
+// Lingue con prezzi CardTrader nel database (l'italiano per ora quasi non c'è).
+const LINGUE = ["en", "ja", "fr", "zh", "ko", "it"];
+
+const ORDINAMENTI = [
+  { valore: "set", testo: "Set e numero" },
+  { valore: "nome", testo: "Nome A-Z" },
+  { valore: "prezzo_alto", testo: "Prezzo: dal più alto" },
+  { valore: "prezzo_basso", testo: "Prezzo: dal più basso" },
+];
+
+type Filtri = {
+  set: string;
+  rarita: string;
+  lingua: string;
+  prezzoMin: string;
+  prezzoMax: string;
+  ordina: string;
+  conPrezzi: boolean;
+  conVinted: boolean;
+};
+
+const NESSUN_FILTRO: Filtri = {
+  set: "",
+  rarita: "",
+  lingua: "",
+  prezzoMin: "",
+  prezzoMax: "",
+  ordina: "set",
+  conPrezzi: true,
+  conVinted: false,
+};
+
+/** Quanti filtri sono diversi da quelli di partenza (per il pulsante "azzera"). */
+function contaAttivi(f: Filtri): number {
+  return (Object.keys(NESSUN_FILTRO) as (keyof Filtri)[]).filter((k) => f[k] !== NESSUN_FILTRO[k])
+    .length;
+}
+
+function Paginazione({
+  offset,
+  totale,
+  caricamento,
+  onVai,
+}: {
+  offset: number;
+  totale: number;
+  caricamento: boolean;
+  onVai: (nuovo: number) => void;
+}) {
+  const pagina = Math.floor(offset / PER_PAGINA) + 1;
+  const pagine = Math.max(1, Math.ceil(totale / PER_PAGINA));
+  return (
+    <div className="flex items-center justify-between gap-3 text-sm text-tenue">
+      <span className="cifre">
+        {caricamento ? "Carico…" : `${totale.toLocaleString("it-IT")} carte`} · pagina {pagina} di{" "}
+        {pagine}
+      </span>
+      <div className="flex gap-2">
+        <Bottone
+          variante="secondario"
+          disabled={offset === 0}
+          onClick={() => onVai(Math.max(0, offset - PER_PAGINA))}
+        >
+          ← Indietro
+        </Bottone>
+        <Bottone
+          variante="secondario"
+          disabled={offset + PER_PAGINA >= totale}
+          onClick={() => onVai(offset + PER_PAGINA)}
+        >
+          Avanti →
+        </Bottone>
+      </div>
+    </div>
+  );
+}
+
+function Titoletto({ children }: { children: string }) {
+  return (
+    <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue">
+      {children}
+    </span>
+  );
+}
+
+export default function Catalogo() {
+  const [testo, setTesto] = useState("");
+  const [q, setQ] = useState("");
+  const [filtri, setFiltri] = useState<Filtri>(NESSUN_FILTRO);
+  const [fascia, setFascia] = useState({ min: "", max: "" });
+  const [offset, setOffset] = useState(0);
+
+  // La ricerca parte mezzo secondo dopo l'ultimo tasto premuto.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQ(testo.trim());
+      setOffset(0);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [testo]);
+
+  // Anche i prezzi si scrivono a mano: si applicano quando smetti di scrivere.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setFiltri((f) =>
+        f.prezzoMin === fascia.min && f.prezzoMax === fascia.max
+          ? f
+          : { ...f, prezzoMin: fascia.min, prezzoMax: fascia.max },
+      );
+      setOffset(0);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [fascia]);
+
+  function cambia<K extends keyof Filtri>(chiave: K, valore: Filtri[K]) {
+    setFiltri((f) => ({ ...f, [chiave]: valore }));
+    setOffset(0);
+  }
+
+  function azzera() {
+    setFiltri(NESSUN_FILTRO);
+    setFascia({ min: "", max: "" });
+    setTesto("");
+    setOffset(0);
+  }
+
+  const elencoSet = useDati<SetConConteggio[]>("/api/set");
+  const elencoRarita = useDati<string[]>("/api/rarita");
+
+  const parametri = new URLSearchParams({ limite: String(PER_PAGINA), offset: String(offset) });
+  if (q) parametri.set("q", q);
+  if (filtri.set) parametri.set("set", filtri.set);
+  if (filtri.rarita) parametri.set("rarita", filtri.rarita);
+  if (filtri.lingua) parametri.set("lingua", filtri.lingua);
+  if (filtri.prezzoMin) parametri.set("prezzo_min", filtri.prezzoMin.replace(",", "."));
+  if (filtri.prezzoMax) parametri.set("prezzo_max", filtri.prezzoMax.replace(",", "."));
+  if (filtri.ordina !== "set") parametri.set("ordina", filtri.ordina);
+  if (filtri.conPrezzi) parametri.set("con_prezzi", "true");
+  if (filtri.conVinted) parametri.set("con_vinted", "true");
+  const { dati, errore, caricamento } = useDati<ListaCarte>(`/api/carte?${parametri}`);
+  const attivi = contaAttivi(filtri) + (q ? 1 : 0);
+
+  return (
+    <main className="mx-auto w-full max-w-7xl">
+      <div className="entra mb-6">
+        <h1 className="titolo text-6xl uppercase sm:text-8xl">Catalogo</h1>
+        <p className="mt-2 text-sm text-tenue">
+          Prezzi CardTrader Near Mint
+          {dati?.ultimo_aggiornamento ? `, aggiornati al ${dati.ultimo_aggiornamento}` : ""}.
+          Vinted: prezzi <b className="text-testo">richiesti</b>, non venduti.
+        </p>
+      </div>
+
+      <div className="entra relative mb-6 flex flex-col gap-5 rounded-pannello border border-linea bg-superficie p-5 [--ordine:1]">
+        {attivi > 0 && (
+          <div className="absolute -right-2 -top-3">
+            <Adesivo tono="rosa" inclinazione={6}>
+              {attivi} filtr{attivi === 1 ? "o" : "i"}
+            </Adesivo>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-3">
+          <div className="relative min-w-64 flex-[2]">
+            <IconaCerca className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-spento" />
+            <Campo
+              value={testo}
+              onChange={(e) => setTesto(e.target.value)}
+              placeholder="Cerca per nome o codice (es. Luffy, OP01-051)"
+              className="pl-11"
+            />
+          </div>
+          <Selettore
+            value={filtri.ordina}
+            onChange={(e) => cambia("ordina", e.target.value)}
+            aria-label="Ordina"
+            className="flex-1"
+          >
+            {ORDINAMENTI.map((o) => (
+              <option key={o.valore} value={o.valore}>
+                Ordina: {o.testo}
+              </option>
+            ))}
+          </Selettore>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]">
+          <label>
+            <Titoletto>Set</Titoletto>
+            <Selettore
+              value={filtri.set}
+              onChange={(e) => cambia("set", e.target.value)}
+              className="w-full"
+            >
+              <option value="">Tutti i set</option>
+              {elencoSet.dati?.map((s) => (
+                <option key={s.codice} value={s.codice}>
+                  {s.nome} ({s.n_carte})
+                </option>
+              ))}
+            </Selettore>
+          </label>
+          <label>
+            <Titoletto>Rarità</Titoletto>
+            <Selettore
+              value={filtri.rarita}
+              onChange={(e) => cambia("rarita", e.target.value)}
+              className="w-full"
+            >
+              <option value="">Tutte le rarità</option>
+              {elencoRarita.dati?.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </Selettore>
+          </label>
+          <div className="sm:col-span-2 lg:col-span-1">
+            <Titoletto>Prezzo NM in euro</Titoletto>
+            <div className="flex items-center gap-2">
+              <Campo
+                inputMode="decimal"
+                value={fascia.min}
+                onChange={(e) => setFascia((f) => ({ ...f, min: e.target.value }))}
+                placeholder="da"
+                className="w-24 text-center"
+                aria-label="Prezzo minimo in euro"
+              />
+              <span className="text-spento">—</span>
+              <Campo
+                inputMode="decimal"
+                value={fascia.max}
+                onChange={(e) => setFascia((f) => ({ ...f, max: e.target.value }))}
+                placeholder="a"
+                className="w-24 text-center"
+                aria-label="Prezzo massimo in euro"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <Titoletto>Lingua</Titoletto>
+            <div className="flex flex-wrap gap-1.5">
+              {["", ...LINGUE].map((l) => (
+                <button
+                  key={l || "tutte"}
+                  type="button"
+                  onClick={() => cambia("lingua", l)}
+                  className={classi(
+                    "rounded-full border-2 px-3 py-1 font-mono text-xs font-bold transition",
+                    filtri.lingua === l
+                      ? "-rotate-2 border-brand bg-brand text-su-brand"
+                      : "border-linea text-tenue hover:border-tenue hover:text-testo",
+                  )}
+                >
+                  {l ? etichettaLingua(l) : "Tutte"}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Filtro attivo={filtri.conPrezzi} onCambio={(v) => cambia("conPrezzi", v)}>
+              Con prezzo
+            </Filtro>
+            <Filtro attivo={filtri.conVinted} onCambio={(v) => cambia("conVinted", v)}>
+              Su Vinted
+            </Filtro>
+            {attivi > 0 && (
+              <Bottone variante="fantasma" onClick={azzera} className="px-3 py-1.5 text-xs">
+                ✕ Azzera
+              </Bottone>
+            )}
+          </div>
+        </div>
+        {filtri.ordina.startsWith("prezzo") && (
+          <p className="-mt-2 text-[11px] text-spento">
+            Si ordina per la mediana Near Mint più bassa tra le lingue (o della lingua scelta). Le
+            offerte assurde non sono ancora scartate: in cima possono esserci prezzi senza senso.
+          </p>
+        )}
+      </div>
+
+      {errore && (
+        <div className="mb-4">
+          <Avviso tono="errore">
+            {errore}. Il backend è acceso? (<code>uvicorn app.main:app --reload</code> nella
+            cartella backend, oppure <code>./avvia.ps1</code>)
+          </Avviso>
+        </div>
+      )}
+
+      <div className="mb-4">
+        <Paginazione
+          offset={offset}
+          totale={dati?.totale ?? 0}
+          caricamento={caricamento}
+          onVai={setOffset}
+        />
+      </div>
+
+      {dati && dati.carte.length === 0 && !caricamento && (
+        <Avviso>
+          Nessuna carta con questi filtri.{" "}
+          <button type="button" onClick={azzera} className="font-bold text-testo underline">
+            Azzera i filtri
+          </button>
+        </Avviso>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        {caricamento &&
+          !dati &&
+          Array.from({ length: 10 }, (_, i) => <Segnaposto key={i} className="aspect-[3/5]" />)}
+        {dati?.carte.map((carta, i) => (
+          <Tessera key={carta.id} carta={carta} ordine={Math.min(i, 12)} />
+        ))}
+      </div>
+
+      {dati && dati.carte.length > 0 && (
+        <div className="mt-6">
+          <Paginazione
+            offset={offset}
+            totale={dati.totale}
+            caricamento={caricamento}
+            onVai={(n) => {
+              setOffset(n);
+              window.scrollTo({ top: 0 });
+            }}
+          />
+        </div>
+      )}
+    </main>
+  );
+}
