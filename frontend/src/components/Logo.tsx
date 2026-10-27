@@ -1,12 +1,11 @@
 // Il marchio: due carte storte una sull'altra (viola dietro, verde acido davanti) con una
 // scintilla olografica al centro, il momento in cui trovi la carta buona. Disegnato a mano in SVG.
 // La stessa forma, con i colori fissi, è la favicon in app/icon.svg.
-
-import { classi } from "./ui";
+// Niente import da ui.tsx (che è "use client"): il logo si usa anche nelle pagine del server.
 
 export function MarchioLogo({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 48 48" className={classi("h-10 w-10", className)} aria-hidden>
+    <svg viewBox="0 0 48 48" className={`h-10 w-10 ${className ?? ""}`} aria-hidden>
       {/* Carta dietro */}
       <rect
         x="9"
