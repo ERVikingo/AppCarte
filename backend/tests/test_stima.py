@@ -209,3 +209,106 @@ def test_senza_riferimento_nessun_confronto():
 def test_il_risultato_e_in_centesimi():
     stima = stima_prezzo(offerte("1.006", "1.007", "1.008"), OGGI, pesi=PARI)
     assert stima.valore == Decimal("1.01")
+
+
+# --- Fascia e livello di confidenza ---------------------------------------------------------
+
+
+def recenti(*prezzi: str, **extra) -> list[Offerta]:
+    return [Offerta(prezzo=Decimal(p), data=OGGI, **extra) for p in prezzi]
+
+
+def test_la_fascia_contiene_sempre_la_stima():
+    stima = stima_prezzo(offerte("90", "95", "100", "105", "110"), OGGI, pesi=PARI)
+    assert stima.valore == Decimal("100.00")
+    assert (stima.fascia_min, stima.fascia_max) == (Decimal("95.00"), Decimal("105.00"))
+    for prezzi in (["1", "9"], ["1", "2", "9", "11"], ["5"], ["3", "3", "3"]):
+        s = stima_prezzo(offerte(*prezzi), OGGI, pesi=PARI)
+        assert s.fascia_min <= s.valore <= s.fascia_max
+
+
+def test_la_fascia_non_esce_da_minimo_e_massimo():
+    stima = stima_prezzo(offerte("2.00", "2.20", "2.40", "2.60"), OGGI, pesi=PARI)
+    assert stima.minimo <= stima.fascia_min <= stima.valore <= stima.fascia_max <= stima.massimo
+
+
+def test_il_quantile_pesato():
+    from app.prezzi.stima import quantile_pesato
+
+    dati = [(1, 1.0), (2, 1.0), (3, 1.0), (4, 1.0)]
+    assert quantile_pesato(dati, 0.25) == 1
+    assert quantile_pesato(dati, 0.75) == 3
+    assert quantile_pesato(dati, 1.0) == 4
+    assert quantile_pesato([(1, 1.0), (9, 10.0)], 0.25) == 9  # il 9 pesa molto di più
+
+
+def test_confidenza_alta_con_molte_vendite_recenti_e_prezzi_concordi():
+    cose = recenti("10.00", "10.10", "9.90", "10.05", "9.95", "10.00", "10.10", "9.90")
+    cose += recenti("10.00", "10.20", "9.80", stato=STATO_VENDUTO)
+    stima = stima_prezzo(cose, OGGI)
+    assert stima.confidenza == "alta"
+    assert "affidabile" in stima.messaggio and "11 offerte" in stima.messaggio
+
+
+def test_confidenza_bassa_con_poche_offerte():
+    stima = stima_prezzo(recenti("10.00", "10.10"), OGGI)
+    assert stima.confidenza == "bassa"
+    assert "Pochi dati (2 offerte)" in stima.messaggio
+    assert stima_prezzo(recenti("10.00"), OGGI).messaggio.startswith("Pochi dati (1 offerta)")
+
+
+def test_confidenza_bassa_anche_se_i_pochi_prezzi_sono_identici():
+    assert stima_prezzo(recenti("5", "5"), OGGI).confidenza == "bassa"
+
+
+def test_prezzi_molto_sparsi_abbassano_la_confidenza_e_lo_dicono():
+    stima = stima_prezzo(recenti("1", "2", "4", "8", "16", "3", "6", "12"), OGGI, pesi=PARI)
+    assert stima.confidenza == "bassa"
+    assert "sparsi" in stima.messaggio
+
+
+def test_offerte_vecchie_abbassano_la_confidenza():
+    vecchie = [
+        Offerta(prezzo=Decimal(p), data=OGGI - timedelta(days=200))
+        for p in ("10.00", "10.10", "9.90", "10.05", "9.95", "10.00", "10.10", "9.90")
+    ]
+    assert stima_prezzo(vecchie, OGGI).confidenza != "alta"
+    senza_data = offerte("10.00", "10.10", "9.90", "10.05", "9.95", "10.00", "10.10", "9.90")
+    assert stima_prezzo(senza_data, OGGI).confidenza != "alta"
+
+
+def test_solo_annunci_lo_dice_il_messaggio():
+    stima = stima_prezzo(recenti("10", "10.1", "9.9", "10", "10.2"), OGGI)
+    assert "solo su annunci" in stima.messaggio
+    con_vendita = recenti("10", "10.1", "9.9", "10") + recenti("10.2", stato=STATO_VENDUTO)
+    assert "solo su annunci" not in stima_prezzo(con_vendita, OGGI).messaggio
+
+
+def test_le_vendite_valgono_doppio_nel_campione():
+    # 6 annunci = campione 6 (sufficiente); 6 vendite = campione 12 (buono)
+    annunci = recenti(*["10.00", "10.05", "9.95", "10.00", "10.05", "9.95"])
+    vendite = recenti(*["10.00", "10.05", "9.95", "10.00", "10.05", "9.95"], stato=STATO_VENDUTO)
+    assert stima_prezzo(annunci, OGGI).confidenza == "media"
+    assert stima_prezzo(vendite, OGGI).confidenza == "alta"
+
+
+def test_riferimento_divergente_toglie_la_fascia_alta():
+    vendite = recenti("10.00", "10.05", "9.95", "10.00", "10.05", "9.95", stato=STATO_VENDUTO)
+    normale = stima_prezzo(vendite, OGGI, riferimento=Decimal("10.00"))
+    lontano = stima_prezzo(vendite, OGGI, riferimento=Decimal("2.00"))
+    assert (normale.confidenza, lontano.confidenza) == ("alta", "media")
+    assert "riferimento" in lontano.messaggio
+
+
+def test_senza_offerte_nessuna_fascia_ne_livello():
+    stima = stima_prezzo([], OGGI)
+    assert stima.fascia_min is stima.fascia_max is stima.confidenza is None
+    assert stima.messaggio == "Nessuna offerta utilizzabile: stima non disponibile."
+
+
+def test_ogni_stima_con_valore_ha_fascia_livello_e_messaggio():
+    for prezzi in (["3"], ["1", "50"], ["2", "2", "2", "2", "2", "2"]):
+        s = stima_prezzo(recenti(*prezzi), OGGI)
+        assert s.fascia_min is not None and s.fascia_max is not None
+        assert s.confidenza in ("alta", "media", "bassa")
+        assert s.messaggio
