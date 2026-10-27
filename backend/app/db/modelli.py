@@ -1,4 +1,4 @@
-"""Modelli del database: giochi, set, carte, prezzi giornalieri e annunci di mercato.
+"""Modelli del database: giochi, set, carte, prezzi, annunci di mercato, utenti e portafoglio.
 
 Una `Carta` corrisponde a una "stampa" precisa (per esempio OP01-051 in versione Alternate Art):
 le versioni diverse sono carte diverse, come su CardTrader. La lingua e la condizione non sono
@@ -34,6 +34,7 @@ CONVENZIONE_NOMI = {
 }
 
 STATI_ANNUNCIO = ("venduto", "in_vendita")
+TIPI_UBICAZIONE = ("raccoglitore", "scatola", "cassaforte", "altro")
 
 
 class Base(DeclarativeBase):
@@ -176,3 +177,134 @@ class Annuncio(Base):
     )
 
     carta: Mapped[Carta | None] = relationship(back_populates="annunci")
+
+
+class Utente(Base):
+    """Chi usa l'app. L'accesso (password o altro) arriva con la card sull'autenticazione."""
+
+    __tablename__ = "utenti"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    nome: Mapped[str | None] = mapped_column(String(100))
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    attivo: Mapped[bool] = mapped_column(default=True)
+    creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    privacy: Mapped["ImpostazioniPrivacy"] = relationship(
+        back_populates="utente", cascade="all, delete-orphan", uselist=False
+    )
+    ubicazioni: Mapped[list["Ubicazione"]] = relationship(
+        back_populates="utente", cascade="all, delete-orphan"
+    )
+    posizioni: Mapped[list["PosizionePortafoglio"]] = relationship(
+        back_populates="utente", cascade="all, delete-orphan"
+    )
+
+
+class ImpostazioniPrivacy(Base):
+    """Cosa dell'utente è visibile ad altri. Tutto privato finché l'utente non cambia idea."""
+
+    __tablename__ = "impostazioni_privacy"
+
+    utente_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), primary_key=True
+    )
+    valore_totale_visibile: Mapped[bool] = mapped_column(default=False, server_default="false")
+    acquisti_visibili: Mapped[bool] = mapped_column(default=False, server_default="false")
+    portafoglio_visibile: Mapped[bool] = mapped_column(default=False, server_default="false")
+
+    utente: Mapped[Utente] = relationship(back_populates="privacy")
+
+
+class Ubicazione(Base):
+    """Dove sta fisicamente una carta: raccoglitore, scatola, cassaforte..."""
+
+    __tablename__ = "ubicazioni"
+    __table_args__ = (
+        UniqueConstraint("utente_id", "nome", name="uq_ubicazioni_utente_nome"),
+        CheckConstraint(
+            "tipo IN ('raccoglitore', 'scatola', 'cassaforte', 'altro')", name="tipo_valido"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    utente_id: Mapped[int] = mapped_column(ForeignKey("utenti.id", ondelete="CASCADE"), index=True)
+    nome: Mapped[str] = mapped_column(String(100))
+    tipo: Mapped[str] = mapped_column(String(20), default="altro")
+    note: Mapped[str | None] = mapped_column(Text)
+
+    utente: Mapped[Utente] = relationship(back_populates="ubicazioni")
+    posizioni: Mapped[list["PosizionePortafoglio"]] = relationship(back_populates="ubicazione")
+
+
+class PosizionePortafoglio(Base):
+    """Un acquisto: `quantita` copie della stessa carta, lingua e condizione, pagate insieme.
+
+    Il costo è per copia (`costo_unitario`) più le `spese` accessorie totali dell'acquisto
+    (spedizione, commissioni). Quante copie restano si ricava togliendo le vendite.
+    `lingua` e `condizione` sono i codici di app/domain/dati (it, en... / NM, EX...); la
+    condizione può essere vuota se non nota.
+    """
+
+    __tablename__ = "posizioni_portafoglio"
+    __table_args__ = (
+        CheckConstraint("quantita > 0", name="quantita_positiva"),
+        CheckConstraint("costo_unitario >= 0", name="costo_non_negativo"),
+        CheckConstraint("spese >= 0", name="spese_non_negative"),
+        Index("ix_posizioni_portafoglio_utente_carta", "utente_id", "carta_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    utente_id: Mapped[int] = mapped_column(ForeignKey("utenti.id", ondelete="CASCADE"))
+    carta_id: Mapped[int] = mapped_column(ForeignKey("carte.id"), index=True)
+    ubicazione_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ubicazioni.id", ondelete="SET NULL"), index=True
+    )
+    quantita: Mapped[int]
+    lingua: Mapped[str] = mapped_column(String(10))
+    condizione: Mapped[str | None] = mapped_column(String(10))
+    finitura: Mapped[str | None] = mapped_column(String(30))
+    costo_unitario: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    spese: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), server_default="0")
+    valuta: Mapped[str] = mapped_column(String(3), default="EUR")
+    data_acquisto: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(Text)
+    creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    utente: Mapped[Utente] = relationship(back_populates="posizioni")
+    carta: Mapped[Carta] = relationship()
+    ubicazione: Mapped[Ubicazione | None] = relationship(back_populates="posizioni")
+    vendite: Mapped[list["Vendita"]] = relationship(
+        back_populates="posizione", cascade="all, delete-orphan"
+    )
+
+
+class Vendita(Base):
+    """Una vendita realizzata di `quantita` copie di una posizione.
+
+    `spese` sono le commissioni e la spedizione a carico di chi vende, in totale. Il guadagno
+    è quantita * prezzo_unitario - spese - il costo delle copie vendute.
+    Che le copie vendute non superino quelle acquistate lo controlla l'applicazione.
+    """
+
+    __tablename__ = "vendite"
+    __table_args__ = (
+        CheckConstraint("quantita > 0", name="quantita_positiva"),
+        CheckConstraint("prezzo_unitario >= 0", name="prezzo_non_negativo"),
+        CheckConstraint("spese >= 0", name="spese_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    posizione_id: Mapped[int] = mapped_column(
+        ForeignKey("posizioni_portafoglio.id", ondelete="CASCADE"), index=True
+    )
+    quantita: Mapped[int]
+    prezzo_unitario: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    spese: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), server_default="0")
+    valuta: Mapped[str] = mapped_column(String(3), default="EUR")
+    data_vendita: Mapped[date] = mapped_column(Date)
+    piattaforma: Mapped[str | None] = mapped_column(String(30))  # es. vinted_it, ebay_it
+    note: Mapped[str | None] = mapped_column(Text)
+
+    posizione: Mapped[PosizionePortafoglio] = relationship(back_populates="vendite")
