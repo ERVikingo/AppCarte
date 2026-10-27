@@ -160,7 +160,15 @@ class Annuncio(Base):
     lingua: Mapped[str | None] = mapped_column(String(10))
     condizione: Mapped[str | None] = mapped_column(String(10))
     condizione_originale: Mapped[str | None] = mapped_column(String(100))
+    # Codice carta letto nel titolo (es. OP01-051), anche quando la carta esatta resta ambigua
+    codice_estratto: Mapped[str | None] = mapped_column(String(40), index=True)
+    # Perché l'annuncio non conta nei prezzi (lotto, gradata...). L'annuncio resta salvato.
+    scartato_motivo: Mapped[str | None] = mapped_column(String(40))
     data_evento: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # L'ultima volta che l'annuncio era ancora in vendita: serve a stimare quando sparisce
+    ultima_vista: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     raccolto_il: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

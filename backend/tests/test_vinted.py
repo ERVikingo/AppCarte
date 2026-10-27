@@ -1,0 +1,539 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import fakeredis
+import pytest
+from sqlalchemy import create_engine, event, func, select
+from sqlalchemy.orm import Session
+
+from app.cache import CacheRedis
+from app.db.modelli import Annuncio, Base, Carta, Gioco, SetCarte
+from app.mercato import vinted
+from app.mercato.abbinamento import analizza_titolo, estrai_codici, motivo_di_scarto
+from app.mercato.pagina_vinted import leggi_pagina, leggi_prezzo, leggi_titolo_completo
+from app.mercato.vinted import (
+    RisultatoPassata,
+    ScaricatoreVinted,
+    VintedBloccato,
+    VintedSpento,
+    esegui_passata,
+    misure,
+    richiesta_bloccata,
+)
+
+ORA = datetime(2026, 10, 27, 9, 30, tzinfo=UTC)
+
+
+def pagina_html(*annunci: tuple[str, str]) -> str:
+    """Una pagina di catalogo finta. Ogni annuncio è (id, valore dell'attributo title)."""
+    righe = [
+        f'<div class="feed-grid__item"><a class="new-item-box__overlay '
+        f'new-item-box__overlay--clickable" '
+        f'href="https://www.vinted.it/items/{i}-carta?referrer=catalog" '
+        f'title="{t}"></a></div>'
+        for i, t in annunci
+    ]
+    return "<html><body>" + "".join(righe) + "</body></html>"
+
+
+# ---- Lettura della pagina ----
+
+
+@pytest.mark.parametrize(
+    ("testo", "atteso"),
+    [
+        ("4.90", Decimal("4.90")),
+        ("4,90", Decimal("4.90")),
+        ("1.234,50", Decimal("1234.50")),
+        ("1,234.50", Decimal("1234.50")),
+        ("1,250", Decimal("1250")),
+        ("1.250.000", Decimal("1250000")),
+        ("12", Decimal("12")),
+        (" 3,5 ", Decimal("3.5")),
+        ("", None),
+        ("abc", None),
+        ("€", None),
+    ],
+)
+def test_leggi_prezzo(testo, atteso):
+    assert leggi_prezzo(testo) == atteso
+
+
+def test_titolo_completo():
+    r = leggi_titolo_completo(
+        "Kid wanted sp op01-051 jap, Brand: OnePiece, Condizioni: Ottime, 39.00 €, 41.65 €"
+    )
+    assert r == (
+        "Kid wanted sp op01-051 jap",
+        "OnePiece",
+        "Ottime",
+        Decimal("39.00"),
+        Decimal("41.65"),
+    )
+
+
+def test_titolo_con_virgole_dentro():
+    r = leggi_titolo_completo(
+        "Luffy, Zoro, Nami op01 lotto, Brand: OnePiece, Condizioni: Buone, 5.00 €, 5.90 €"
+    )
+    assert r[0] == "Luffy, Zoro, Nami op01 lotto"
+    assert r[2] == "Buone"
+
+
+def test_titolo_senza_marca_e_senza_condizioni():
+    r = leggi_titolo_completo("Carta singola, 2.50 €, 3.20 €")
+    assert r == ("Carta singola", None, None, Decimal("2.50"), Decimal("3.20"))
+
+
+def test_titolo_con_un_solo_prezzo_e_con_taglia():
+    r = leggi_titolo_completo("Carta, Brand: X, Taglia: M, Condizioni: Ottime, 2,50 €")
+    assert r == ("Carta", "X", "Ottime", Decimal("2.50"), None)
+
+
+def test_titolo_senza_prezzo_non_si_legge():
+    assert leggi_titolo_completo("Carta senza prezzo, Brand: X") is None
+
+
+def test_leggi_pagina_estrae_id_url_e_campi():
+    html = pagina_html(
+        ("111", "Nami op09-050 jap, Brand: OnePiece, Condizioni: Ottime, 4.90 €, 5.85 €"),
+        ("222", "Zoro &amp; Sanji op01-025, Brand: OnePiece, Condizioni: Buone, 7.00 €, 7.95 €"),
+    )
+    annunci = leggi_pagina(html)
+    assert [a.id_esterno for a in annunci] == ["111", "222"]
+    assert annunci[0].url == "https://www.vinted.it/items/111-carta"  # senza ?referrer=
+    assert annunci[0].prezzo == Decimal("4.90")
+    assert annunci[0].prezzo_con_protezione == Decimal("5.85")
+    assert annunci[1].titolo == "Zoro & Sanji op01-025"  # &amp; letto come &
+
+
+def test_leggi_pagina_senza_doppioni_e_ignora_il_resto():
+    html = pagina_html(("1", "A, 1.00 €"), ("1", "A bis, 9.00 €"), ("2", "illeggibile"))
+    html += '<a href="/altro" class="altro">x</a>'
+    assert [a.id_esterno for a in leggi_pagina(html)] == ["1"]
+
+
+def test_leggi_pagina_non_legge_utenti_ne_foto():
+    html = (
+        '<div class="feed-grid__item"><a class="x item-box__overlay" href="/items/5-x" '
+        'title="Carta, Brand: B, Condizioni: Ottime, 1.00 €, 1.50 €"></a>'
+        '<img src="https://images.vinted.net/foto.jpg"><a href="/member/99-mario">mario</a></div>'
+    )
+    (a,) = leggi_pagina(html)
+    campi = {*a.__dataclass_fields__}
+    assert campi == {
+        "id_esterno",
+        "titolo",
+        "url",
+        "prezzo",
+        "prezzo_con_protezione",
+        "condizione",
+        "marca",
+    }
+
+
+# ---- Codici, rumore e lingua ----
+
+
+@pytest.mark.parametrize(
+    ("titolo", "atteso"),
+    [
+        ("Kid wanted sp op01-051 jap", ["OP01-051"]),
+        ("Op01 051 Kid Wanted PSA 9", ["OP01-051"]),
+        ("One Piece TCG OP11 022", ["OP11-022"]),
+        ("monkey d luffy op1-001", ["OP01-001"]),
+        ("OP-01-001 leader", ["OP01-001"]),
+        ("ST01-012 straw hat", ["ST01-012"]),
+        ("EB01-006 e OP05-119", ["EB01-006", "OP05-119"]),
+        ("op01-051 op01-051 doppione", ["OP01-051"]),
+        ("Carte One Piece", []),
+        ("Charlotte Brulee St34 x4", []),  # codice di set senza numero di carta
+        ("prezzo 2025-051 euro", []),
+    ],
+)
+def test_estrai_codici(titolo, atteso):
+    assert estrai_codici(titolo) == atteso
+
+
+@pytest.mark.parametrize(
+    ("titolo", "motivo"),
+    [
+        ("Kid op01-051 jap", None),
+        ("Kid op01-051 box topper", None),  # una versione di carta, non una scatola
+        ("Op01 051 Kid Wanted PSA 9", "gradata"),
+        ("Ivankov op02-051 alt art EN psa 10", "gradata"),
+        ("X2 monkey d luffy op16-095", "lotto"),
+        ("2x zoro op01-025", "lotto"),
+        ("lotto carte one piece", "lotto"),
+        ("Charlotte Brulee x4", "lotto"),
+        ("zoro op01-025 e nami op01-016", "lotto"),
+        ("Kid op01-051 x1", None),
+        ("OP01 box sigillato", "prodotto_sigillato"),
+        ("one piece display op05", "prodotto_sigillato"),
+        ("bustina op01", "prodotto_sigillato"),
+        ("sleeves one piece", "accessorio"),
+        ("playmat zoro", "accessorio"),
+        ("proxy luffy op01-001", "falsa"),
+        ("replica carta op01-001", "falsa"),
+        ("pokemon charizard", "altro_gioco"),
+        ("lorcana elsa", "altro_gioco"),
+    ],
+)
+def test_motivo_di_scarto(titolo, motivo):
+    assert motivo_di_scarto(titolo) == motivo
+
+
+def test_analisi_titolo_completa():
+    a = analizza_titolo("Kid wanted sp op01-051 jap")
+    assert (a.codice, a.lingua, a.scartato_motivo) == ("OP01-051", "ja", None)
+    lotto = analizza_titolo("Zoro op01-025 e Nami op01-016 en")
+    assert lotto.codice is None and lotto.codici == ["OP01-025", "OP01-016"]
+    assert lotto.scartato_motivo == "lotto"
+
+
+# ---- Rilevamento dei blocchi ----
+
+
+def test_blocchi_riconosciuti():
+    assert richiesta_bloccata(403, "")
+    assert richiesta_bloccata(429, "troppe richieste")
+    assert richiesta_bloccata(200, "<html>datadome: verifica di non essere un robot</html>")
+    assert richiesta_bloccata(200, '<iframe src="https://geo.captcha-delivery.com/x"></iframe>')
+
+
+def test_pagina_vera_con_lo_script_datadome_non_e_un_blocco():
+    pagina_grande = "datadome " + "x" * 200_000 + "item-box__overlay"
+    assert not richiesta_bloccata(200, pagina_grande)
+    assert not richiesta_bloccata(200, pagina_html(("1", "A, 1.00 €")))
+
+
+# ---- Scaricatore ----
+
+
+class Registro:
+    def __init__(self, *risposte):
+        self.risposte = list(risposte)
+        self.chiamate = []
+
+    def __call__(self, url, parametri):
+        self.chiamate.append(dict(parametri))
+        return self.risposte.pop(0) if len(self.risposte) > 1 else self.risposte[0]
+
+
+BUONA = (200, pagina_html(("1", "A, 1.00 €")))
+BLOCCO = (403, "bloccato")
+
+
+def scaricatore(modalita="auto", onesta=None, browser=None):
+    pause = []
+    s = ScaricatoreVinted(
+        modalita,
+        onesta=onesta or Registro(BUONA),
+        browser=browser or Registro(BUONA),
+        attendi=pause.append,
+        casuale=lambda a, b: a,
+    )
+    s.pause = pause
+    return s
+
+
+def test_richiesta_onesta_se_va_bene():
+    onesta, browser = Registro(BUONA), Registro(BUONA)
+    s = scaricatore(onesta=onesta, browser=browser)
+    assert "item-box" in s.pagina("one piece op01")
+    assert len(onesta.chiamate) == 1 and browser.chiamate == []
+    assert s.modalita_usata == "onesta"
+
+
+def test_parametri_della_ricerca_e_pagine():
+    onesta = Registro(BUONA)
+    s = scaricatore(onesta=onesta)
+    s.pagina("one piece op01", 1)
+    s.pagina("one piece op01", 3)
+    assert onesta.chiamate[0] == {"search_text": "one piece op01", "order": "newest_first"}
+    assert onesta.chiamate[1]["page"] == 3 and "page" not in onesta.chiamate[0]
+
+
+def test_pausa_tra_le_richieste_ma_non_prima_della_prima():
+    s = scaricatore()
+    s.pagina("a")
+    assert s.pause == []
+    s.pagina("a", 2)
+    assert s.pause == [3.0]
+
+
+def test_se_la_richiesta_onesta_e_bloccata_in_auto_riprova_come_browser():
+    onesta, browser = Registro(BLOCCO), Registro(BUONA)
+    s = scaricatore("auto", onesta, browser)
+    assert "item-box" in s.pagina("a")
+    assert s.modalita_usata == "browser"
+    s.pagina("a", 2)  # da qui in poi resta in modalità browser
+    assert len(onesta.chiamate) == 1 and len(browser.chiamate) == 2
+
+
+def test_se_anche_il_browser_e_bloccato_ci_si_ferma():
+    s = scaricatore("auto", Registro(BLOCCO), Registro(BLOCCO))
+    with pytest.raises(VintedBloccato):
+        s.pagina("a")
+    assert s.richieste == 2  # una onesta e una come browser, poi basta
+
+
+def test_in_modalita_onesta_non_usa_mai_il_browser():
+    browser = Registro(BUONA)
+    s = scaricatore("onesto", Registro(BLOCCO), browser)
+    with pytest.raises(VintedBloccato):
+        s.pagina("a")
+    assert browser.chiamate == []
+
+
+def test_in_modalita_browser_parte_subito_come_browser():
+    onesta, browser = Registro(BUONA), Registro(BUONA)
+    s = scaricatore("browser", onesta, browser)
+    s.pagina("a")
+    assert onesta.chiamate == [] and len(browser.chiamate) == 1
+
+
+def test_stato_inatteso_ferma_il_pilota():
+    s = scaricatore(onesta=Registro((500, "errore")))
+    with pytest.raises(VintedBloccato, match="500"):
+        s.pagina("a")
+
+
+def test_modalita_non_valida():
+    with pytest.raises(ValueError):
+        ScaricatoreVinted("furbo")
+
+
+# ---- Passata completa sul database ----
+
+
+@pytest.fixture
+def db():
+    motore = create_engine("sqlite:///:memory:")
+
+    @event.listens_for(motore, "connect")
+    def abilita_chiavi_esterne(conn, _):
+        conn.execute("PRAGMA foreign_keys=ON")
+
+    Base.metadata.create_all(motore)
+    with Session(motore) as sessione:
+        gioco = Gioco(codice="onepiece", nome="One Piece")
+        op01 = SetCarte(gioco=gioco, codice="op01", nome="OP-01")
+        sessione.add_all(
+            [
+                Carta(set_carte=op01, codice="OP01-001", nome="Luffy"),  # una sola stampa
+                Carta(set_carte=op01, codice="OP01-051", nome="Kid"),  # due stampe: ambigua
+                Carta(set_carte=op01, codice="OP01-051a", nome="Kid Alt Art"),
+                Carta(set_carte=op01, codice="OP01-064", nome="Alvida"),
+                Carta(set_carte=op01, codice="OP01-064b", nome="Alvida Alt Art"),
+            ]
+        )
+        sessione.commit()
+        yield sessione
+
+
+@pytest.fixture(autouse=True)
+def pilota_acceso(monkeypatch):
+    monkeypatch.setenv("VINTED_ABILITATO", "true")
+
+
+class PagineFinte(ScaricatoreVinted):
+    """Scaricatore che restituisce pagine già pronte, senza rete."""
+
+    def __init__(self, pagine, errore_alla_pagina=None):
+        super().__init__("auto", pausa=(0, 0), attendi=lambda _: None)
+        self._pagine = pagine
+        self._errore = errore_alla_pagina
+
+    def pagina(self, testo, numero=1):
+        self.richieste += 1
+        if self._errore == numero:
+            raise VintedBloccato("bloccato")
+        return self._pagine[numero - 1] if numero <= len(self._pagine) else pagina_html()
+
+
+PAGINA_1 = pagina_html(
+    ("1", "Luffy op01-001 jap, Brand: OnePiece, Condizioni: Ottime, 4.00 €, 4.90 €"),
+    ("2", "Kid op01-051 en, Brand: OnePiece, Condizioni: Buone, 9.00 €, 9.95 €"),
+    ("3", "Alvida op01-064, Brand: OnePiece, Condizioni: Ottime, 2.00 €, 2.80 €"),
+    ("4", "Zoro op01-025, Brand: OnePiece, Condizioni: Ottime, 3.00 €, 3.80 €"),
+    ("5", "Nami op01-016 PSA 10, Brand: OnePiece, Condizioni: Ottime, 80.00 €, 85.00 €"),
+    ("6", "Lotto 30 carte one piece, Brand: OnePiece, Condizioni: Buone, 20.00 €, 21.50 €"),
+    ("7", "Carte One Piece, Brand: OnePiece, Condizioni: Ottime, 5.00 €, 5.90 €"),
+)
+
+
+def test_passata_salva_annunci_e_conta(db):
+    r = esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    assert (r.pagine_lette, r.visti, r.nuovi, r.aggiornati) == (1, 7, 7, 0)
+    assert r.con_codice == 4  # annunci con un solo codice e non scartati
+    assert r.abbinati_unici == 1  # solo OP01-001 ha una sola stampa
+    assert r.ambigui == 2  # OP01-051 e OP01-064 hanno più stampe (anche con la lettera finale)
+    assert r.senza_carta == 1  # OP01-025 non è nel database di prova
+    assert r.scartati == {"gradata": 1, "lotto": 1}
+    assert not r.fermata_per_blocco and not r.saltata
+
+
+def test_i_campi_salvati(db):
+    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    luffy = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "1"))
+    assert (luffy.piattaforma, luffy.stato, luffy.valuta) == ("vinted_it", "in_vendita", "EUR")
+    assert luffy.prezzo == Decimal("4.00")
+    assert luffy.lingua == "ja"
+    assert luffy.condizione_originale == "Ottime"
+    assert luffy.codice_estratto == "OP01-001"
+    assert luffy.carta_id is not None
+    assert luffy.scartato_motivo is None
+    assert luffy.url == "https://www.vinted.it/items/1-carta"
+    assert luffy.spedizione is None
+
+
+def test_un_annuncio_ambiguo_o_scartato_non_ha_carta(db):
+    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    kid = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "2"))
+    assert kid.codice_estratto == "OP01-051" and kid.carta_id is None
+    psa = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "5"))
+    assert psa.scartato_motivo == "gradata" and psa.carta_id is None
+    senza = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "7"))
+    assert senza.codice_estratto is None
+
+
+def test_la_stampa_con_lettera_finale_conta_come_stampa_distinta(db):
+    # OP01-064 e OP01-064b hanno lo stesso codice nel titolo: l'annuncio è ambiguo
+    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    alvida = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "3"))
+    assert alvida.carta_id is None
+
+
+def test_secondo_passaggio_aggiorna_senza_duplicare(db):
+    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    nuova = pagina_html(
+        ("1", "Luffy op01-001 jap, Brand: OnePiece, Condizioni: Ottime, 3.50 €, 4.40 €"),
+        ("8", "Luffy op01-001 en, Brand: OnePiece, Condizioni: Ottime, 6.00 €, 6.90 €"),
+    )
+    dopo = datetime(2026, 10, 27, 15, 30, tzinfo=UTC)
+    r = esegui_passata(db, PagineFinte([nuova]), "op01", ora=dopo)
+    assert (r.nuovi, r.aggiornati) == (1, 1)
+    assert db.scalar(select(func.count()).select_from(Annuncio)) == 8
+    luffy = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "1"))
+    assert luffy.prezzo == Decimal("3.50")
+    assert luffy.ultima_vista.replace(tzinfo=UTC) == dopo
+    vecchio = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "2"))
+    assert vecchio.ultima_vista.replace(tzinfo=UTC) == ORA  # non visto nel secondo giro
+
+
+def test_si_ferma_quando_i_risultati_finiscono(db):
+    s = PagineFinte([PAGINA_1, PAGINA_1])  # la seconda pagina ripete la prima
+    r = esegui_passata(db, s, "op01", pagine=5, ora=ORA)
+    assert r.pagine_lette == 1
+
+
+def test_rispetta_il_numero_massimo_di_pagine(db):
+    pagine = [
+        pagina_html(*[(str(10 * n + k), f"Carta {n}{k}, 1.00 €, 1.50 €") for k in range(3)])
+        for n in range(1, 4)
+    ]
+    r = esegui_passata(db, PagineFinte(pagine), "op01", pagine=2, ora=ORA)
+    assert r.pagine_lette == 2 and r.visti == 6
+
+
+def test_con_il_pilota_spento_non_fa_nulla(db, monkeypatch):
+    monkeypatch.setenv("VINTED_ABILITATO", "false")
+    s = PagineFinte([PAGINA_1])
+    with pytest.raises(VintedSpento):
+        esegui_passata(db, s, "op01", ora=ORA)
+    assert s.richieste == 0
+
+
+def test_blocco_a_meta_ferma_la_passata_e_la_ricorda(db):
+    cache = CacheRedis(fakeredis.FakeRedis())
+    s = PagineFinte([PAGINA_1, PAGINA_1], errore_alla_pagina=2)
+    r = esegui_passata(db, s, "op01", pagine=5, ora=ORA, cache=cache)
+    assert r.fermata_per_blocco and r.pagine_lette == 1 and r.nuovi == 7  # quel che c'era è salvato
+    assert cache.leggi(vinted.CHIAVE_BLOCCO) is not None
+
+
+def test_dopo_un_blocco_le_passate_successive_non_provano_nemmeno(db):
+    cache = CacheRedis(fakeredis.FakeRedis())
+    esegui_passata(db, PagineFinte([PAGINA_1], errore_alla_pagina=1), "op01", ora=ORA, cache=cache)
+    s = PagineFinte([PAGINA_1])
+    r = esegui_passata(db, s, "op01", ora=ORA, cache=cache)
+    assert r.saltata and r.fermata_per_blocco
+    assert s.richieste == 0
+
+
+def test_ricerca_per_set():
+    assert vinted._ricerca_per_set("op01") == "one piece op01"
+    assert vinted._ricerca_per_set("EB-01") == "one piece eb01"
+
+
+def test_misure(db):
+    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    m = misure(db)
+    assert m["annunci_totali"] == 7
+    assert m["con_codice"] == 5  # il codice si salva anche per i scartati (la PSA 10)
+    assert m["abbinati_a_una_carta"] == 1
+    assert m["scartati_per_motivo"]["gradata"] == 1
+    assert m["lingue"]["ja"] == 1
+    assert m["condizioni_vinted"]["Ottime"] == 5
+    assert m["ultima_passata"].startswith("2026-10-27")
+
+
+def test_risultato_ha_valori_di_partenza_sensati():
+    r = RisultatoPassata(set_codice="op01", ricerca="one piece op01")
+    assert r.scartati == {} and r.modalita_usata == "onesta" and not r.saltata
+
+
+# ---- Casi emersi dalla prima passata vera ----
+
+
+@pytest.mark.parametrize(
+    ("titolo", "atteso"),
+    [
+        ("Perona - Op01 - 077", ["OP01-077"]),
+        ("Oden - Op01 - 031", ["OP01-031"]),
+        ("Kid op01-051a alt art", ["OP01-051"]),
+        ("Doflamingo OP01 – 060", ["OP01-060"]),  # trattino lungo
+        ("op01-0512 non è un codice", []),
+    ],
+)
+def test_codici_con_trattini_spaziati_e_lettera_finale(titolo, atteso):
+    assert estrai_codici(titolo) == atteso
+
+
+@pytest.mark.parametrize(
+    ("titolo", "motivo"),
+    [
+        ("Doflamingo Leader AA OP01-060 PSA10 Eng", "gradata"),
+        ("Zoro op01-025 BGS 9.5", "gradata"),
+        ("Blister op17 lot de 10", "prodotto_sigillato"),
+        ("Deck démo de Zoro rouge OP01", "prodotto_sigillato"),
+        ("Set - One Piece Card Game – Premium Card Collection Film RED", "prodotto_sigillato"),
+        ("One piece Set promo 4th anniversario completo", "lotto"),
+        ("Shikishi One piece Luffy promo quadro panel manga", "accessorio"),
+        ("Perona - Op01 - 077", None),
+    ],
+)
+def test_rumore_emerso_dal_campione_vero(titolo, motivo):
+    assert motivo_di_scarto(titolo) == motivo
+
+
+def test_de_non_e_tedesco():
+    assert analizza_titolo("Lot de 10 cartes one piece op01").lingua != "de"
+    assert analizza_titolo("Luffy op01-001 deutsch").lingua == "de"
+
+
+def test_riclassifica_rilegge_i_titoli_salvati_senza_rete(db):
+    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    kid = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "2"))
+    kid.codice_estratto, kid.scartato_motivo = (
+        None,
+        "lotto",
+    )  # come se le vecchie regole avessero sbagliato
+    db.commit()
+
+    cambiati = vinted.riclassifica_annunci(db)
+    assert cambiati == 1
+    db.refresh(kid)
+    assert (kid.codice_estratto, kid.scartato_motivo) == ("OP01-051", None)
+    assert vinted.riclassifica_annunci(db) == 0  # già a posto
