@@ -15,6 +15,7 @@ import logging
 import os
 import random
 import re
+import statistics
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -30,8 +31,18 @@ from app.cache import CacheRedis
 from app.db.modelli import Annuncio, Carta, PrezzoGiornaliero, RicercaVinted, SetCarte
 from app.db.sessione import nuova_sessione
 from app.mercato.abbinamento import Analisi, analizza_titolo
+from app.mercato.nomi import ALTRO, IndiceNomi
 from app.mercato.pagina_vinted import URL_SITO, AnnuncioLetto, leggi_pagina
-from app.mercato.stampe import Scelta, Stampa, scegli_stampa
+from app.mercato.stampe import (
+    DEDOTTA,
+    ESITI_ABBINATI,
+    FUORI_GRUPPO,
+    NOME_DIVERSO,
+    PRESUNTA,
+    Scelta,
+    Stampa,
+    scegli_stampa,
+)
 
 log = logging.getLogger(__name__)
 
@@ -210,7 +221,13 @@ def _prezzi_nm(db: Session, carte_id: list[int]) -> dict[int, dict[str, float]]:
     return prezzi
 
 
-def _stampe_con_codice(db: Session, codice: str, memoria: dict[str, list[Stampa]]) -> list[Stampa]:
+class MemoriaStampe(dict[str, list[Stampa]]):
+    """Le stampe già lette per codice e l'indice dei nomi: si costruiscono una volta per giro."""
+
+    indice: IndiceNomi | None = None
+
+
+def _stampe_con_codice(db: Session, codice: str, memoria: MemoriaStampe) -> list[Stampa]:
     """Le stampe con quel codice, comprese le versioni con lettera finale (OP01-064b)."""
     if codice not in memoria:
         modello = re.compile(rf"^{re.escape(codice)}[a-z]{{0,2}}$", re.IGNORECASE)
@@ -233,6 +250,7 @@ def _stampe_con_codice(db: Session, codice: str, memoria: dict[str, list[Stampa]
                 versione=c.versione,
                 rarita=c.rarita,
                 prezzi=prezzi.get(c.id, {}),
+                nome=c.nome,
             )
             for c, codice_set, nome_set in carte
         ]
@@ -240,14 +258,22 @@ def _stampe_con_codice(db: Session, codice: str, memoria: dict[str, list[Stampa]
 
 
 def _abbina(
-    db: Session, titolo: str, prezzo: Decimal, memoria: dict[str, list[Stampa]]
+    db: Session, titolo: str, prezzo: Decimal, memoria: MemoriaStampe
 ) -> tuple[Analisi, Scelta | None]:
     """Analisi del titolo e, se è una carta singola con codice, la scelta della stampa."""
     analisi = analizza_titolo(titolo)
     if analisi.scartato_motivo or not analisi.codice:
         return analisi, None
     stampe = _stampe_con_codice(db, analisi.codice, memoria)
-    return analisi, scegli_stampa(titolo, analisi.codice, float(prezzo), analisi.lingua, stampe)
+    scelta = scegli_stampa(titolo, analisi.codice, float(prezzo), analisi.lingua, stampe)
+    # Una stampa scelta senza indizi (presunta o dedotta) non regge se il titolo nomina un
+    # altro personaggio: il codice è probabilmente sbagliato o è un'altra carta
+    if scelta.esito in (PRESUNTA, DEDOTTA) and scelta.stampa and scelta.stampa.nome:
+        if memoria.indice is None:
+            memoria.indice = IndiceNomi(db.scalars(select(Carta.nome).distinct()))
+        if memoria.indice.nome_nel_titolo(titolo, scelta.stampa.nome) == ALTRO:
+            scelta = Scelta(NOME_DIVERSO, scelta.stampa, scelta.candidate)
+    return analisi, scelta
 
 
 def esegui_passata(
@@ -273,7 +299,7 @@ def esegui_passata(
 
     ora = ora or datetime.now(UTC)
     gia_visti: set[str] = set()
-    memoria_carte: dict[str, list[Stampa]] = {}
+    memoria_carte = MemoriaStampe()
 
     for numero in range(1, pagine + 1):
         try:
@@ -294,6 +320,7 @@ def esegui_passata(
 
     risultato.richieste = scaricatore.richieste
     risultato.modalita_usata = scaricatore.modalita_usata
+    controlla_gruppi(db)
     db.commit()
     return risultato
 
@@ -302,7 +329,7 @@ def _salva_annunci(
     db: Session,
     annunci: list[AnnuncioLetto],
     risultato: ConteggiAnnunci,
-    memoria_carte: dict[str, list[Stampa]],
+    memoria_carte: MemoriaStampe,
     ora: datetime,
 ) -> None:
     esistenti = {
@@ -420,7 +447,7 @@ def _cerca_codice(
     scaricatore: ScaricatoreVinted,
     codice: str,
     risultato: RisultatoScansione,
-    memoria_carte: dict[str, list[Stampa]],
+    memoria_carte: MemoriaStampe,
     pagine: int,
     ora: datetime,
 ) -> None:
@@ -475,7 +502,7 @@ def esegui_scansione(
 
     inizio = ora or adesso()
     coda = coda_codici(db, inizio)
-    memoria_carte: dict[str, list[Stampa]] = {}
+    memoria_carte = MemoriaStampe()
     for codice in coda[:quanti]:
         try:
             _cerca_codice(
@@ -490,6 +517,8 @@ def esegui_scansione(
             break
         db.commit()
 
+    controlla_gruppi(db)
+    db.commit()
     risultato.codici_in_coda = len(coda) - risultato.codici_cercati
     risultato.richieste = scaricatore.richieste
     risultato.modalita_usata = scaricatore.modalita_usata
@@ -570,32 +599,82 @@ def riclassifica_annunci(db: Session) -> int:
     Serve quando si migliorano le regole (codici, rumore, lingue). Restituisce quanti annunci
     sono cambiati.
     """
-    cambiati = 0
-    memoria_carte: dict[str, list[Stampa]] = {}
-    for annuncio in db.scalars(select(Annuncio).where(Annuncio.piattaforma == PIATTAFORMA)):
+    memoria_carte = MemoriaStampe()
+    annunci = db.scalars(select(Annuncio).where(Annuncio.piattaforma == PIATTAFORMA)).all()
+
+    def campi(a: Annuncio) -> tuple:
+        return (a.codice_estratto, a.lingua, a.scartato_motivo, a.carta_id, a.abbinamento)
+
+    prima = {a.id: campi(a) for a in annunci}
+    for annuncio in annunci:
         analisi, scelta = _abbina(db, annuncio.titolo, annuncio.prezzo, memoria_carte)
-        nuovi = (
+        (
+            annuncio.codice_estratto,
+            annuncio.lingua,
+            annuncio.scartato_motivo,
+            annuncio.carta_id,
+            annuncio.abbinamento,
+        ) = (
             analisi.codice,
             analisi.lingua,
             analisi.scartato_motivo,
             scelta.carta_id if scelta else None,
             scelta.esito if scelta else None,
         )
-        vecchi = (
-            annuncio.codice_estratto,
-            annuncio.lingua,
-            annuncio.scartato_motivo,
-            annuncio.carta_id,
-            annuncio.abbinamento,
-        )
-        if nuovi != vecchi:
-            (
-                annuncio.codice_estratto,
-                annuncio.lingua,
-                annuncio.scartato_motivo,
-                annuncio.carta_id,
-                annuncio.abbinamento,
-            ) = nuovi
-            cambiati += 1
+    db.flush()
+    controlla_gruppi(db)  # si confrontano i prezzi solo dopo aver riassegnato tutti
+    cambiati = sum(1 for a in annunci if campi(a) != prima[a.id])
     db.commit()
     return cambiati
+
+
+# ---- Coerenza dei prezzi dentro una stampa ----
+#
+# Il controllo su CardTrader dice se un prezzo è possibile per una stampa. Questo guarda gli
+# altri annunci Vinted della stessa stampa: se 20 annunci di una base stanno tra 1 e 5 € e uno
+# chiede 250 €, quello è quasi sempre un'altra stampa (o una gradata non dichiarata). Non è un
+# ragionamento circolare: il confronto è tra annunci Vinted, non con il prezzo CardTrader.
+
+ALTRI_ANNUNCI_MINIMI = 4  # servono almeno 4 altri annunci per dire che uno è fuori dal gruppo
+VOLTE_FUORI_GRUPPO = 4  # 4 volte sopra o sotto la mediana degli altri
+DISTANZA_MINIMA = 10.0  # e almeno 10 € di differenza: tra 1 € e 5 € per una base non c'è nulla
+
+
+def _fuori_dal_gruppo(prezzo: float, altri: list[float]) -> bool:
+    mediana = statistics.median(altri)
+    troppo_alto = prezzo > mediana * VOLTE_FUORI_GRUPPO and prezzo - mediana >= DISTANZA_MINIMA
+    troppo_basso = prezzo < mediana / VOLTE_FUORI_GRUPPO and mediana - prezzo >= DISTANZA_MINIMA
+    return troppo_alto or troppo_basso
+
+
+def controlla_gruppi(db: Session, carte_id: set[int] | None = None) -> int:
+    """Toglie dalle stampe gli annunci con un prezzo lontanissimo dagli altri della stessa
+    stampa (esito FUORI_GRUPPO). Restituisce quanti ne ha tolti."""
+    filtro = [
+        Annuncio.piattaforma == PIATTAFORMA,
+        Annuncio.stato == "in_vendita",
+        Annuncio.scartato_motivo.is_(None),
+        Annuncio.carta_id.is_not(None),
+        Annuncio.abbinamento.in_(ESITI_ABBINATI),
+    ]
+    if carte_id is not None:
+        filtro.append(Annuncio.carta_id.in_(carte_id))
+    gruppi: dict[int, list[Annuncio]] = {}
+    for annuncio in db.scalars(select(Annuncio).where(*filtro)):
+        gruppi.setdefault(annuncio.carta_id, []).append(annuncio)
+
+    tolti = 0
+    for gruppo in gruppi.values():
+        if len(gruppo) <= ALTRI_ANNUNCI_MINIMI:
+            continue
+        prezzi = [float(a.prezzo) for a in gruppo]
+        fuori = [
+            a
+            for i, a in enumerate(gruppo)
+            if _fuori_dal_gruppo(prezzi[i], prezzi[:i] + prezzi[i + 1 :])
+        ]
+        for annuncio in fuori:
+            annuncio.carta_id, annuncio.abbinamento = None, FUORI_GRUPPO
+        tolti += len(fuori)
+    db.flush()
+    return tolti

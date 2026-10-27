@@ -37,6 +37,14 @@ DEDOTTA = "dedotta"
 AMBIGUO = "ambiguo"  # restano più stampe, o nessuna che corrisponda agli indizi
 PREZZO_ANOMALO = "prezzo_anomalo"  # una stampa sola, ma il prezzo non è plausibile
 SENZA_CARTA = "senza_carta"  # il codice non è nel database
+# abbinato, ma il prezzo è lontanissimo da quello degli altri annunci della stessa stampa:
+# quasi sempre è un'altra stampa (si decide dopo, guardando il gruppo: vedi vinted.py)
+FUORI_GRUPPO = "fuori_gruppo"
+# abbinato senza indizi (presunta o dedotta) ma il titolo nomina un altro personaggio
+NOME_DIVERSO = "nome_diverso"
+
+# Esiti incerti: lo stesso codice, stampa non determinata. Si mostrano a parte, mai nei prezzi
+ESITI_INCERTI = (AMBIGUO, PREZZO_ANOMALO, FUORI_GRUPPO, NOME_DIVERSO)
 
 # Esiti che danno una carta all'annuncio: entrano nella scheda della stampa e nei prezzi
 ESITI_ABBINATI = (UNICA, INDIZI, PRESUNTA, DEDOTTA)
@@ -101,6 +109,7 @@ class Stampa:
     rarita: str | None = None
     prezzi: dict[str, float] = field(default_factory=dict)
     set_nome: str = ""  # per riconoscere il set citato per nome ("Pillars of Strength")
+    nome: str = ""  # nome della carta ("Usopp"), per controllare il titolo
 
     @property
     def set_norm(self) -> str:
@@ -244,6 +253,22 @@ def _set_citati_per_nome(titolo: str, origine: str, stampe: list[Stampa]) -> set
     return citati  # può contenere anche il set di origine: chi lo usa decide
 
 
+_SET_STAMPA = re.compile(r"^(op|eb|prb|st)\d+$|^(perrata|rpack)$")
+
+
+def _versioni_promo(stampe: list[Stampa], origine: str) -> set[tuple[str, str]]:
+    """Le versioni promozionali della carta: promo, premium collection, playmat, eventi...
+
+    Si contano le versioni diverse (set e versione), non le righe di CardTrader.
+    """
+    return {
+        (s.set_norm, (s.versione or "").strip().lower())
+        for s in stampe
+        if PROMO in s.tratti(origine)
+        or (ALTRO_SET in s.tratti(origine) and not _SET_STAMPA.match(s.set_norm))
+    }
+
+
 def _gemelle_in_ristampa(scelta: Stampa, compatibili: list[Stampa], origine: str) -> list[Stampa]:
     """Stampe uguali a quella scelta ma in una ristampa, con un'illustrazione propria.
 
@@ -287,6 +312,8 @@ def _nomi_versione(stampa: Stampa) -> list[str]:
         parole = _compatta(pezzo).split()
         while parole and parole[-1] in _FINALI:
             parole.pop()
+        if parole[:2] == ["one", "piece"]:
+            parole = parole[2:]  # "One Piece Base Shop": i venditori scrivono "Base Shop"
         nome = " ".join(parole)
         if len(nome) >= 6 and any(len(p) >= 4 and p not in _GENERICHE for p in parole):
             nomi.append(nome)
@@ -431,6 +458,12 @@ def scegli_stampa(
         gemelle = [] if indizi.set_citati or origine_citata else rimaste
         if gemelle and _gemelle_in_ristampa(rimaste[0], compatibili, origine):
             return Scelta(AMBIGUO, candidate=2)
+        if richiesti == {PROMO} and not indizi.set_citati:
+            # "promo" da solo non dice quale: OP10-042 ha Base Shop, Playmat, Coliseum e
+            # For Asia. Basta solo se la carta ha una promo sola
+            diverse = _versioni_promo(stampe, origine)
+            if len(diverse) >= 2:
+                return Scelta(AMBIGUO, candidate=len(diverse))
         stampa, esito, candidate = rimaste[0], INDIZI if indizi else PRESUNTA, 1
 
     if not prezzo_plausibile(prezzo, stampa, lingua, esito):

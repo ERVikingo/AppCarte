@@ -62,7 +62,11 @@ _MOTIVI: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             r"\b(psa|bgs|cgc|pca|ccc|ccg)\s?\d{0,2}\b|\bgrade\d|"
             r"\b(graded|grading|gradata|gradate|gradee?|graad|slab|slabbed|akatsu|nova|"
-            r"collect ?aura|gem mint|perfect 10)\b"
+            r"collect ?aura|gem mint|gem mt|perfect 10|beckett|ai ?grading|vertex|pristine|"
+            r"gradeada|gradeado|graduada|graduata|graduato|note 10)\b|"
+            # sigle corte: solo con il voto subito dopo ("CA 10", "NXR 9.5", "Ace 9"), perché
+            # da sole sono anche parole o nomi (Portgas D. Ace)
+            r"\b(ca|nxr|pcg|sgc|tag|gma|hga|ags|mnt|ace|egs|pg)\s?(10|9 5|9|8 5|8)\b"
         ),
     ),
     (
@@ -85,7 +89,9 @@ _MOTIVI: list[tuple[str, re.Pattern[str]]] = [
         "lotto",
         re.compile(
             r"\b(lotto|lotti|lot|stock|collezione|set completo|playset|bulk|bundle|carte varie|"
-            r"carte miste|mix|completo|completa|complete)\b"
+            r"carte miste|mix|completo|completa|complete|"
+            # "Saturn et autres", "Luffy e altre carte": più carte nello stesso annuncio
+            r"et autres|e altre|e altri|and more|and others|y mas|und mehr|varie)\b"
         ),
     ),
 ]
@@ -96,7 +102,7 @@ _DON_ESCLAMATIVO = re.compile(r"\bdon\s*!", re.IGNORECASE)
 _QUANTITA = [
     re.compile(r"\bx\s?(\d{1,3})\b"),
     re.compile(r"\b(\d{1,3})\s?x\b"),
-    re.compile(r"\b(\d{1,3})\s?(?:pezzi|copie|carte|cards)\b"),
+    re.compile(r"\b(\d{1,3})\s?(?:pezzi|copie|carte|cards|cartes|cartas|karten|stuck)\b"),
 ]
 
 
