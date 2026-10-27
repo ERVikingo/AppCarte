@@ -21,6 +21,7 @@ Ciò che non si risolve resta senza carta, con il motivo: nell'app si mostra a p
 """
 
 import re
+import statistics
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -238,9 +239,30 @@ def _set_citati_per_nome(titolo: str, origine: str, stampe: list[Stampa]) -> set
     citati = set()
     for s in stampe:
         nome = normalizza_testo(s.set_nome.split(":", 1)[-1])
-        if len(nome) >= 8 and s.set_norm != origine and f" {nome} " in norm:
+        if len(nome) >= 8 and f" {nome} " in norm:
             citati.add(s.set_norm)
-    return citati
+    return citati  # può contenere anche il set di origine: chi lo usa decide
+
+
+def _gemelle_in_ristampa(scelta: Stampa, compatibili: list[Stampa], origine: str) -> list[Stampa]:
+    """Stampe uguali a quella scelta ma in una ristampa, con un'illustrazione propria.
+
+    Esempio: OP04-112 Alternate Art esiste in OP-04 e in PRB-01 con due disegni diversi e prezzi
+    vicini. Se il titolo dice solo "alt art", scegliere OP-04 per abitudine è un'ipotesi, non un
+    indizio: meglio lasciare l'annuncio incerto. Per la stampa base il problema non c'è (la
+    ristampa ha lo stesso disegno e costa uguale).
+    """
+    tratti = scelta.tratti(origine)
+    if ALT not in tratti or ALTRO_SET in tratti:
+        return []
+    return [
+        s
+        for s in compatibili
+        if s.id != scelta.id
+        and s.tratti(origine) == tratti | {ALTRO_SET}
+        and s.prezzi
+        and PROMO not in s.tratti(origine)
+    ]
 
 
 # Parole troppo comuni per riconoscere una versione dal suo nome
@@ -352,9 +374,14 @@ def prezzo_plausibile(prezzo: float, stampa: Stampa, lingua: str | None, esito: 
     riferimenti = _riferimenti(stampa, lingua)
     if not riferimenti:
         return True
-    # senza indizi si è più severi: è lì che si nascondono le Alternate Art non dichiarate
-    volte, margine = (4, 5.0) if esito == PRESUNTA else (6, 10.0)
-    massimo = max(riferimenti) * volte + margine
+    # senza indizi si è più severi: è lì che si nascondono le Alternate Art non dichiarate.
+    # Anche nel riferimento: la mediana delle lingue, non la più cara (la cinese spesso è fuori
+    # scala e farebbe passare per base un'Alternate Art a 15 €)
+    if esito == PRESUNTA:
+        volte, margine, riferimento = 4, 5.0, statistics.median(riferimenti)
+    else:
+        volte, margine, riferimento = 6, 10.0, max(riferimenti)
+    massimo = riferimento * volte + margine
     minimo = min(riferimenti) / 5 - 1
     return minimo <= prezzo <= massimo
 
@@ -369,6 +396,8 @@ def scegli_stampa(
     origine = set_di_origine(codice, stampe)
     indizi = leggi_indizi(titolo, codice, origine)
     citati_per_nome = _set_citati_per_nome(titolo, origine, stampe)
+    origine_citata = origine in citati_per_nome  # "Kingdoms of Intrigue" per OP04-112
+    citati_per_nome.discard(origine)
     if citati_per_nome:
         indizi = Indizi(indizi.tratti, indizi.set_citati | citati_per_nome, indizi.base)
     nominate = _togli_doppioni(_nominate(titolo, stampe)) if len(stampe) > 1 else []
@@ -399,6 +428,9 @@ def scegli_stampa(
             rimaste = _togli_doppioni(compatibili)
         if len(rimaste) != 1:
             return Scelta(AMBIGUO, candidate=len(rimaste) or len(compatibili))
+        gemelle = [] if indizi.set_citati or origine_citata else rimaste
+        if gemelle and _gemelle_in_ristampa(rimaste[0], compatibili, origine):
+            return Scelta(AMBIGUO, candidate=2)
         stampa, esito, candidate = rimaste[0], INDIZI if indizi else PRESUNTA, 1
 
     if not prezzo_plausibile(prezzo, stampa, lingua, esito):

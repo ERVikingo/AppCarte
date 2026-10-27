@@ -36,7 +36,15 @@ SHANKS = [
     Stampa(10, "OP01-120", "op01", "Secret Rare", "Secret Rare", prezzi={"en": 1.09}),
     Stampa(11, "OP01-120", "prb01", "Reprint | missing pen symbol", "Secret Rare"),
     Stampa(12, "OP01-120a", "prb01", "Alternate Art", "Alternate Art", prezzi={"en": 14.21}),
-    Stampa(13, "OP01-120a", "op01", "Alternate Art", "Alternate Art", prezzi={"en": 32.53}),
+    Stampa(
+        13,
+        "OP01-120a",
+        "op01",
+        "Alternate Art",
+        "Alternate Art",
+        prezzi={"en": 32.53},
+        set_nome="OP-01: Romance Dawn",
+    ),
     Stampa(14, "OP01-120m", "op01", "Manga Panel Alternate Art | Secret Rare", "Alternate Art"),
     Stampa(15, "OP01-120m", "prb01", "Manga Panel Alternate Art | Reprint", "Alternate Art"),
     Stampa(16, "OP01-120", "op-chp", "Limited Serial Numbered", "Promo"),
@@ -114,7 +122,14 @@ def test_wanted_sp():
     assert (s.esito, s.carta_id) == (INDIZI, 5)
 
 
-def test_alt_art_preferisce_il_set_del_codice_alla_ristampa():
+def test_alt_art_senza_set_e_incerta_se_anche_la_ristampa_ha_la_sua_alt_art():
+    # OP01-120 ha un'Alternate Art in OP-01 e una in PRB-01, con disegni e prezzi diversi:
+    # "AA" da solo non basta a scegliere (caso vero: Yamato OP04-112 in OP-04 e PRB-01)
+    s = scegli("English OP01-120 Shanks SEC AA V2 OP01", 85.0, SHANKS)
+    assert (s.esito, s.carta_id) == (AMBIGUO, None)
+
+
+def test_alt_art_con_il_nome_del_set_di_origine():
     s = scegli("English OP01-120 Shanks SEC AA V2 Romance Dawn OP01", 85.0, SHANKS)
     assert (s.esito, s.carta_id) == (INDIZI, 13)
 
@@ -246,13 +261,13 @@ def test_prezzo_basso_e_plausibile_anche_con_la_spedizione():
 
 
 def test_prezzo_troppo_basso_per_la_stampa():
-    s = scegli("Shanks op01-120 alt art", 1.0, SHANKS)
+    s = scegli("Shanks op01-120 alt art Romance Dawn", 1.0, SHANKS)
     assert (s.esito, s.carta_id) == (PREZZO_ANOMALO, None)
 
 
 def test_con_gli_indizi_il_margine_di_prezzo_e_piu_largo():
     # Alternate Art a 32,53 €: chi la mette a 150 € chiede tanto, ma è ancora quella stampa
-    assert scegli("Shanks op01-120 alt art", 150.0, SHANKS).esito == INDIZI
+    assert scegli("Shanks op01-120 alt art Romance Dawn", 150.0, SHANKS).esito == INDIZI
 
 
 def test_senza_prezzi_cardtrader_non_si_scarta():
