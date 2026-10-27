@@ -1,14 +1,18 @@
 """Ricavo netto: quanto resta in tasca vendendo a un certo prezzo.
 
 Il prezzo della stima è quello che paga chi compra. Da lì si tolgono la commissione del canale
-di vendita e il costo della spedizione: il resto è il ricavo netto potenziale.
+di vendita e, se la paga chi vende, la spedizione: il resto è il ricavo netto potenziale.
 
     netto = lordo - lordo * commissione% - commissione fissa - spedizione
 
-**Le tariffe qui sotto sono stime da verificare** (vedi `tariffe_verificate`): le commissioni vere
-dipendono dal tipo di venditore e cambiano nel tempo, e il costo di spedizione dal corriere. Vanno
-controllate sui siti dei canali prima del lancio e cambiate nelle tabelle `CANALI` e `SPEDIZIONI`.
-Finché non sono verificate l'app deve presentare il netto come una stima.
+**Commissioni** (controllate sui siti ufficiali il 27 ottobre 2026, vedi `CANALI`): su eBay.it i
+venditori privati con indirizzo in Italia e su Vinted chi vende non paga commissioni; su
+CardTrader sì. Le tariffe cambiano nel tempo e quelle dei venditori professionali sono diverse:
+vanno ricontrollate prima del lancio. Dove `tariffe_verificate` è False il netto è solo una stima.
+
+**Spedizione**: su Vinted, eBay e CardTrader di solito la paga chi compra, quindi di default non si
+toglie (`spedizione_a_carico_venditore=False`). Si toglie quando il venditore la offre gratis o la
+paga lui. I costi in `SPEDIZIONI` sono stime da verificare con le tariffe dei corrieri.
 
 Se la spedizione costa più del prezzo di una carta da pochi centesimi il netto è negativo:
 non si arrotonda a zero, perché è proprio il dato utile ("non conviene vendere da sola").
@@ -29,18 +33,45 @@ GRADATA = "gradata"
 @dataclass(frozen=True)
 class CanaleVendita:
     nome: str
-    commissione_percentuale: Decimal  # es. Decimal("0.13") = 13% del prezzo pagato da chi compra
+    commissione_percentuale: Decimal  # es. Decimal("0.053") = 5,3% del prezzo pagato da chi compra
     commissione_fissa: Decimal = Decimal("0")  # in euro, per ordine
-    tariffe_verificate: bool = False  # True solo dopo il controllo sul sito del canale
+    tariffe_verificate: bool = False  # True solo se confermate da una pagina ufficiale del canale
     spedizione: bool = True  # False per la vendita di persona: niente pacco da spedire
+    fonte: str = ""  # dove sono scritte le tariffe, per ricontrollarle
 
 
-# DA VERIFICARE. Per ora si usa la parte alta della forbice 10-13% indicata nella card, così il
-# netto è prudente: meglio sottostimare quello che si incassa che promettere troppo.
 CANALI: dict[str, CanaleVendita] = {
-    "ebay_it": CanaleVendita("eBay.it", Decimal("0.13"), Decimal("0.35")),
-    "vinted_it": CanaleVendita("Vinted.it", Decimal("0.10")),
-    "cardtrader": CanaleVendita("CardTrader", Decimal("0.10")),
+    # Privati con indirizzo registrato nel SEE: nessuna commissione per transazione né tariffa fissa
+    # per ordine (pagina "aggiornata il 1° settembre 2026"). Restano costi opzionali (inserzioni
+    # oltre 150 al mese 0,35 €, prezzo di riserva...). I venditori professionali pagano altro.
+    "ebay_it": CanaleVendita(
+        "eBay.it (venditore privato)",
+        Decimal("0"),
+        tariffe_verificate=True,
+        fonte="https://www.ebay.it/help/selling/fees-credits-invoices/"
+        "servizi-di-pagamento-tariffe-per-venditori-non-professionali?id=4822",
+    ),
+    # Vendere è gratuito e il venditore riceve il prezzo intero: la commissione la paga chi compra.
+    "vinted_it": CanaleVendita(
+        "Vinted.it",
+        Decimal("0"),
+        tariffe_verificate=True,
+        fonte="https://www.vinted.com/help/373-vendere-su-vinted-e-gratuito",
+    ),
+    # Venditori UE: 5% sulle vendite dirette e 7% su CardTrader Zero per gli abbonamenti fino a
+    # marzo 2026, 5,3% e 7,3% da marzo 2026. Non so quale valga per il tuo account: si usa il più
+    # alto (prudente). NON confermato: la pagina ufficiale non era leggibile (403), il dato viene
+    # da un riepilogo di ricerca. Da ricontrollare su static.cardtrader.com.
+    "cardtrader": CanaleVendita(
+        "CardTrader (vendita diretta)",
+        Decimal("0.053"),
+        fonte="https://static.cardtrader.com/en/pages/payments-fees-and-refunds",
+    ),
+    "cardtrader_zero": CanaleVendita(
+        "CardTrader Zero",
+        Decimal("0.073"),
+        fonte="https://static.cardtrader.com/en/pages/payments-fees-and-refunds",
+    ),
     "di_persona": CanaleVendita(
         "Di persona / scambio", Decimal("0"), tariffe_verificate=True, spedizione=False
     ),
@@ -90,8 +121,12 @@ def ricavo_netto(
     canale: str = CANALE_PREDEFINITO,
     tipo_prodotto: str = CARTA_SINGOLA,
     carte_per_spedizione: int = 1,
+    spedizione_a_carico_venditore: bool = False,
 ) -> RicavoNetto:
     """Quanto si incassa vendendo a `lordo` euro su un canale.
+
+    `spedizione_a_carico_venditore`: True se la spedizione la paga chi vende (spedizione gratuita
+    per chi compra): allora si toglie il costo di `SPEDIZIONI`. Di default la paga chi compra.
 
     `carte_per_spedizione`: quante carte viaggiano nello stesso ordine. La spedizione e la
     commissione fissa si dividono tra loro, quindi vendere più carte insieme costa meno ciascuna.
@@ -111,9 +146,9 @@ def ricavo_netto(
     commissione = lordo * tariffa.commissione_percentuale + (
         tariffa.commissione_fissa / carte_per_spedizione
     )
-    spedizione = (
-        SPEDIZIONI[tipo_prodotto] / carte_per_spedizione if tariffa.spedizione else Decimal("0")
-    )
+    spedizione = Decimal("0")
+    if spedizione_a_carico_venditore and tariffa.spedizione:
+        spedizione = SPEDIZIONI[tipo_prodotto] / carte_per_spedizione
     return RicavoNetto(
         lordo=_euro(lordo),
         commissione=_euro(commissione),
@@ -140,6 +175,7 @@ def ricavo_netto_stima(
     canale: str = CANALE_PREDEFINITO,
     tipo_prodotto: str = CARTA_SINGOLA,
     carte_per_spedizione: int = 1,
+    spedizione_a_carico_venditore: bool = False,
 ) -> RicavoNettoStima | None:
     """Il ricavo netto di una stima, o None se non c'è una stima."""
     if stima.valore is None or stima.fascia_min is None or stima.fascia_max is None:
@@ -151,6 +187,7 @@ def ricavo_netto_stima(
             canale=canale,
             tipo_prodotto=tipo_prodotto,
             carte_per_spedizione=carte_per_spedizione,
+            spedizione_a_carico_venditore=spedizione_a_carico_venditore,
         )
 
     return RicavoNettoStima(
