@@ -9,6 +9,14 @@ Configurazione (nel file .env o nell'ambiente):
     IMPORT_GIOCHI=one piece      giochi da aggiornare, separati da virgola
     IMPORT_AL_AVVIO=false        true = esegue subito all'avvio, oltre che all'ora stabilita
 
+Pilota Vinted (progetto privato, spento di default; vedi backend/app/mercato/LEGGIMI.md):
+
+    VINTED_ABILITATO=false       true = accende il pilota (interruttore)
+    VINTED_ORARI=09:30,15:30,21:30   orari delle passate (2-3 al giorno)
+    VINTED_SET=op01              set da seguire, separati da virgola
+    VINTED_PAGINE=5              pagine da leggere per ogni passata (96 annunci a pagina)
+    VINTED_MODALITA=auto         auto: onesta e, solo se bloccata, come browser; onesto; browser
+
 Un errore in una esecuzione va nel log e non ferma il processo: si riprova il giorno dopo.
 """
 
@@ -22,6 +30,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from app.config import RADICE_PROGETTO  # noqa: F401  (carica il file .env)
 from app.lavori.import_giornaliero import esegui_da_ambiente
+from app.mercato import vinted
 
 log = logging.getLogger("scheduler")
 
@@ -49,6 +58,31 @@ def lavoro() -> None:
         log.warning("Import giornaliero finito con errori su: %s", ", ".join(esito.errori))
 
 
+def lavoro_vinted() -> None:
+    try:
+        risultati = vinted.esegui_da_ambiente()
+    except vinted.VintedSpento:
+        log.info("Pilota Vinted spento (VINTED_ABILITATO)")
+        return
+    except Exception:
+        log.exception("Passata Vinted fallita: riprovo alla prossima")
+        return
+    for r in risultati:
+        log.info(
+            "Vinted %s: %s annunci (%s nuovi), %s richieste, %s",
+            r.set_codice,
+            r.visti,
+            r.nuovi,
+            r.richieste,
+            "BLOCCATO" if r.fermata_per_blocco else "ok",
+        )
+
+
+def orari_vinted() -> list[tuple[int, int]]:
+    testo = os.environ.get("VINTED_ORARI", "09:30,15:30,21:30")
+    return [leggi_orario(voce) for voce in testo.split(",") if voce.strip()]
+
+
 def crea_scheduler() -> BlockingScheduler:
     ore, minuti = leggi_orario(os.environ.get("IMPORT_ORARIO", "03:30"))
     fuso = ZoneInfo(os.environ.get("IMPORT_FUSO", "Europe/Rome"))
@@ -62,6 +96,20 @@ def crea_scheduler() -> BlockingScheduler:
         misfire_grace_time=3600,  # se parte con meno di un'ora di ritardo, esegue comunque
     )
     log.info("Pianificato import giornaliero alle %02d:%02d (%s)", ore, minuti, fuso)
+
+    if vinted.abilitato():
+        for ore_v, minuti_v in orari_vinted():
+            scheduler.add_job(
+                lavoro_vinted,
+                CronTrigger(hour=ore_v, minute=minuti_v, timezone=fuso),
+                id=f"vinted_{ore_v:02d}{minuti_v:02d}",
+                max_instances=1,
+                coalesce=True,
+                misfire_grace_time=1800,
+            )
+            log.info("Pianificata passata Vinted alle %02d:%02d", ore_v, minuti_v)
+    else:
+        log.info("Pilota Vinted spento (imposta VINTED_ABILITATO=true per accenderlo)")
     return scheduler
 
 

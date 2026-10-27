@@ -1,0 +1,125 @@
+"""Cosa si capisce dal titolo di un annuncio: codice carta, lingua e se è rumore.
+
+Qui non si decide quale stampa precisa è la carta (molte carte condividono il codice con le
+versioni Alternate Art o le ristampe): si estrae il codice e si dice se l'annuncio conta come una
+singola carta. L'abbinamento alla stampa esatta è un passo successivo.
+"""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from app.domain.regole import normalizza_testo, regole
+
+# Prefissi dei codici One Piece con numero di set: OP01, EB01, PRB01, ST01.
+# I promo "P-001" non hanno numero di set e sono troppo ambigui per essere letti dal titolo.
+# Si accettano anche i trattini con spazi ("Op01 - 077") e una lettera finale ("op01-051a"):
+# la lettera indica la stampa e per ora si ignora.
+_CODICE = re.compile(
+    r"\b(op|eb|prb|st)[\s\-–]{0,2}(\d{1,2})[\s\-–]{1,3}(\d{3})(?!\d)", re.IGNORECASE
+)
+
+# Motivi per cui un annuncio non è "una carta singola", in ordine di controllo.
+# Ogni voce: (motivo, espressione sul titolo normalizzato, cioè minuscolo e senza accenti)
+_MOTIVI: list[tuple[str, re.Pattern[str]]] = [
+    (
+        "altro_gioco",
+        re.compile(
+            r"\b(pokemon|lorcana|yu ?gi ?oh|yugioh|dragon ?ball|magic|mtg|digimon|naruto|"
+            r"star wars|weiss|union arena)\b"
+        ),
+    ),
+    (
+        "falsa",
+        re.compile(
+            r"\b(proxy|proxies|fake|falsa|false|replica|riproduzione|custom|non originale|"
+            r"stampa fan|fan ?made)\b"
+        ),
+    ),
+    (
+        "gradata",
+        # anche "psa10" attaccato
+        re.compile(r"\b(psa|bgs|cgc|pca)\s?\d{0,2}\b|\b(graded|gradata|gradate|slab|slabbed)\b"),
+    ),
+    (
+        "prodotto_sigillato",
+        re.compile(
+            # "Box Topper" è una versione di carta, non un prodotto sigillato
+            r"\b(box(?! topper)|display|booster|bustina|bustine|busta|buste|case|starter deck|"
+            r"mazzo|deck|blister|sigillat[oai]|sealed|tin|premium card collection)\b"
+        ),
+    ),
+    (
+        "accessorio",
+        re.compile(
+            r"\b(sleeves?|bustine protettive|playmat|tappetino|raccoglitore|classificatore|album|"
+            r"binder|portfolio|toploader|dadi|dice|gettoni|shikishi|quadro|poster|peluche|"
+            r"action figure|figure|gadget|panel)\b"
+        ),
+    ),
+    (
+        "lotto",
+        re.compile(
+            r"\b(lotto|lotti|stock|collezione|set completo|playset|bulk|bundle|carte varie|"
+            r"carte miste|mix|completo|completa|complete)\b"
+        ),
+    ),
+]
+
+# Quantità: "x2", "2x", "x 10", "4 pezzi", "3 copie"
+_QUANTITA = [
+    re.compile(r"\bx\s?(\d{1,3})\b"),
+    re.compile(r"\b(\d{1,3})\s?x\b"),
+    re.compile(r"\b(\d{1,3})\s?(?:pezzi|copie|carte|cards)\b"),
+]
+
+
+@dataclass(frozen=True)
+class Analisi:
+    codici: list[str] = field(default_factory=list)
+    codice: str | None = None  # il codice se è uno solo
+    lingua: str | None = None  # codice nostro (en, ja, fr...), se si capisce
+    scartato_motivo: str | None = None  # perché non conta come singola carta
+
+
+def estrai_codici(titolo: str) -> list[str]:
+    """I codici carta nel titolo, normalizzati: "Op01 051" e "op1-051" diventano "OP01-051"."""
+    visti: list[str] = []
+    for prefisso, numero_set, numero in _CODICE.findall(titolo):
+        codice = f"{prefisso.upper()}{int(numero_set):02d}-{numero}"
+        if codice not in visti:
+            visti.append(codice)
+    return visti
+
+
+def _quantita(titolo_norm: str) -> int:
+    massima = 1
+    for modello in _QUANTITA:
+        for trovato in modello.findall(titolo_norm):
+            massima = max(massima, int(trovato))
+    return massima
+
+
+def motivo_di_scarto(titolo: str, codici: list[str] | None = None) -> str | None:
+    """Perché l'annuncio non è una carta singola (lotto, gradata, falsa...), oppure None."""
+    norm = normalizza_testo(titolo)
+    for motivo, modello in _MOTIVI:
+        if modello.search(norm):
+            return motivo
+    if _quantita(norm) >= 2:
+        return "lotto"
+    if len(codici if codici is not None else estrai_codici(titolo)) >= 2:
+        return "lotto"  # più carte diverse nello stesso annuncio
+    return None
+
+
+def analizza_titolo(titolo: str, lingua_da: Callable[[str], str | None] | None = None) -> Analisi:
+    codici = estrai_codici(titolo)
+    r = regole()
+    lingua = (lingua_da or (lambda t: r.riconosci_lingua(t).codice))(titolo)
+    return Analisi(
+        codici=codici,
+        codice=codici[0] if len(codici) == 1 else None,
+        lingua=lingua,
+        scartato_motivo=motivo_di_scarto(titolo, codici),
+    )

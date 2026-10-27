@@ -43,7 +43,8 @@ lingue:
     etichetta: DE
     nome: Tedesco
     attiva: true
-    alias: [tedesco, tedesca, german, deutsch, ger, deu, de]
+    # "de" è volutamente assente: in francese vuol dire "di" ("lot de 10").
+    alias: [tedesco, tedesca, german, deutsch, ger, deu]
 
   - codice: fr
     etichetta: FR

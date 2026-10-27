@@ -169,3 +169,16 @@ def test_lo_scheduler_pianifica_una_volta_al_giorno_all_ora_stabilita(monkeypatc
     assert "hour='4'" in descrizione and "minute='15'" in descrizione
     assert str(job.trigger.timezone) == "Europe/Rome"
     assert job.max_instances == 1
+
+
+def test_senza_interruttore_lo_scheduler_non_pianifica_vinted(monkeypatch):
+    monkeypatch.delenv("VINTED_ABILITATO", raising=False)
+    ids = {j.id for j in crea_scheduler().get_jobs()}
+    assert ids == {"import_giornaliero"}
+
+
+def test_con_l_interruttore_pianifica_le_passate_vinted(monkeypatch):
+    monkeypatch.setenv("VINTED_ABILITATO", "true")
+    monkeypatch.setenv("VINTED_ORARI", "09:30, 15:30")
+    ids = {j.id for j in crea_scheduler().get_jobs()}
+    assert ids == {"import_giornaliero", "vinted_0930", "vinted_1530"}
