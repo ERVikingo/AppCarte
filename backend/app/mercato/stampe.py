@@ -21,6 +21,7 @@ Ciò che non si risolve resta senza carta, con il motivo: nell'app si mostra a p
 """
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 from app.domain.regole import normalizza_testo
@@ -29,12 +30,15 @@ from app.domain.regole import normalizza_testo
 UNICA = "unica"  # il codice ha una sola stampa nel database
 INDIZI = "indizi"  # gli indizi del titolo lasciano una sola stampa
 PRESUNTA = "presunta"  # nessun indizio: si assume la stampa base del set del codice
+# nessun indizio e prezzo da base impossibile: una sola altra stampa del set ha un prezzo
+# compatibile (Alternate Art non dichiarata). È l'unico caso in cui il prezzo aiuta a scegliere
+DEDOTTA = "dedotta"
 AMBIGUO = "ambiguo"  # restano più stampe, o nessuna che corrisponda agli indizi
 PREZZO_ANOMALO = "prezzo_anomalo"  # una stampa sola, ma il prezzo non è plausibile
 SENZA_CARTA = "senza_carta"  # il codice non è nel database
 
 # Esiti che danno una carta all'annuncio: entrano nella scheda della stampa e nei prezzi
-ESITI_ABBINATI = (UNICA, INDIZI, PRESUNTA)
+ESITI_ABBINATI = (UNICA, INDIZI, PRESUNTA, DEDOTTA)
 
 # ---- Tratti delle stampe (dai dati di CardTrader) ----
 
@@ -68,6 +72,23 @@ def set_del_codice(codice: str) -> str:
     return normalizza_set(codice.split("-")[0])
 
 
+def set_di_origine(codice: str, stampe: list["Stampa"]) -> str:
+    """Il set della stampa base. Di solito è quello del codice, ma non sempre: CardTrader mette
+    le EB04 nei set OP14 e OP15, e le promo P-001 non hanno un set nel codice."""
+    dal_codice = set_del_codice(codice)
+    if not stampe or any(s.set_norm == dal_codice for s in stampe):
+        return dal_codice
+    base = [
+        s
+        for s in stampe
+        if not (s.versione or "").strip()
+        and (s.rarita or "").lower() not in ("alternate art", "special rare")
+    ]
+    non_promo = [s for s in base if (s.rarita or "").lower() != "promo"]
+    conteggi = Counter(s.set_norm for s in (non_promo or base or stampe))
+    return min(conteggi, key=lambda k: (-conteggi[k], not _BOOSTER.match(k), k))
+
+
 @dataclass(frozen=True)
 class Stampa:
     """Una stampa candidata, con i prezzi di riferimento CardTrader (mediana NM per lingua)."""
@@ -84,10 +105,10 @@ class Stampa:
     def set_norm(self) -> str:
         return normalizza_set(self.set_codice)
 
-    def tratti(self) -> frozenset[str]:
+    def tratti(self, origine: str | None = None) -> frozenset[str]:
         v = (self.versione or "").lower()
         rarita = (self.rarita or "").lower()
-        origine = set_del_codice(self.codice)
+        origine = origine or set_del_codice(self.codice)
         t: set[str] = set()
         if "alternate art" in v or rarita == "alternate art" or "parallel" in v:
             t.add(ALT)
@@ -147,7 +168,7 @@ _INDIZI: list[tuple[str, re.Pattern[str]]] = [
     (FOR_ASIA, re.compile(r"\bfor asia\b")),
     (DEMO, re.compile(r"\bdemo\b")),
     (FOIL_SPECIALE, re.compile(r"\b(jolly roger|pirate foil|textured)\b")),
-    (TREASURE, re.compile(r"\btreasure\b")),
+    (TREASURE, re.compile(r"\b(treasure|tr)\b")),
     (NUMERATA, re.compile(r"\b(serial[a-z]*|numerat[ao])\b")),
     (PRE_RELEASE, re.compile(r"\bpre ?release\b")),
     (ALTRO_SET, re.compile(r"\b(reprint|ristampa|reimpression)\b")),
@@ -157,6 +178,8 @@ _ANNIVERSARIO = re.compile(r"\b(anniversary|anniversario|anniversaire|aniversari
 _COLLEZIONE_25 = re.compile(
     r"\b25 ?(th|e|eme|esimo)?( anime)? (collection|collezione|anniv[a-z]*)\b"
 )
+# "V.1" è la prima versione di Cardmarket: la stampa base, detta esplicitamente
+_PRIMA_VERSIONE = re.compile(r"\bv ?1\b")
 # Codici di set citati da soli (non seguiti da un numero di carta): "prb01", "OP 05"
 _SET_CITATO = re.compile(
     r"\b(op|eb|prb|st)[\s\-–]?(\d{1,2})\b(?![\s\-–]{1,3}\d{2,3}(?!\d))", re.IGNORECASE
@@ -189,34 +212,69 @@ _RIPIEGO: dict[str, str] = {BOX_TOPPER: ALT}
 class Indizi:
     tratti: frozenset[str] = frozenset()
     set_citati: frozenset[str] = frozenset()  # set diversi da quello del codice
+    base: bool = False  # il titolo dice che è la prima versione ("V.1")
 
     def __bool__(self) -> bool:
-        return bool(self.tratti or self.set_citati)
+        return bool(self.tratti or self.set_citati or self.base)
 
 
-def leggi_indizi(titolo: str, codice: str) -> Indizi:
+def leggi_indizi(titolo: str, codice: str, origine: str | None = None) -> Indizi:
     norm = normalizza_testo(titolo)
     tratti = {tratto for tratto, modello in _INDIZI if modello.search(norm)}
-    origine = set_del_codice(codice)
+    origine = origine or set_del_codice(codice)
     set_citati = {f"{p.lower()}{int(n):02d}" for p, n in _SET_CITATO.findall(titolo)}
     if _COLLEZIONE_25.search(norm):
         set_citati.add("eb02")
     elif _ANNIVERSARIO.search(norm):
         tratti.add(ANNIVERSARIO)
     set_citati.discard(origine)
-    return Indizi(frozenset(tratti), frozenset(set_citati))
+    base = bool(_PRIMA_VERSIONE.search(norm)) and not tratti
+    return Indizi(frozenset(tratti), frozenset(set_citati), base)
 
 
-def _set_citati_per_nome(titolo: str, codice: str, stampe: list[Stampa]) -> set[str]:
+def _set_citati_per_nome(titolo: str, origine: str, stampe: list[Stampa]) -> set[str]:
     """Set citati per nome ("Pillars of Strength" = OP-03), tra quelli delle stampe candidate."""
     norm = f" {normalizza_testo(titolo)} "
-    origine = set_del_codice(codice)
     citati = set()
     for s in stampe:
         nome = normalizza_testo(s.set_nome.split(":", 1)[-1])
         if len(nome) >= 8 and s.set_norm != origine and f" {nome} " in norm:
             citati.add(s.set_norm)
     return citati
+
+
+# Parole troppo comuni per riconoscere una versione dal suo nome
+_GENERICHE = set(
+    "promo card cards foil non rare art alternate special secret super common uncommon leader "
+    "reprint fixed full version stamp set pack edition limited exclusive japanese english "
+    "chinese french korean asia asian wanted manga panel box topper treasure gold silver "
+    "parallel the of and".split()
+)
+_FINALI = ("promo", "exclusive", "stamp", "card", "set")
+
+
+def _compatta(testo: str) -> str:
+    """Testo normalizzato con lettere e numeri attaccati: "Round 1" e "ROUND1" -> "round1"."""
+    return re.sub(r"(?<=[a-z]) (?=\d)", "", normalizza_testo(testo))
+
+
+def _nomi_versione(stampa: Stampa) -> list[str]:
+    """I pezzi della versione CardTrader abbastanza particolari da cercarli nel titolo."""
+    nomi = []
+    for pezzo in (stampa.versione or "").split("|"):
+        parole = _compatta(pezzo).split()
+        while parole and parole[-1] in _FINALI:
+            parole.pop()
+        nome = " ".join(parole)
+        if len(nome) >= 6 and any(len(p) >= 4 and p not in _GENERICHE for p in parole):
+            nomi.append(nome)
+    return nomi
+
+
+def _nominate(titolo: str, stampe: list[Stampa]) -> list[Stampa]:
+    """Stampe la cui versione è scritta nel titolo ("Ichiban Kuji", "Round 1", "Silver")."""
+    norm = f" {_compatta(titolo)} "
+    return [s for s in stampe if any(f" {n} " in norm for n in _nomi_versione(s))]
 
 
 # ---- Scelta ----
@@ -233,16 +291,20 @@ class Scelta:
         return self.stampa.id if self.stampa and self.esito in ESITI_ABBINATI else None
 
 
-def _compatibili(stampe: list[Stampa], richiesti: frozenset[str], set_citati) -> list[Stampa]:
+def _compatibili(
+    stampe: list[Stampa], richiesti: frozenset[str], set_citati, origine: str
+) -> list[Stampa]:
     return [
         s
         for s in stampe
-        if richiesti <= s.tratti() and (not set_citati or s.set_norm in set_citati)
+        if richiesti <= s.tratti(origine) and (not set_citati or s.set_norm in set_citati)
     ]
 
 
-def _senza_tratti_in_piu(stampe: list[Stampa], ammessi: frozenset[str]) -> list[Stampa]:
-    return [s for s in stampe if s.tratti() <= ammessi]
+def _senza_tratti_in_piu(
+    stampe: list[Stampa], ammessi: frozenset[str], origine: str
+) -> list[Stampa]:
+    return [s for s in stampe if s.tratti(origine) <= ammessi]
 
 
 def _togli_doppioni(stampe: list[Stampa]) -> list[Stampa]:
@@ -252,15 +314,42 @@ def _togli_doppioni(stampe: list[Stampa]) -> list[Stampa]:
     return stampe
 
 
+def _riferimenti(stampa: Stampa, lingua: str | None) -> list[float]:
+    if lingua in stampa.prezzi:
+        return [stampa.prezzi[lingua]]
+    return list(stampa.prezzi.values())
+
+
+def _prezzo_vicino(prezzo: float, stampa: Stampa, lingua: str | None) -> bool:
+    """Margine stretto (un terzo, tre volte), usato solo per dedurre la stampa."""
+    riferimenti = _riferimenti(stampa, lingua)
+    return bool(riferimenti) and min(riferimenti) / 3 <= prezzo <= max(riferimenti) * 3
+
+
+def _dedurre(
+    prezzo: float, lingua: str | None, base: Stampa, stampe: list[Stampa], origine: str
+) -> Stampa | None:
+    """L'unica altra stampa compatibile con il prezzo, se è del set di origine e non è promo.
+
+    Prudente: se anche una ristampa o una promo ha un prezzo compatibile non si deduce nulla,
+    e nemmeno se una stampa non promo è senza prezzi (potrebbe essere lei).
+    """
+    altre = [s for s in stampe if s.id != base.id]
+    if any(not s.prezzi and PROMO not in s.tratti(origine) for s in altre):
+        return None
+    vicine = _togli_doppioni([s for s in altre if _prezzo_vicino(prezzo, s, lingua)])
+    if len(vicine) != 1 or vicine[0].tratti(origine) & {ALTRO_SET, PROMO}:
+        return None
+    return vicine[0]
+
+
 def prezzo_plausibile(prezzo: float, stampa: Stampa, lingua: str | None, esito: str) -> bool:
     """False se il prezzo è troppo lontano da CardTrader per essere questa stampa.
 
     Margini larghi: su Vinted i prezzi richiesti sono spesso alti, e per le carte da pochi
     centesimi conta la spedizione. Senza prezzi CardTrader non si può dire nulla.
     """
-    riferimenti = (
-        [stampa.prezzi[lingua]] if lingua in stampa.prezzi else list(stampa.prezzi.values())
-    )
+    riferimenti = _riferimenti(stampa, lingua)
     if not riferimenti:
         return True
     # senza indizi si è più severi: è lì che si nascondono le Alternate Art non dichiarate
@@ -277,35 +366,45 @@ def scegli_stampa(
     if not stampe:
         return Scelta(SENZA_CARTA)
 
-    indizi = leggi_indizi(titolo, codice)
-    citati_per_nome = _set_citati_per_nome(titolo, codice, stampe)
+    origine = set_di_origine(codice, stampe)
+    indizi = leggi_indizi(titolo, codice, origine)
+    citati_per_nome = _set_citati_per_nome(titolo, origine, stampe)
     if citati_per_nome:
-        indizi = Indizi(indizi.tratti, indizi.set_citati | citati_per_nome)
+        indizi = Indizi(indizi.tratti, indizi.set_citati | citati_per_nome, indizi.base)
+    nominate = _togli_doppioni(_nominate(titolo, stampe)) if len(stampe) > 1 else []
     if len(_togli_doppioni(stampe)) == 1:
         stampa, esito = _togli_doppioni(stampe)[0], UNICA
         candidate = 1
+    elif len(nominate) == 1:
+        # il titolo scrive il nome della versione: vale più delle parole generiche
+        stampa, esito, candidate = nominate[0], INDIZI, 1
     else:
         richiesti = indizi.tratti
-        compatibili = _compatibili(stampe, richiesti, indizi.set_citati)
+        compatibili = _compatibili(stampe, richiesti, indizi.set_citati, origine)
         for tratto, sostituto in _RIPIEGO.items():
             if not compatibili and tratto in richiesti:
                 richiesti = (richiesti - {tratto}) | {sostituto}
-                compatibili = _compatibili(stampe, richiesti, indizi.set_citati)
+                compatibili = _compatibili(stampe, richiesti, indizi.set_citati, origine)
 
         ammessi = set(richiesti)
         for tratto in richiesti:
             ammessi |= _IMPLICA.get(tratto, frozenset())
         if indizi.set_citati:
             ammessi.add(ALTRO_SET)
-        rimaste = _senza_tratti_in_piu(compatibili, frozenset(ammessi))
+        rimaste = _senza_tratti_in_piu(compatibili, frozenset(ammessi), origine)
         rimaste = _togli_doppioni(rimaste) if rimaste else rimaste
-        if not rimaste and indizi.set_citati and compatibili:
-            # il set citato basta se in quel set la carta ha una sola stampa
+        if not rimaste and (indizi.set_citati or richiesti) and compatibili:
+            # il titolo indica un set o una versione e una sola stampa ce l'ha: è lei, anche
+            # se ha altri tratti ("alt" quando l'unica illustrazione diversa è la SP)
             rimaste = _togli_doppioni(compatibili)
         if len(rimaste) != 1:
             return Scelta(AMBIGUO, candidate=len(rimaste) or len(compatibili))
         stampa, esito, candidate = rimaste[0], INDIZI if indizi else PRESUNTA, 1
 
     if not prezzo_plausibile(prezzo, stampa, lingua, esito):
+        if esito == PRESUNTA:
+            dedotta = _dedurre(prezzo, lingua, stampa, stampe, origine)
+            if dedotta is not None:
+                return Scelta(DEDOTTA, dedotta, candidate)
         return Scelta(PREZZO_ANOMALO, stampa, candidate)
     return Scelta(esito, stampa, candidate)

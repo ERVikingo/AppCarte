@@ -9,6 +9,7 @@ from app.mercato.stampe import (
     ALT,
     ALTRO_SET,
     AMBIGUO,
+    DEDOTTA,
     INDIZI,
     PRESUNTA,
     PREZZO_ANOMALO,
@@ -19,6 +20,7 @@ from app.mercato.stampe import (
     Stampa,
     leggi_indizi,
     scegli_stampa,
+    set_di_origine,
 )
 
 KID = [
@@ -165,11 +167,78 @@ def test_promo_senza_altro_resta_ambiguo():
     ["carte one piece Sanji OP01-013", "Sanji op01-013", "One Piece - Sanji OP01-013"],
 )
 def test_senza_indizi_ma_prezzo_da_altra_stampa(titolo):
-    # base a 0,18 €: a 15 € è quasi certamente l'Alternate Art, a 170 € il 1st Anniversary
-    for prezzo in (14.9, 170.0):
-        s = scegli(titolo, prezzo, SANJI, lingua="en")
-        assert (s.esito, s.carta_id) == (PREZZO_ANOMALO, None)
-        assert s.stampa.id == 20  # la stampa che sarebbe stata scelta, per capire il caso
+    # base a 0,18 €: a 15 € l'unica stampa del set con un prezzo vicino è l'Alternate Art
+    s = scegli(titolo, 14.9, SANJI, lingua="en")
+    assert (s.esito, s.carta_id) == (DEDOTTA, 22)
+    # a 170 € sarebbe il 1st Anniversary Set, che è di un altro set: non si deduce
+    s = scegli(titolo, 170.0, SANJI, lingua="en")
+    assert (s.esito, s.carta_id) == (PREZZO_ANOMALO, None)
+    assert s.stampa.id == 20  # la stampa che sarebbe stata scelta, per capire il caso
+
+
+def test_non_si_deduce_se_anche_una_ristampa_ha_un_prezzo_vicino():
+    mihawk = [
+        Stampa(110, "OP01-070", "op01", "Fixed Reprint", "Super Rare", prezzi={"en": 1.39}),
+        Stampa(111, "OP01-070a", "prb01", "Alternate Art", "Alternate Art", {"en": 12.58}),
+        Stampa(112, "OP01-070a", "op01", "Alternate Art", "Alternate Art", {"en": 72.12}),
+    ]
+    assert scegli("Dracule Mihawk op01-070", 14.9, mihawk).esito == PREZZO_ANOMALO
+
+
+def test_eb04_ha_la_stampa_base_in_op15():
+    # CardTrader mette le EB04 nei set OP14/OP15: la base non è "di un altro set"
+    stampe = [
+        Stampa(120, "EB04-007", "op15", None, "Super Rare", prezzi={"en": 21.76}),
+        Stampa(121, "EB04-007a", "op15", "Alternate Art", "Alternate Art", {"en": 58.65}),
+        Stampa(122, "EB04-007s", "op17", "Special Rare", "Special Rare", {"en": 369.64}),
+    ]
+    assert set_di_origine("EB04-007", stampe) == "op15"
+    assert scegli("Zoro eb04-007", 18.0, stampe).carta_id == 120
+    assert scegli("Zoro eb04-007 alt art", 50.0, stampe).carta_id == 121
+    assert scegli("SP Haki Roronoa Zoro EB04 007", 400.0, stampe).carta_id == 122
+
+
+def test_alt_quando_l_unica_illustrazione_diversa_e_la_sp():
+    stampe = [
+        Stampa(130, "EB04-003", "op15", None, "Rare", prezzi={"en": 0.29}),
+        Stampa(131, "EB04-003a", "op15", "Special Rare", "Special Rare", {"en": 100.64}),
+    ]
+    s = scegli("Smoker & Tashigi (EB04-003) (V.2)", 70.0, stampe)
+    assert (s.esito, s.carta_id) == (INDIZI, 131)
+
+
+def test_v1_e_la_stampa_base():
+    s = scegli("Sanji (OP01-013) (V.1)", 1.0, SANJI, lingua="en")
+    assert (s.esito, s.carta_id) == (INDIZI, 20)
+
+
+def test_tr_e_treasure_rare():
+    stampe = [
+        Stampa(140, "OP16-042", "op16", None, "Rare", prezzi={"ja": 2.48}),
+        Stampa(141, "OP16-042tr", "op16", "Treasure Rare | Japanese Exclusive", "Treasure Rare"),
+    ]
+    assert scegli("Prisoner of Impel Down TR op16-042", 29.9, stampe).carta_id == 141
+
+
+def test_versione_scritta_nel_titolo():
+    stampe = [
+        Stampa(150, "PRB02-006", "prb02", None, "Rare", prezzi={"en": 5.06}),
+        Stampa(151, "PRB02-006a", "prb02", "Alternate Art", "Alternate Art", {"en": 30.4}),
+        Stampa(152, "PRB02-006", "promo", "Welcome Pack Vol.1", "Promo", prezzi={"en": 3.0}),
+        Stampa(153, "PRB02-006", "promo", "ROUND1 Promo", "Promo", prezzi={"en": 108.84}),
+    ]
+    s = scegli("Roronoa Zoro Round 1 PRB02-006", 49.99, stampe)
+    assert (s.esito, s.carta_id) == (INDIZI, 153)
+
+
+def test_promo_con_codice_p():
+    stampe = [
+        Stampa(160, "P-041", "promo", None, "Promo", prezzi={"ja": 80.0}),
+        Stampa(161, "P-041", "jp-promo", "Bandai Card Game Fest 23-24", "Promo", {"ja": 95.0}),
+    ]
+    assert set_di_origine("P-041", stampe) == "promo"
+    s = scegli("Luffy P-041 Bandai Card Game Fest 23-24 JP", 95.0, stampe)
+    assert (s.esito, s.carta_id) == (INDIZI, 161)
 
 
 def test_prezzo_basso_e_plausibile_anche_con_la_spedizione():

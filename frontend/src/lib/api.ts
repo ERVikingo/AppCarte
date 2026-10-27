@@ -61,7 +61,7 @@ export type AnnuncioVinted = {
   condizione: string | null;
   lingua: string | null;
   indizi: string[];
-  /** Come è stata scelta la stampa: unica, indizi, presunta (oppure ambiguo, prezzo_anomalo). */
+  /** Come è stata scelta la stampa: unica, indizi, presunta, dedotta (o ambiguo, prezzo_anomalo). */
   abbinamento: string | null;
   url: string;
 };
@@ -143,6 +143,11 @@ export const ABBINAMENTI: Record<string, { testo: string; spiegazione: string }>
   presunta: {
     testo: "presunta base",
     spiegazione: "Il titolo non indica la versione: si assume la stampa base, prezzo coerente.",
+  },
+  dedotta: {
+    testo: "dedotta dal prezzo",
+    spiegazione:
+      "Il titolo non indica la versione e il prezzo è impossibile per la base: è l'unica stampa del set con un prezzo compatibile.",
   },
   ambiguo: {
     testo: "stampa incerta",
