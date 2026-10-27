@@ -588,6 +588,21 @@ def test_codici_con_trattini_spaziati_e_lettera_finale(titolo, atteso):
         ("Carte One Piece Don gold Zeus Prb02", "carta_don"),
         ("One Piece Don Quijote Rosinante OP05-030 R", None),  # nome vero
         ("Don Krieg OP15-001 leader", None),
+        ("Monkey D Luffy - CA 10 - Japon - OP13-118", "gradata"),
+        ("Vinsmoke Reiju – EB03-031 SR | NXR 9.5", "gradata"),
+        ("Monkey D. Luffy P-159 Promo PCG 10 Pristine", "gradata"),
+        ("Sanji OP06-119 noté 10 JAP", "gradata"),
+        ("Portgas D. Ace - Wanted - OP13-119 - Beckett 9 - FR", "gradata"),
+        ("Luffy op13 118 Alternative AiGrading 10 Eng", "gradata"),
+        ("Honesty Impact OP11-018 Alternate Art GEM MT 10 ENG", "gradata"),
+        ("Monkey D.Luffy Op09-061 eng - Ace 9", "gradata"),
+        ("Monkey D. Luffy ST21-001 L – Vertex 9.5", "gradata"),
+        ("Portgas D. Ace OP13-119 SR", None),  # Ace senza voto è il personaggio
+        ("Rocks D. Xebec OP11-118 EN Costo 10 Forza 12000", None),
+        ("Op13 083 Saint Jaygarcia Saturn et autres", "lotto"),
+        ("Carte one piece varie alt", "lotto"),
+        ("Koby Hina 15 Stück in englisch", "lotto"),
+        ("Carte one piece op01-016 2 cartes", "lotto"),
     ],
 )
 def test_rumore_emerso_dal_campione_vero(titolo, motivo):
@@ -742,3 +757,53 @@ def test_stato_della_scansione(db):
     vinted.esegui_scansione(db, RicercheFinte({}), quanti=1, ora=ORA)
     s = vinted.stato_scansione(db, ORA)
     assert (s["codici_nel_catalogo"], s["codici_cercati"], s["codici_mai_cercati"]) == (3, 1, 2)
+
+
+# ---- Controlli dopo la scelta: nome e coerenza dei prezzi ----
+
+
+def test_presunta_con_il_nome_di_un_altro_personaggio_non_si_abbina(db):
+    db.add(
+        Carta(set_carte=carta(db, "OP01-001").set_carte, codice="OP01-002", nome="Trafalgar Law")
+    )
+    db.commit()
+    pagina = pagina_html(
+        ("1", "Trafalgar Law op01-051, Brand: OnePiece, Condizioni: Buone, 2.00 €, 2.50 €"),
+        ("2", "Kid op01-051, Brand: OnePiece, Condizioni: Buone, 2.00 €, 2.50 €"),
+    )
+    esegui_passata(db, PagineFinte([pagina]), "op01", ora=ORA)
+    annunci = {a.id_esterno: a for a in db.scalars(select(Annuncio))}
+    assert (annunci["1"].carta_id, annunci["1"].abbinamento) == (None, "nome_diverso")
+    assert annunci["2"].abbinamento == "presunta"
+
+
+def test_annuncio_con_prezzo_fuori_dal_gruppo_della_stampa(db):
+    righe = [
+        (str(i), f"Kid op01-051, Brand: OnePiece, Condizioni: Buone, {p:.2f} €, 9.00 €")
+        for i, p in enumerate([2, 2.5, 3, 3, 4, 250], start=1)
+    ]
+    esegui_passata(db, PagineFinte([pagina_html(*righe)]), "op01", ora=ORA)
+    annunci = {a.id_esterno: a for a in db.scalars(select(Annuncio))}
+    assert (annunci["6"].carta_id, annunci["6"].abbinamento) == (None, "fuori_gruppo")
+    assert {annunci[str(i)].abbinamento for i in range(1, 6)} == {"presunta"}
+
+
+def test_pochi_annunci_non_bastano_per_dire_fuori_gruppo(db):
+    righe = [
+        (str(i), f"Kid op01-051, Brand: OnePiece, Condizioni: Buone, {p:.2f} €, 9.00 €")
+        for i, p in enumerate([2, 3, 250], start=1)
+    ]
+    esegui_passata(db, PagineFinte([pagina_html(*righe)]), "op01", ora=ORA)
+    assert db.scalar(select(Annuncio).where(Annuncio.id_esterno == "3")).abbinamento == "presunta"
+
+
+def test_la_riclassifica_rifa_anche_il_controllo_dei_gruppi(db):
+    righe = [
+        (str(i), f"Kid op01-051, Brand: OnePiece, Condizioni: Buone, {p:.2f} €, 9.00 €")
+        for i, p in enumerate([2, 2.5, 3, 3, 4, 250], start=1)
+    ]
+    esegui_passata(db, PagineFinte([pagina_html(*righe)]), "op01", ora=ORA)
+    assert vinted.riclassifica_annunci(db) == 0  # niente oscilla tra un giro e l'altro
+    assert db.scalar(select(Annuncio).where(Annuncio.id_esterno == "6")).abbinamento == (
+        "fuori_gruppo"
+    )

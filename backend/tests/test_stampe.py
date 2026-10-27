@@ -311,3 +311,52 @@ def test_set_citato_per_nome():
 
 def test_codice_non_nel_database():
     assert scegli_stampa("Zoro op01-025", "OP01-025", 3.0, None, []).esito == SENZA_CARTA
+
+
+# ---- Promo: "promo" da solo non basta (caso vero: Usopp OP10-042) ----
+
+USOPP = [
+    Stampa(170, "OP10-042", "op10", None, "Leader", prezzi={"ja": 0.29}),
+    Stampa(171, "OP10-042a", "op10", "Alternate Art", "Alternate Art", {"ja": 18.76}),
+    Stampa(
+        172,
+        "OP10-042",
+        "op-pcc",
+        "One Piece Base Shop | Limited Card Collection Vol.1",
+        "Promo",
+        {"ja": 14.2},
+    ),
+    Stampa(173, "OP10-042", "promo", "Playmat Limited Edition Vol.3", "Leader", {"en": 125.63}),
+    Stampa(174, "OP10-042", "op-chp", "Flame-Flame Fruit Coliseum Promo", "Special Rare"),
+    Stampa(175, "OP10-042", "jp-promo", "For Asia Stamp", "Special Rare"),
+]
+
+
+@pytest.mark.parametrize(
+    "titolo",
+    ["Card one piece OP10-042 God ussop leader promo jp", "Usopp op10-042 promo"],
+)
+def test_promo_generico_con_piu_promo_resta_incerto(titolo):
+    s = scegli(titolo, 44.9, USOPP)
+    assert (s.esito, s.carta_id) == (AMBIGUO, None)
+
+
+@pytest.mark.parametrize(
+    "titolo",
+    [
+        "Usopp [Base Shop] OP10-042 One Piece Japanese Promo",
+        "Usopp op10-042 base shop",
+        "Usopp OP10-042 Leader Promo One Piece Base Shop Limited Vol.1",
+    ],
+)
+def test_base_shop_scritto_nel_titolo(titolo):
+    s = scegli(titolo, 20.0, USOPP)
+    assert (s.esito, s.carta_id) == (INDIZI, 172)
+
+
+def test_promo_generico_con_una_sola_promo_basta():
+    stampe = [
+        Stampa(180, "OP13-057", "op13", None, "Rare", prezzi={"fr": 0.3}),
+        Stampa(181, "OP13-057", "promo", "Treasure Campaign Pack", "Promo", {"fr": 4.0}),
+    ]
+    assert scegli("Je ne suis pas né homme op13-057 fr promo", 5.0, stampe).carta_id == 181

@@ -26,7 +26,7 @@ from app.api.schemi import (
 from app.db.modelli import Annuncio, Carta
 from app.mercato.abbinamento import indizi_versione
 from app.mercato.nomi import ALTRO, GIUSTO, IndiceNomi
-from app.mercato.stampe import AMBIGUO, PREZZO_ANOMALO
+from app.mercato.stampe import ESITI_INCERTI
 
 PIATTAFORMA = "vinted_it"
 MASSIMO_ANNUNCI_MOSTRATI = 30
@@ -117,7 +117,7 @@ def dettaglio_vinted(db: Session, carta: Carta) -> DettaglioVinted:
             *_in_vendita(),
             Annuncio.codice_estratto == codice,
             Annuncio.carta_id.is_(None),
-            Annuncio.abbinamento.in_((AMBIGUO, PREZZO_ANOMALO)),
+            Annuncio.abbinamento.in_(ESITI_INCERTI),
         )
         .order_by(Annuncio.prezzo)
     ).all()

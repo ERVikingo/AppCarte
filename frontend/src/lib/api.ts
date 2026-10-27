@@ -161,6 +161,16 @@ export const ABBINAMENTI: Record<string, { testo: string; spiegazione: string }>
     testo: "prezzo anomalo",
     spiegazione: "Il prezzo è troppo lontano da CardTrader: forse è un'altra stampa.",
   },
+  fuori_gruppo: {
+    testo: "prezzo fuori dal gruppo",
+    spiegazione:
+      "Il prezzo è lontanissimo da quello degli altri annunci di questa stampa: quasi sempre è un'altra stampa o una gradata.",
+  },
+  nome_diverso: {
+    testo: "altro personaggio",
+    spiegazione:
+      "Il titolo non dice la versione e nomina un altro personaggio: il codice è probabilmente sbagliato.",
+  },
 };
 
 export const MOTIVI_SCARTO: Record<string, string> = {

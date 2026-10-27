@@ -422,6 +422,8 @@ const TONO_ABBINAMENTO: Record<string, "su" | "avviso" | "neutro" | "giu"> = {
   dedotta: "avviso",
   ambiguo: "neutro",
   prezzo_anomalo: "giu",
+  fuori_gruppo: "giu",
+  nome_diverso: "giu",
 };
 
 function ListaAnnunci({ annunci, tenue }: { annunci: AnnuncioVinted[]; tenue?: boolean }) {
