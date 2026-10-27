@@ -165,6 +165,8 @@ def test_estrai_codici(titolo, atteso):
         ("X2 monkey d luffy op16-095", "lotto"),
         ("2x zoro op01-025", "lotto"),
         ("lotto carte one piece", "lotto"),
+        ("Lot de 4 Nami OP01-016 – One Piece Card Game", "lotto"),
+        ("Lot of 10 one piece cards", "lotto"),
         ("Charlotte Brulee x4", "lotto"),
         ("zoro op01-025 e nami op01-016", "lotto"),
         ("Kid op01-051 x1", None),

@@ -1,6 +1,6 @@
 """Forma delle risposte delle API. I prezzi sono in euro, come numeri."""
 
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
@@ -25,6 +25,7 @@ class CartaInLista(BaseModel):
     set: SetRiassunto
     # Mediana delle offerte Near Mint dell'ultimo aggiornamento, per lingua (es. {"en": 1.08})
     prezzi_nm: dict[str, float]
+    vinted: "RiassuntoVinted | None" = None
 
 
 class ListaCarte(BaseModel):
@@ -68,3 +69,44 @@ class CartaDettaglio(BaseModel):
     cardtrader_id: int | None
     prezzi: list[PrezzoRiga]  # ultimo aggiornamento, tutte le lingue e condizioni
     storico_nm: list[PuntoStorico]  # un punto al giorno per lingua, solo Near Mint
+    vinted: "DettaglioVinted | None" = None
+
+
+class RiassuntoVinted(BaseModel):
+    """Annunci Vinted che nel titolo hanno il codice della carta (tutte le versioni insieme)."""
+
+    n_annunci: int
+    minimo: float
+    mediana: float
+    massimo: float
+
+
+class VintedPerLingua(BaseModel):
+    lingua: str | None  # None = il titolo non dice la lingua
+    n_annunci: int
+    minimo: float
+    mediana: float
+
+
+class AnnuncioVinted(BaseModel):
+    titolo: str
+    prezzo: float
+    condizione: str | None  # come la scrive Vinted
+    lingua: str | None
+    indizi: list[str]  # parole del titolo che fanno pensare a una versione (alt art, wanted...)
+    url: str
+
+
+class DettaglioVinted(BaseModel):
+    codice: str
+    riassunto: RiassuntoVinted | None
+    per_lingua: list[VintedPerLingua]
+    annunci: list[AnnuncioVinted]  # i più economici
+    n_annunci_mostrati: int
+    scartati: dict[str, int]  # annunci con lo stesso codice esclusi (gradate, lotti...)
+    ultima_passata: datetime | None
+
+
+# CartaInLista e CartaDettaglio citano modelli definiti più in basso
+CartaInLista.model_rebuild()
+CartaDettaglio.model_rebuild()

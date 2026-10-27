@@ -6,6 +6,14 @@ export type SetRiassunto = { codice: string; nome: string };
 
 export type SetConConteggio = SetRiassunto & { gioco: string; n_carte: number };
 
+/** Annunci Vinted che nel titolo hanno il codice della carta (tutte le versioni insieme). */
+export type RiassuntoVinted = {
+  n_annunci: number;
+  minimo: number;
+  mediana: number;
+  massimo: number;
+};
+
 export type CartaInLista = {
   id: number;
   codice: string;
@@ -15,6 +23,7 @@ export type CartaInLista = {
   immagine_url: string | null;
   set: SetRiassunto;
   prezzi_nm: Record<string, number>;
+  vinted: RiassuntoVinted | null;
 };
 
 export type ListaCarte = {
@@ -39,13 +48,40 @@ export type PrezzoRiga = {
 
 export type PuntoStorico = { data: string; lingua: string; mediana: number; n_offerte: number };
 
-export type CartaDettaglio = Omit<CartaInLista, "prezzi_nm"> & {
+export type VintedPerLingua = {
+  lingua: string | null;
+  n_annunci: number;
+  minimo: number;
+  mediana: number;
+};
+
+export type AnnuncioVinted = {
+  titolo: string;
+  prezzo: number;
+  condizione: string | null;
+  lingua: string | null;
+  indizi: string[];
+  url: string;
+};
+
+export type DettaglioVinted = {
+  codice: string;
+  riassunto: RiassuntoVinted | null;
+  per_lingua: VintedPerLingua[];
+  annunci: AnnuncioVinted[];
+  n_annunci_mostrati: number;
+  scartati: Record<string, number>;
+  ultima_passata: string | null;
+};
+
+export type CartaDettaglio = Omit<CartaInLista, "prezzi_nm" | "vinted"> & {
   gioco: string;
   cardmarket_ids: number[];
   tcgplayer_id: string | null;
   cardtrader_id: number | null;
   prezzi: PrezzoRiga[];
   storico_nm: PuntoStorico[];
+  vinted: DettaglioVinted | null;
 };
 
 export async function leggi<T>(percorso: string, segnale?: AbortSignal): Promise<T> {
@@ -63,7 +99,29 @@ export function euro(valore: number): string {
 }
 
 /** Come mostrare un codice lingua nostro (ja -> JP). */
-export function etichettaLingua(codice: string): string {
+export function etichettaLingua(codice: string | null): string {
+  if (codice === null) return "non indicata";
   const etichette: Record<string, string> = { ja: "JP", ko: "KR", zh: "ZH" };
   return etichette[codice] ?? codice.toUpperCase();
 }
+
+/** "2026-10-27T00:56:41+00:00" -> "27/10/2026 01:56" (nel fuso del browser). */
+export function dataOra(iso: string): string {
+  return new Date(iso).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" });
+}
+
+/** Differenza in percentuale di `valore` rispetto a `riferimento`, es. "+12%". */
+export function differenza(valore: number, riferimento: number): string {
+  if (riferimento === 0) return "—";
+  const percento = Math.round(((valore - riferimento) / riferimento) * 100);
+  return `${percento > 0 ? "+" : ""}${percento}%`;
+}
+
+export const MOTIVI_SCARTO: Record<string, string> = {
+  gradata: "carte gradate",
+  lotto: "lotti",
+  prodotto_sigillato: "prodotti sigillati",
+  accessorio: "accessori",
+  falsa: "carte false",
+  altro_gioco: "altri giochi",
+};

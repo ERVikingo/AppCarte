@@ -220,16 +220,30 @@ npm run format         # formattazione con Prettier
 ```
 
 ### 5. Vedere le carte (interfaccia provvisoria)
-Con Postgres e Redis accesi (`docker compose up -d`), le tabelle create (`alembic upgrade head`) e i
-dati importati (`python -m scripts.job_giornaliero`), servono due terminali:
+**Il modo più semplice (Windows):** apri Docker Desktop, aspetta che sia pronto e, da PowerShell nella
+cartella del progetto:
+
+```powershell
+.\avvia.ps1
+```
+
+Avvia Postgres e Redis, aggiorna le tabelle, apre il backend e il frontend in due finestre e la pagina
+su http://localhost:3000. Per fermare tutto chiudi le due finestre.
+
+**A mano**, con Postgres e Redis accesi (`docker compose up -d`) e le tabelle create (`alembic upgrade head`):
 
 ```bash
 cd backend && uvicorn app.main:app --reload   # API su http://localhost:8000 (documentazione su /docs)
 cd frontend && npm run dev                    # pagina su http://localhost:3000
 ```
 
-La pagina è volutamente brutta: serve a vedere i dati. Ha ricerca per nome o codice, filtro per set
-e una scheda per carta con i prezzi per lingua e condizione e il grafico Near Mint.
+Prima volta o dati vecchi: `python -m scripts.job_giornaliero` (nella cartella `backend`) importa catalogo e
+prezzi di CardTrader. Gli annunci Vinted compaiono solo dopo qualche passata del pilota
+(`python -m scripts.vinted_pilota`, vedi `backend/app/mercato/LEGGIMI.md`).
+
+La pagina è una versione provvisoria per vedere i dati: ricerca per nome o codice, filtro per set, solo carte
+con prezzo CardTrader o con annunci Vinted, e una scheda per carta con i prezzi per lingua e condizione, gli
+annunci Vinted con il codice, il confronto e il grafico Near Mint.
 
 ---
 
