@@ -15,6 +15,7 @@ from app.api.annunci_vinted import (
 from app.api.schemi import (
     CartaDettaglio,
     CartaInLista,
+    GiocoConConteggio,
     ListaCarte,
     PrezzoRiga,
     PuntoStorico,
@@ -53,15 +54,35 @@ def _come_testo_libero(testo: str) -> str:
     return testo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-@router.get("/set", response_model=list[SetConConteggio])
-def elenco_set(db: Session = Depends(get_db)):
+@router.get("/giochi", response_model=list[GiocoConConteggio])
+def elenco_giochi(db: Session = Depends(get_db)):
+    """I giochi attivi nel catalogo, per il filtro della ricerca."""
     righe = db.execute(
+        select(Gioco, func.count(Carta.id))
+        .join(SetCarte, SetCarte.gioco_id == Gioco.id)
+        .join(Carta, Carta.set_id == SetCarte.id)
+        .where(Gioco.attivo.is_(True))
+        .group_by(Gioco.id)
+        .order_by(Gioco.codice)
+    ).all()
+    return [GiocoConConteggio(codice=g.codice, nome=g.nome, n_carte=n) for g, n in righe]
+
+
+@router.get("/set", response_model=list[SetConConteggio])
+def elenco_set(
+    gioco: str | None = Query(None, description="solo i set di questo gioco, es. onepiece"),
+    db: Session = Depends(get_db),
+):
+    query = (
         select(SetCarte, Gioco.codice, func.count(Carta.id))
         .join(Gioco, Gioco.id == SetCarte.gioco_id)
         .outerjoin(Carta, Carta.set_id == SetCarte.id)
         .group_by(SetCarte.id, Gioco.codice)
         .order_by(Gioco.codice, SetCarte.codice)
-    ).all()
+    )
+    if gioco:
+        query = query.where(func.lower(Gioco.codice) == gioco.strip().lower())
+    righe = db.execute(query).all()
     return [
         SetConConteggio(codice=s.codice, nome=s.nome, gioco=gioco, n_carte=n)
         for s, gioco, n in righe
@@ -80,7 +101,10 @@ def elenco_rarita(db: Session = Depends(get_db)):
 
 @router.get("/carte", response_model=ListaCarte)
 def cerca_carte(
-    q: str | None = Query(None, description="testo nel nome o nel codice carta"),
+    q: str | None = Query(
+        None, description="parole nel nome o nel codice carta: devono esserci tutte"
+    ),
+    gioco: str | None = Query(None, description="codice del gioco, es. onepiece"),
     set: str | None = Query(None, description="codice del set, es. op01"),
     rarita: str | None = Query(None, description="rarità esatta, es. Super Rare"),
     lingua: str | None = Query(None, description="solo carte con un prezzo NM in questa lingua"),
@@ -95,10 +119,15 @@ def cerca_carte(
 ):
     ultimo = _ultimo_aggiornamento(db)
     filtro = select(Carta).join(SetCarte, SetCarte.id == Carta.set_id)
-    if q and q.strip():
-        modello = f"%{_come_testo_libero(q.strip())}%"
+    # Ogni parola cercata deve stare nel nome o nel codice ("kid op01" trova OP01-051 Kid)
+    for parola in (q or "").split():
+        modello = f"%{_come_testo_libero(parola)}%"
         filtro = filtro.where(
             Carta.nome.ilike(modello, escape="\\") | Carta.codice.ilike(modello, escape="\\")
+        )
+    if gioco:
+        filtro = filtro.join(Gioco, Gioco.id == SetCarte.gioco_id).where(
+            func.lower(Gioco.codice) == gioco.strip().lower()
         )
     if set:
         filtro = filtro.where(func.lower(SetCarte.codice) == set.strip().lower())
