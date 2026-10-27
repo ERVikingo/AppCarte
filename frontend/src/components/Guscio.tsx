@@ -1,0 +1,181 @@
+"use client";
+
+// Struttura comune a tutte le pagine: barra laterale su PC, barra in basso su telefono.
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { type ReactNode, Suspense } from "react";
+import {
+  IconaCarte,
+  IconaDashboard,
+  IconaFiera,
+  IconaPennello,
+  IconaPortafoglio,
+  IconaStella,
+} from "./icone";
+import { MarchioLogo } from "./Logo";
+import { MenuProfilo } from "./MenuProfilo";
+import { classi } from "./ui";
+
+type Voce = {
+  href: string;
+  testo: string;
+  icona: (p: { className?: string }) => ReactNode;
+  presto?: boolean;
+};
+
+const VOCI: Voce[] = [
+  { href: "/", testo: "Dashboard", icona: IconaDashboard },
+  { href: "/carte", testo: "Catalogo", icona: IconaCarte },
+  { href: "/portafoglio", testo: "Portafoglio", icona: IconaPortafoglio, presto: true },
+  { href: "/wishlist", testo: "Wishlist", icona: IconaStella, presto: true },
+  { href: "/fiera", testo: "Fiera", icona: IconaFiera, presto: true },
+];
+
+function attiva(percorso: string, href: string): boolean {
+  if (href === "/") return percorso === "/";
+  // La scheda di una carta fa parte del catalogo.
+  if (href === "/carte") return percorso.startsWith("/carte") || percorso.startsWith("/carta");
+  return percorso.startsWith(href);
+}
+
+function Logo() {
+  return (
+    <Link href="/" className="group flex items-center gap-1.5">
+      <MarchioLogo className="transition duration-300 group-hover:-rotate-12 group-hover:scale-110" />
+      <span className="titolo text-2xl">
+        CARTE<span className="text-brand-testo">*</span>
+      </span>
+    </Link>
+  );
+}
+
+/** Voci della barra laterale (PC). */
+function NavLaterale({ percorso }: { percorso: string }) {
+  return (
+    <>
+      <nav className="mt-8 flex flex-col gap-1">
+        {VOCI.map((v) => {
+          const Ico = v.icona;
+          const contenuto = (
+            <>
+              <Ico />
+              <span className="flex-1">{v.testo}</span>
+              {v.presto && (
+                <span className="rounded-full bg-superficie-3 px-1.5 py-0.5 text-[10px] text-spento">
+                  presto
+                </span>
+              )}
+            </>
+          );
+          const stile = "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium";
+          return v.presto ? (
+            <span key={v.href} className={classi(stile, "cursor-default text-spento")}>
+              {contenuto}
+            </span>
+          ) : (
+            <Link
+              key={v.href}
+              href={v.href}
+              className={classi(
+                stile,
+                "transition",
+                attiva(percorso, v.href)
+                  ? "-rotate-1 bg-brand font-bold text-su-brand"
+                  : "text-tenue hover:bg-superficie-2 hover:text-testo",
+              )}
+            >
+              {contenuto}
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="mt-auto space-y-3">
+        <Link
+          href="/design"
+          className={classi(
+            "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
+            percorso === "/design"
+              ? "-rotate-1 bg-brand font-bold text-su-brand"
+              : "text-tenue hover:bg-superficie-2 hover:text-testo",
+          )}
+        >
+          <IconaPennello />
+          Design system
+        </Link>
+        <div className="grana rotate-1 rounded-2xl bg-viola p-4 text-xs text-white/80">
+          <div className="font-pennarello mb-1 text-base text-white">Versione beta!</div>
+          Dati privati, solo per uso personale.
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Barra in basso (telefono). */
+function NavMobile({ percorso }: { percorso: string }) {
+  return (
+    <nav className="fixed inset-x-3 bottom-3 z-30 flex justify-around rounded-2xl border border-linea bg-superficie/95 p-1.5 backdrop-blur lg:hidden">
+      {VOCI.filter((v) => !v.presto)
+        .concat({ href: "/design", testo: "Design", icona: IconaPennello })
+        .map((v) => {
+          const Ico = v.icona;
+          const acceso = attiva(percorso, v.href);
+          return (
+            <Link
+              key={v.href}
+              href={v.href}
+              className={classi(
+                "flex flex-1 flex-col items-center gap-0.5 rounded-xl py-2 text-[11px] font-medium",
+                acceso ? "bg-brand font-bold text-su-brand" : "text-tenue",
+              )}
+            >
+              <Ico />
+              {v.testo}
+            </Link>
+          );
+        })}
+    </nav>
+  );
+}
+
+// usePathname() è noto solo a richiesta: sta dentro <Suspense> così le pagine restano
+// prerenderizzabili. Nel frattempo la navigazione si vede senza voce accesa.
+function ConPercorso({ Nav }: { Nav: (p: { percorso: string }) => ReactNode }) {
+  return <Nav percorso={usePathname()} />;
+}
+
+export function Guscio({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-full">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-linea bg-superficie px-4 py-6 lg:flex">
+        <div className="px-2">
+          <Logo />
+        </div>
+        <Suspense fallback={<NavLaterale percorso="" />}>
+          <ConPercorso Nav={NavLaterale} />
+        </Suspense>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-linea bg-fondo/80 px-4 py-3 backdrop-blur lg:px-8">
+          <div className="lg:hidden">
+            <Logo />
+          </div>
+          <div className="hidden items-center gap-2 text-sm text-tenue lg:flex">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-brand" />
+            One Piece TCG · prezzi aggiornati ogni giorno
+          </div>
+          <MenuProfilo />
+        </header>
+
+        <div className="flex-1 px-4 pb-28 pt-6 lg:px-8 lg:pb-10">{children}</div>
+      </div>
+
+      <Suspense fallback={<NavMobile percorso="" />}>
+        <ConPercorso Nav={NavMobile} />
+      </Suspense>
+    </div>
+  );
+}

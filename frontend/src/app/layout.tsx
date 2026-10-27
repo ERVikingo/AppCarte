@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
-import Link from "next/link";
+import { Bricolage_Grotesque, Geist, Geist_Mono, Permanent_Marker } from "next/font/google";
+import { Guscio } from "@/components/Guscio";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,26 +13,40 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+// Titoli e numeri grandi: font variabile, lo usiamo stretto e pesantissimo (classe .titolo).
+const bricolage = Bricolage_Grotesque({
+  variable: "--font-bricolage",
+  subsets: ["latin"],
+  axes: ["wdth", "opsz"],
+});
+
+// Solo per gli adesivi scritti a mano ("HOT", "nuovo"...), mai per testi lunghi.
+const marker = Permanent_Marker({
+  variable: "--font-marker",
+  subsets: ["latin"],
+  weight: "400",
+});
+
 export const metadata: Metadata = {
-  title: "Carte TCG · prezzi",
+  title: "Carte · prezzi e collezione",
   description: "Prezzi delle carte TCG: CardTrader e annunci Vinted. Versione provvisoria.",
 };
 
+// Applica il tema salvato prima del primo disegno, così la pagina non lampeggia.
+const SCRIPT_TEMA = `try{var t=localStorage.getItem("tema");if(t==="system")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="it" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col bg-slate-50 text-slate-800">
-        <header className="border-b border-slate-200 bg-white">
-          <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-            <Link href="/" className="text-lg font-bold tracking-tight text-slate-900">
-              Carte TCG <span className="font-normal text-slate-500">· prezzi</span>
-            </Link>
-            <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">
-              versione provvisoria · dati privati
-            </span>
-          </div>
-        </header>
-        {children}
+    <html
+      lang="it"
+      className={`${geistSans.variable} ${geistMono.variable} ${bricolage.variable} ${marker.variable} h-full antialiased`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA }} />
+      </head>
+      <body className="min-h-full">
+        <Guscio>{children}</Guscio>
       </body>
     </html>
   );
