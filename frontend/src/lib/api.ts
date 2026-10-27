@@ -4,6 +4,8 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000
 
 export type SetRiassunto = { codice: string; nome: string };
 
+export type GiocoConConteggio = { codice: string; nome: string; n_carte: number };
+
 export type SetConConteggio = SetRiassunto & { gioco: string; n_carte: number };
 
 /** Annunci Vinted abbinati a questa stampa (non a tutte le versioni con lo stesso codice). */

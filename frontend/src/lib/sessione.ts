@@ -1,0 +1,187 @@
+"use client";
+
+// Sessione dell'utente: il token di accesso sta nel browser (localStorage) e il profilo arriva
+// dal backend (/api/accesso/io). Ogni componente che usa useSessione() si aggiorna da solo
+// quando l'utente accede, esce o finisce il primo avvio.
+//
+// Il token va in localStorage e non in un cookie perché frontend e backend in produzione
+// stanno su domini diversi (Vercel e Railway/Render), dove i cookie di terze parti sono bloccati.
+
+import { useSyncExternalStore } from "react";
+import { API_URL } from "./api";
+
+export type Privacy = {
+  valore_totale_visibile: boolean;
+  acquisti_visibili: boolean;
+  portafoglio_visibile: boolean;
+};
+
+export type Profilo = {
+  id: number;
+  email: string;
+  nome: string | null;
+  giochi: string[];
+  lingue: string[];
+  privacy: Privacy;
+  onboarding_completato: boolean;
+};
+
+/** "verifica": c'è un token e si sta chiedendo il profilo; serve per non far lampeggiare la UI. */
+export type Fase = "verifica" | "ospite" | "utente";
+
+type Stato = { fase: Fase; utente: Profilo | null };
+
+const CHIAVE_TOKEN = "sessione_token";
+const SERVER: Stato = { fase: "verifica", utente: null };
+
+let stato: Stato = SERVER;
+let avviata = false;
+const ascoltatori = new Set<() => void>();
+
+function imposta(nuovo: Stato) {
+  stato = nuovo;
+  for (const a of ascoltatori) a();
+}
+
+function leggiToken(): string | null {
+  try {
+    return localStorage.getItem(CHIAVE_TOKEN);
+  } catch {
+    return null;
+  }
+}
+
+function salvaToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(CHIAVE_TOKEN, token);
+    else localStorage.removeItem(CHIAVE_TOKEN);
+  } catch {
+    // Senza localStorage l'accesso dura solo finché la pagina resta aperta.
+  }
+}
+
+/** Errore restituito dal backend, con un messaggio già pronto da mostrare. */
+export class ErroreAccesso extends Error {
+  constructor(
+    messaggio: string,
+    readonly stato: number,
+  ) {
+    super(messaggio);
+  }
+}
+
+/** FastAPI risponde {detail: "testo"} oppure, per i dati non validi, {detail: [{msg}, ...]}. */
+function messaggioDa(corpo: unknown, stato: number): string {
+  const dettaglio = (corpo as { detail?: unknown } | null)?.detail;
+  if (typeof dettaglio === "string") return dettaglio;
+  if (Array.isArray(dettaglio) && dettaglio.length > 0) {
+    const primo = dettaglio[0] as { msg?: string };
+    if (primo.msg) return primo.msg.replace(/^Value error, /, "");
+  }
+  return stato >= 500 ? "Il server ha un problema, riprova tra poco." : "Richiesta non valida.";
+}
+
+async function chiama<T>(percorso: string, opzioni: RequestInit = {}): Promise<T> {
+  const token = leggiToken();
+  let risposta: Response;
+  try {
+    risposta = await fetch(`${API_URL}${percorso}`, {
+      ...opzioni,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...opzioni.headers,
+      },
+    });
+  } catch {
+    throw new ErroreAccesso("Il server non risponde. Il backend è acceso?", 0);
+  }
+  const corpo = await risposta.json().catch(() => null);
+  if (!risposta.ok) throw new ErroreAccesso(messaggioDa(corpo, risposta.status), risposta.status);
+  return corpo as T;
+}
+
+function avvia() {
+  if (avviata || typeof window === "undefined") return;
+  avviata = true;
+  if (!leggiToken()) {
+    imposta({ fase: "ospite", utente: null });
+    return;
+  }
+  chiama<Profilo>("/api/accesso/io")
+    .then((utente) => imposta({ fase: "utente", utente }))
+    .catch((errore: unknown) => {
+      // Token scaduto o non valido: si torna ospiti. Server spento: il token resta per dopo.
+      if (errore instanceof ErroreAccesso && errore.stato === 401) salvaToken(null);
+      imposta({ fase: "ospite", utente: null });
+    });
+}
+
+function iscrivi(ascoltatore: () => void) {
+  avvia();
+  ascoltatori.add(ascoltatore);
+  return () => ascoltatori.delete(ascoltatore);
+}
+
+export function useSessione(): Stato {
+  return useSyncExternalStore(
+    iscrivi,
+    () => stato,
+    () => SERVER,
+  );
+}
+
+type RispostaAccesso = { token: string; utente: Profilo };
+
+function entra(risposta: RispostaAccesso): Profilo {
+  salvaToken(risposta.token);
+  imposta({ fase: "utente", utente: risposta.utente });
+  return risposta.utente;
+}
+
+export async function registrati(dati: {
+  email: string;
+  password: string;
+  nome: string;
+}): Promise<Profilo> {
+  return entra(
+    await chiama<RispostaAccesso>("/api/accesso/registrati", {
+      method: "POST",
+      body: JSON.stringify(dati),
+    }),
+  );
+}
+
+export async function accedi(dati: { email: string; password: string }): Promise<Profilo> {
+  return entra(
+    await chiama<RispostaAccesso>("/api/accesso/accedi", {
+      method: "POST",
+      body: JSON.stringify(dati),
+    }),
+  );
+}
+
+export async function completaPrimoAvvio(dati: {
+  giochi: string[];
+  lingue: string[];
+  privacy: Privacy;
+}): Promise<Profilo> {
+  const utente = await chiama<Profilo>("/api/accesso/io/primo-avvio", {
+    method: "PUT",
+    body: JSON.stringify(dati),
+  });
+  imposta({ fase: "utente", utente });
+  return utente;
+}
+
+export function esci() {
+  salvaToken(null);
+  imposta({ fase: "ospite", utente: null });
+}
+
+/** Dove mandare l'utente dopo l'accesso: al primo avvio se non l'ha finito, altrimenti indietro. */
+export function destinazioneDopoAccesso(utente: Profilo, prossima: string | null): string {
+  if (!utente.onboarding_completato) return "/benvenuto";
+  // Solo percorsi interni: un "?prossima=https://..." non deve portare fuori dall'app.
+  return prossima && prossima.startsWith("/") && !prossima.startsWith("//") ? prossima : "/";
+}

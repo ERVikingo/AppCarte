@@ -180,7 +180,7 @@ class Annuncio(Base):
 
 
 class Utente(Base):
-    """Chi usa l'app. L'accesso (password o altro) arriva con la card sull'autenticazione."""
+    """Chi usa l'app. Accede con email e password (salvata solo come hash bcrypt)."""
 
     __tablename__ = "utenti"
 
@@ -190,6 +190,11 @@ class Utente(Base):
     password_hash: Mapped[str | None] = mapped_column(String(255))
     attivo: Mapped[bool] = mapped_column(default=True)
     creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Scelte del primo avvio: codici dei giochi (es. "onepiece") e delle lingue (es. "it", "ja").
+    giochi: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    lingue_preferite: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # Vuoto finché l'utente non ha finito il primo avvio: il frontend lo manda lì.
+    onboarding_completato_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     privacy: Mapped["ImpostazioniPrivacy"] = relationship(
         back_populates="utente", cascade="all, delete-orphan", uselist=False
