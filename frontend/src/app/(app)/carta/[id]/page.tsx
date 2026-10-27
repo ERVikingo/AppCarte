@@ -445,6 +445,11 @@ function ListaAnnunci({ annunci, tenue }: { annunci: AnnuncioVinted[]; tenue?: b
                     </Etichetta>
                   </span>
                 )}
+                {a.nome_nel_titolo === "altro" && (
+                  <span title="Il titolo nomina un altro personaggio e non questa carta: controlla la foto.">
+                    <Etichetta tono="giu">altro personaggio?</Etichetta>
+                  </span>
+                )}
                 {a.lingua && <TagLingua lingua={etichettaLingua(a.lingua)} />}
                 {a.condizione && <Etichetta>{a.condizione}</Etichetta>}
                 {a.indizi.map((indizio) => (

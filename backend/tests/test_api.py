@@ -360,8 +360,35 @@ def test_la_scheda_non_espone_utenti_ne_foto(client, con_vinted):
         "lingua",
         "indizi",
         "abbinamento",
+        "nome_nel_titolo",
         "url",
     }
+
+
+def test_prima_gli_annunci_con_il_nome_giusto(client, db):
+    kid = carta_per_codice(db, "OP01-051")
+    db.add_all(
+        [
+            annuncio_vinted(
+                "20",
+                "OP01-051",
+                "1.00",
+                "Trafalgar Law op01-051",
+                carta=kid,
+                abbinamento="presunta",
+            ),
+            annuncio_vinted(
+                "21", "OP01-051", "2.00", "op01-051 jap", carta=kid, abbinamento="presunta"
+            ),
+            annuncio_vinted(
+                "22", "OP01-051", "9.00", "Kid op01-051", carta=kid, abbinamento="presunta"
+            ),
+        ]
+    )
+    db.commit()
+    annunci = scheda_vinted(client, "OP01-051")["annunci"]
+    assert [a["prezzo"] for a in annunci] == [9.0, 2.0, 1.0]
+    assert [a["nome_nel_titolo"] for a in annunci] == ["giusto", None, "altro"]
 
 
 def test_elenco_rarita(client):

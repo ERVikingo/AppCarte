@@ -102,6 +102,8 @@ class AnnuncioVinted(BaseModel):
     indizi: list[str]  # parole del titolo che fanno pensare a una versione (alt art, wanted...)
     # come è stata scelta la stampa: unica, indizi, presunta; ambiguo o prezzo_anomalo se incerto
     abbinamento: str | None
+    # il titolo ha il nome della carta ("giusto"), ne nomina un'altra ("altro"), o nessuno (None)
+    nome_nel_titolo: str | None = None
     url: str
 
 

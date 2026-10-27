@@ -65,6 +65,8 @@ export type AnnuncioVinted = {
   indizi: string[];
   /** Come è stata scelta la stampa: unica, indizi, presunta, dedotta (o ambiguo, prezzo_anomalo). */
   abbinamento: string | null;
+  /** "giusto": il titolo ha il nome della carta; "altro": nomina un altro personaggio. */
+  nome_nel_titolo: "giusto" | "altro" | null;
   url: string;
 };
 
@@ -168,4 +170,5 @@ export const MOTIVI_SCARTO: Record<string, string> = {
   accessorio: "accessori",
   falsa: "carte false",
   altro_gioco: "altri giochi",
+  carta_don: "carte DON!!",
 };

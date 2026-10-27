@@ -4,6 +4,9 @@ Ogni annuncio è abbinato a una STAMPA precisa (vedi app/mercato/stampe.py), non
 lo stesso codice esiste in più versioni (Alternate Art, ristampe...) con prezzi molto diversi.
 Nella scheda di una stampa si contano solo gli annunci abbinati a lei. Quelli con lo stesso
 codice ma stampa non determinata si mostrano a parte e non entrano mai nei prezzi.
+
+L'ordine degli annunci: prima quelli che nel titolo hanno il nome della carta, poi quelli con il
+solo codice, in fondo quelli che nominano un altro personaggio (vedi app/mercato/nomi.py).
 """
 
 import re
@@ -22,6 +25,7 @@ from app.api.schemi import (
 )
 from app.db.modelli import Annuncio, Carta
 from app.mercato.abbinamento import indizi_versione
+from app.mercato.nomi import ALTRO, GIUSTO, IndiceNomi
 from app.mercato.stampe import AMBIGUO, PREZZO_ANOMALO
 
 PIATTAFORMA = "vinted_it"
@@ -77,7 +81,10 @@ def riassunti_per_carta(db: Session, carte_id: set[int]) -> dict[int, RiassuntoV
     return {carta_id: r for carta_id, p in prezzi.items() if (r := _riassumi(p))}
 
 
-def _in_risposta(r: Annuncio) -> AnnuncioVinted:
+_ORDINE_NOME = {GIUSTO: 0, None: 1, ALTRO: 2}
+
+
+def _in_risposta(r: Annuncio, nome: str | None) -> AnnuncioVinted:
     return AnnuncioVinted(
         titolo=r.titolo,
         prezzo=float(r.prezzo),
@@ -85,8 +92,16 @@ def _in_risposta(r: Annuncio) -> AnnuncioVinted:
         lingua=r.lingua,
         indizi=indizi_versione(r.titolo),
         abbinamento=r.abbinamento,
+        nome_nel_titolo=nome,
         url=r.url,
     )
+
+
+def _ordinati(annunci: list[Annuncio], nome_carta: str, indice: IndiceNomi) -> list[AnnuncioVinted]:
+    """Prima il nome giusto, poi il solo codice, in fondo un altro personaggio; poi per prezzo."""
+    con_nome = [(r, indice.nome_nel_titolo(r.titolo, nome_carta)) for r in annunci]
+    con_nome.sort(key=lambda v: (_ORDINE_NOME[v[1]], v[0].prezzo))
+    return [_in_risposta(r, nome) for r, nome in con_nome[:MASSIMO_ANNUNCI_MOSTRATI]]
 
 
 def dettaglio_vinted(db: Session, carta: Carta) -> DettaglioVinted:
@@ -130,7 +145,8 @@ def dettaglio_vinted(db: Session, carta: Carta) -> DettaglioVinted:
     ultima: datetime | None = db.scalar(
         select(func.max(Annuncio.ultima_vista)).where(Annuncio.piattaforma == PIATTAFORMA)
     )
-    mostrati = righe[:MASSIMO_ANNUNCI_MOSTRATI]
+    indice = IndiceNomi(db.scalars(select(Carta.nome).distinct()))
+    mostrati = _ordinati(list(righe), carta.nome, indice)
     return DettaglioVinted(
         codice=codice,
         riassunto=_riassumi([float(r.prezzo) for r in righe]),
@@ -143,9 +159,9 @@ def dettaglio_vinted(db: Session, carta: Carta) -> DettaglioVinted:
             )
             for lingua, prezzi in sorted(per_lingua.items(), key=lambda v: (-len(v[1]), str(v[0])))
         ],
-        annunci=[_in_risposta(r) for r in mostrati],
+        annunci=mostrati,
         n_annunci_mostrati=len(mostrati),
-        incerti=[_in_risposta(r) for r in incerti[:MASSIMO_ANNUNCI_MOSTRATI]],
+        incerti=_ordinati(list(incerti), carta.nome, indice),
         n_incerti=len(incerti),
         n_altre_stampe=altre_stampe or 0,
         scartati=scartati,
