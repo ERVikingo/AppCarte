@@ -19,8 +19,8 @@ if (-not (Test-Path (Join-Path $radice "frontend\node_modules"))) {
     exit 1
 }
 
-# 1. Docker deve essere acceso
-docker info *> $null
+# 1. Docker deve essere acceso (cmd gestisce da solo il rumore di errore se e' spento)
+cmd /c "docker info >nul 2>&1"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Docker Desktop non e' acceso. Aprilo, aspetta che sia pronto e rilancia questo script."
     exit 1

@@ -245,6 +245,23 @@ La pagina è una versione provvisoria per vedere i dati: ricerca per nome o codi
 con prezzo CardTrader o con annunci Vinted, e una scheda per carta con i prezzi per lingua e condizione, gli
 annunci Vinted con il codice, il confronto e il grafico Near Mint.
 
+### 6. Aggiornare i dati con un doppio clic (Windows)
+Nella cartella del progetto ci sono due file da aprire con il doppio clic. Controllano da soli che Docker
+e il database siano accesi (e avviano Docker Desktop se serve) e poi lanciano l'aggiornamento:
+
+| File | Cosa fa | Quanto dura | Quando |
+| :--- | :--- | :--- | :--- |
+| `aggiorna-cardtrader.bat` | Aggiorna catalogo e prezzi di tutte le carte da CardTrader e aggiunge il prezzo di oggi allo storico | circa 1 minuto | una volta al giorno |
+| `lancia-vinted.bat` | Una passata del pilota Vinted su OP-01 (5 pagine, richieste lente) | circa 30 secondi | una o due volte al giorno |
+
+Note:
+- Il pilota Vinted è **spento di default**: se nel file `.env` manca `VINTED_ABILITATO=true`, lo script lo
+  chiede e lo accende solo per quella volta, senza toccare il `.env`.
+- Se hai lanciato Vinted da meno di 3 ore, lo script chiede conferma: una o due passate al giorno bastano.
+- Se Vinted blocca, il pilota si ferma e non riprova per 6 ore: non insistere.
+- Dopo l'aggiornamento ricarica la pagina delle carte (si avvia con `avvia.ps1`, vedi sopra).
+- Gli script stanno nella cartella `strumenti/`; i `.bat` sono solo i pulsanti.
+
 ---
 
 ## ⚖️ Disclaimer Legale
