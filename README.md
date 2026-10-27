@@ -205,6 +205,7 @@ python -m venv venv
 source venv/bin/activate # Su Windows: venv\Scripts\activate
 pip install -r requirements-dev.txt
 alembic upgrade head            # crea le tabelle (serve Postgres acceso, vedi backend/app/db/LEGGIMI.md)
+python -m scripts.prepara_db --esempio   # oppure: tabelle + dati di prova, in un solo comando
 uvicorn app.main:app --reload   # http://localhost:8000/health
 pytest                          # test
 ruff check . && ruff format .   # lint e formattazione

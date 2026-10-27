@@ -13,7 +13,10 @@ PostgreSQL, gestito con SQLAlchemy (modelli in [`modelli.py`](modelli.py)) e Ale
 | `prezzi_giornalieri` | Il prezzo di una carta in un giorno, per lingua e condizione (minimo, mediana, massimo e numero di offerte). Una riga al giorno per carta/lingua/condizione/fonte: **è da qui che nasce il grafico**. |
 | `annunci` | Vendite concluse (`venduto`) e annunci attivi (`in_vendita`) di eBay.it e Vinted.it. Per ora vuota. |
 
-Mancano ancora: utenti e portafoglio, prodotti sigillati.
+Utenti e portafoglio: `utenti`, `impostazioni_privacy` (tutto privato di default), `ubicazioni`
+(raccoglitore, scatola, cassaforte), `posizioni_portafoglio` (gli acquisti) e `vendite`.
+
+Mancano ancora: prodotti sigillati.
 
 ## Scelte da conoscere
 
@@ -74,6 +77,21 @@ arrivano dalla cache senza nuove richieste e senza rischiare i limiti di CardTra
 Le lingue di CardTrader (`jp`, `kr`, `zh-CN`) vengono tradotte nelle nostre (`ja`, `ko`, `zh`) con
 gli alias di `lingue.yaml`. Il riepilogo per lingua e condizione esclude carte gradate, bundle e
 prezzi non in euro (`app/prezzi/riepilogo.py`); gli outlier saranno compito del motore di stima.
+
+## Preparare un database vuoto
+
+Un solo comando, dalla cartella `backend` e con Postgres acceso (`docker compose up -d`):
+
+```bash
+python -m scripts.prepara_db             # crea o aggiorna le tabelle (migrazioni)
+python -m scripts.prepara_db --esempio   # in più carica dati di prova
+```
+
+I dati di esempio ([`dati_esempio.py`](dati_esempio.py)) sono inventati: 4 carte di OP-01 (anche
+due stampe dello stesso codice), una settimana di prezzi, 4 annunci Vinted (uno scartato perché
+gradato), un utente `demo@example.com` con un portafoglio e una vendita. Si caricano **solo se il
+database non ha ancora carte**, quindi non si mescolano al catalogo vero di CardTrader.
+Per vederli di nuovo si ricrea il database (`docker compose down -v` e di nuovo `up -d`).
 
 ## Come si usa
 
