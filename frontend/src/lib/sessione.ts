@@ -187,8 +187,29 @@ export async function aggiornaPrivacy(privacy: Privacy): Promise<Profilo> {
 }
 
 export function esci() {
+  // Si avvisa il backend perché il token smetta di valere ovunque. È una richiesta "spara e
+  // dimentica": se il server non risponde l'utente esce lo stesso da questo browser.
+  // (chiama() legge il token subito, prima che lo si cancelli qui sotto.)
+  if (leggiToken()) chiama<null>("/api/accesso/esci", { method: "POST" }).catch(() => {});
   salvaToken(null);
   imposta({ fase: "ospite", utente: null });
+}
+
+/** Chiede l'email con il link per reimpostare la password. La risposta è sempre la stessa. */
+export async function richiediRecuperoPassword(email: string): Promise<string> {
+  const risposta = await chiama<{ messaggio: string }>("/api/accesso/password-dimenticata", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+  return risposta.messaggio;
+}
+
+/** Imposta la nuova password con il token arrivato per email (vale una volta sola). */
+export async function reimpostaPassword(dati: { token: string; password: string }): Promise<void> {
+  await chiama<null>("/api/accesso/reimposta-password", {
+    method: "POST",
+    body: JSON.stringify(dati),
+  });
 }
 
 /** Dove mandare l'utente dopo l'accesso: al primo avvio se non l'ha finito, altrimenti indietro. */

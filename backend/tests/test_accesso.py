@@ -8,6 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.api.carte import get_db
 from app.db.modelli import Base, Gioco, Utente
+from app.limite import ContatoriInMemoria, get_contatori
 from app.main import app
 from app.sicurezza import DURATA_TOKEN, crea_token, utente_dal_token
 
@@ -33,7 +34,9 @@ def db():
 
 @pytest.fixture
 def client(db):
+    contatori = ContatoriInMemoria()  # mai il Redis vero: i tentativi non si accumulano tra i test
     app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_contatori] = lambda: contatori
     yield TestClient(app)
     app.dependency_overrides.clear()
 
