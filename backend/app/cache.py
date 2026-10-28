@@ -11,6 +11,7 @@ import uuid
 import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import lru_cache
 from typing import Any
 
 import redis
@@ -84,3 +85,13 @@ class CacheRedis:
                         self._redis.delete(chiave)
                 except redis.RedisError:
                     pass
+
+
+@lru_cache(maxsize=1)
+def cache_predefinita() -> CacheRedis | None:
+    return CacheRedis.da_ambiente()
+
+
+def get_cache() -> CacheRedis | None:
+    """Dipendenza FastAPI: i test la sostituiscono con una cache in memoria (o con None)."""
+    return cache_predefinita()

@@ -549,3 +549,18 @@ class RicercaVinted(Base):
     ultima_ricerca: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     pagine_lette: Mapped[int] = mapped_column(default=0)
     annunci_visti: Mapped[int] = mapped_column(default=0)
+
+
+class RicercaEbay(Base):
+    """Quando un codice carta è stato cercato su eBay.it l'ultima volta (API Browse).
+
+    Serve a rispettare il limite di chiamate al giorno: ogni giro cerca per primi i codici mai
+    cercati (dal più caro) e poi quelli cercati da più tempo.
+    """
+
+    __tablename__ = "ricerche_ebay"
+
+    codice: Mapped[str] = mapped_column(String(40), primary_key=True)  # es. OP01-051
+    ultima_ricerca: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    chiamate: Mapped[int] = mapped_column(default=0)
+    annunci_visti: Mapped[int] = mapped_column(default=0)

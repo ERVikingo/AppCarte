@@ -89,3 +89,15 @@ def impostazioni_smtp() -> dict | None:
         "password": os.environ.get("SMTP_PASSWORD", "") or None,
         "mittente": os.environ.get("SMTP_FROM", "").strip() or "noreply@localhost",
     }
+
+
+def chiavi_ebay() -> tuple[str, str] | None:
+    """(client id, client secret) dell'app eBay, oppure None se non sono nel file .env.
+
+    Non vengono mai stampati né registrati nei log.
+    """
+    id_app = os.environ.get("EBAY_CLIENT_ID", "").strip()
+    segreto = os.environ.get("EBAY_CLIENT_SECRET", "").strip()
+    if not id_app or not segreto or id_app.startswith(("change_me", "your_")):
+        return None
+    return id_app, segreto

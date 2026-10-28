@@ -656,11 +656,14 @@ def _fuori_dal_gruppo(prezzo: float, altri: list[float]) -> bool:
     return troppo_alto or troppo_basso
 
 
-def controlla_gruppi(db: Session, carte_id: set[int] | None = None) -> int:
+def controlla_gruppi(
+    db: Session, carte_id: set[int] | None = None, piattaforma: str = PIATTAFORMA
+) -> int:
     """Toglie dalle stampe gli annunci con un prezzo lontanissimo dagli altri della stessa
-    stampa (esito FUORI_GRUPPO). Restituisce quanti ne ha tolti."""
+    stampa (esito FUORI_GRUPPO). Restituisce quanti ne ha tolti. Vale per una piattaforma alla
+    volta: gli annunci di Vinted e di eBay non si confrontano tra loro."""
     filtro = [
-        Annuncio.piattaforma == PIATTAFORMA,
+        Annuncio.piattaforma == piattaforma,
         Annuncio.stato == "in_vendita",
         Annuncio.scartato_motivo.is_(None),
         Annuncio.carta_id.is_not(None),

@@ -130,3 +130,44 @@ a parte, fuori dai prezzi e dal confronto. Dopo aver cambiato le regole: `--ricl
 - Le condizioni di Vinted (Nuovo con cartellino, Ottime, Buone...) non sono ancora collegate alle nostre (NM, EX...).
 - Il prezzo salvato è quello senza protezione acquirenti. La spedizione non si legge dalla pagina.
 - Il pilota non sa se un annuncio è davvero venduto: vede solo che sparisce.
+
+
+# eBay.it: annunci attivi (API Browse)
+
+A differenza di Vinted, qui si usa un'**API ufficiale**: è lecita e gratuita. Dà solo gli **annunci
+attivi** (prezzi richiesti): le vendite concluse non sono ottenibili in modo ufficiale (vedi
+`docs/studio-fattibilita-ebay-vinted.md`). Codice in `app/mercato/ebay.py`.
+
+## Cosa serve da te (una volta)
+
+1. Un account sviluppatore su [developer.ebay.com](https://developer.ebay.com) e un **keyset di
+   produzione** (non quello sandbox).
+2. Metti `EBAY_CLIENT_ID` e `EBAY_CLIENT_SECRET` nel file `.env`. **Mai in chat né nei commit.**
+
+```bash
+python -m scripts.ebay_annunci --codice OP01-051   # prova su una carta: stampa i 10 annunci più economici
+python -m scripts.ebay_annunci --scansione         # un giro sul catalogo (le carte più care per prime)
+python -m scripts.ebay_annunci --stato             # quanta parte del catalogo è cercata
+```
+
+## Come lavora
+
+- Token dell'applicazione (OAuth "client credentials"), rinnovato da solo.
+- Una ricerca per codice carta (`one piece OP01-051`) sul marketplace `EBAY_IT`, con i filtri Italia:
+  prezzo fisso (niente aste), spedizione verso l'Italia, oggetto in Italia, prezzi in euro.
+- **Limite di chiamate**: si ferma da solo a `EBAY_CHIAMATE_AL_GIORNO` (default 4.000, il limite
+  iniziale di eBay è 5.000). Il conteggio sta su Redis (o in memoria) e riparte ogni giorno. Il giro
+  dopo riprende dal codice successivo: prima i codici mai cercati dal più caro, poi quelli cercati
+  da più tempo (almeno 2 giorni fa).
+- Si salvano in `annunci` (piattaforma `ebay_it`, stato `in_vendita`): titolo, prezzo, spedizione,
+  condizione, data di pubblicazione e link (senza i parametri di tracciamento). **Niente nomi dei
+  venditori né foto.**
+- Gli annunci si abbinano alla stampa con le stesse regole di Vinted (codice nel titolo, indizi di
+  versione, prezzo plausibile). Si tiene solo ciò che nomina il codice cercato; lotti, gradate e simili
+  si salvano con il motivo dello scarto e non entrano nei prezzi.
+
+## Da verificare con le chiavi vere
+
+Il client è provato con risposte finte, non con eBay vero (le chiavi non c'erano): al primo lancio
+controlla il nome dei filtri (`deliveryCountry`, `itemLocationCountry`, `buyingOptions`) e che
+`--codice` restituisca annunci sensati.

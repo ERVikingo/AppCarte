@@ -1,9 +1,11 @@
 """API di lettura: elenco set, ricerca carte e scheda carta con prezzi."""
 
+import hashlib
 from collections.abc import Iterator
 from datetime import date
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -23,13 +25,19 @@ from app.api.schemi import (
     SetConConteggio,
     SetRiassunto,
 )
+from app.cache import CacheRedis, get_cache
 from app.db.modelli import TIPO_CARTA, Carta, Gioco, PrezzoGiornaliero, PrezzoGradata, SetCarte
 from app.db.sessione import nuova_sessione
+from app.limite import limite_catalogo
 from app.prezzi.gradate import etichetta_grading
 
-router = APIRouter(prefix="/api")
+# Il catalogo è pubblico e uguale per tutti: il limite per IP lo protegge dalle raffiche.
+router = APIRouter(prefix="/api", dependencies=[Depends(limite_catalogo)])
 
 CONDIZIONE_BASE = "NM"
+# Le risposte pesanti si tengono in cache per qualche minuto. Il giorno dei prezzi è nella chiave,
+# quindi dopo l'aggiornamento giornaliero le risposte vecchie non vengono più usate.
+TTL_RISPOSTE = 300
 
 
 def get_db() -> Iterator[Session]:
@@ -49,6 +57,13 @@ def _migliori_nm(righe: list[PrezzoGiornaliero]) -> dict[str, PrezzoGiornaliero]
         if attuale is None or riga.n_offerte > attuale.n_offerte:
             migliori[riga.lingua] = riga
     return migliori
+
+
+def _chiave_cache(nome: str, richiesta: Request, ultimo: date | None) -> str:
+    """Chiave di una risposta: nome della risorsa, giorno dei prezzi e tutti i parametri."""
+    parametri = urlencode(sorted(richiesta.query_params.multi_items()))
+    impronta = hashlib.sha256(f"{ultimo}|{parametri}".encode()).hexdigest()
+    return f"risposta:{nome}:{impronta}"
 
 
 def _come_testo_libero(testo: str) -> str:
@@ -106,6 +121,7 @@ def elenco_rarita(db: Session = Depends(get_db)):
 
 @router.get("/carte", response_model=ListaCarte)
 def cerca_carte(
+    richiesta: Request,
     q: str | None = Query(
         None, description="parole nel nome o nel codice carta: devono esserci tutte"
     ),
@@ -126,8 +142,14 @@ def cerca_carte(
     limite: int = Query(48, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
+    cache: CacheRedis | None = Depends(get_cache),
 ):
     ultimo = _ultimo_aggiornamento(db)
+    chiave_cache = _chiave_cache("carte", richiesta, ultimo)
+    if cache is not None:
+        in_cache = cache.leggi(chiave_cache)
+        if in_cache is not None:
+            return in_cache
     filtro = select(Carta).join(SetCarte, SetCarte.id == Carta.set_id)
     if tipo == "sigillati":
         filtro = filtro.where(Carta.tipo != TIPO_CARTA)
@@ -200,7 +222,7 @@ def cerca_carte(
 
     riassunti = riassunti_per_carta(db, {c.id for c in carte})
 
-    return ListaCarte(
+    risposta = ListaCarte(
         totale=totale,
         limite=limite,
         offset=offset,
@@ -224,6 +246,9 @@ def cerca_carte(
             for c in carte
         ],
     )
+    if cache is not None:
+        cache.scrivi(chiave_cache, risposta.model_dump(mode="json"), TTL_RISPOSTE)
+    return risposta
 
 
 def _prezzi_gradate(db: Session, carta: Carta) -> list[PrezzoGradataRiga]:
@@ -256,7 +281,24 @@ def _prezzi_gradate(db: Session, carta: Carta) -> list[PrezzoGradataRiga]:
 
 
 @router.get("/carte/{carta_id}", response_model=CartaDettaglio)
-def scheda_carta(carta_id: int, db: Session = Depends(get_db)):
+def scheda_carta(
+    carta_id: int,
+    richiesta: Request,
+    db: Session = Depends(get_db),
+    cache: CacheRedis | None = Depends(get_cache),
+):
+    chiave_cache = _chiave_cache(f"scheda:{carta_id}", richiesta, _ultimo_aggiornamento(db))
+    if cache is not None:
+        in_cache = cache.leggi(chiave_cache)
+        if in_cache is not None:
+            return in_cache
+    risposta = _scheda_carta(db, carta_id)
+    if cache is not None:
+        cache.scrivi(chiave_cache, risposta.model_dump(mode="json"), TTL_RISPOSTE)
+    return risposta
+
+
+def _scheda_carta(db: Session, carta_id: int) -> CartaDettaglio:
     carta = db.scalar(
         select(Carta)
         .where(Carta.id == carta_id)
