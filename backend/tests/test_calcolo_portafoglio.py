@@ -10,10 +10,13 @@ from app.portafoglio.calcolo import (
     AVVISO_SENZA_PREZZO,
     PosizioneAperta,
     PrezzoRiferimento,
+    VenditaFatta,
     affidabilita,
     calcola_riepilogo,
     costo_residuo,
+    esito_vendita,
     percentuale,
+    totale_realizzato,
 )
 
 OGGI = date(2026, 10, 28)
@@ -251,3 +254,49 @@ def test_arrotondamento_al_centesimo():
         [posizione(quantita=3, costo="0", spese="0")], {(1, "en", "NM"): prezzo("0.335")}
     )
     assert r.valore_totale == D("1.00")
+
+
+# ---- Profitto realizzato ----
+
+
+def vendita(
+    quantita=2, prezzo="20.00", spese="3.00", acquistate=4, costo="10.00", spese_acq="8.00"
+):
+    return VenditaFatta(
+        id=1,
+        quantita=quantita,
+        prezzo_unitario=D(prezzo),
+        spese=D(spese),
+        quantita_acquistata=acquistate,
+        costo_unitario=D(costo),
+        spese_acquisto=D(spese_acq),
+    )
+
+
+def test_profitto_realizzato():
+    e = esito_vendita(vendita())
+    assert (e.ricavo, e.costo, e.profitto) == (D("40.00"), D("24.00"), D("13.00"))
+    assert e.profitto_percentuale == D("54.2")
+
+
+def test_vendita_in_perdita():
+    assert esito_vendita(vendita(prezzo="5.00", spese="0")).profitto == D("-14.00")
+
+
+def test_realizzato_e_latente_si_dividono_le_spese_dell_acquisto():
+    # 4 copie: 2 vendute (costo 24,00) + 2 rimaste (costo 24,00) = costo dell'acquisto, 48,00
+    rimaste = costo_residuo(posizione(quantita=4, vendute=2, spese="8.00"))
+    assert esito_vendita(vendita()).costo + rimaste == D("48.00")
+
+
+def test_totale_realizzato():
+    a, b = esito_vendita(vendita()), esito_vendita(vendita(prezzo="5.00", spese="0"))
+    t = totale_realizzato([(2, a), (2, b)])
+    assert (t.n_vendite, t.n_copie) == (2, 4)
+    assert (t.ricavo, t.spese, t.costo) == (D("50.00"), D("3.00"), D("48.00"))
+    assert t.profitto == D("-1.00")
+
+
+def test_totale_realizzato_senza_vendite():
+    t = totale_realizzato([])
+    assert t.profitto == 0 and t.profitto_percentuale is None

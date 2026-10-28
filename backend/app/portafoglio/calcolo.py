@@ -230,3 +230,71 @@ def calcola_riepilogo(
         righe, key=lambda r: (r.valore is None, -(r.valore or Decimal("0")), r.posizione_id)
     )
     return riepilogo
+
+
+# ---- Vendite: profitto realizzato ----
+
+
+@dataclass(frozen=True)
+class VenditaFatta:
+    """Una vendita con i dati dell'acquisto da cui vengono le copie."""
+
+    id: int
+    quantita: int
+    prezzo_unitario: Decimal
+    spese: Decimal  # commissioni e spedizione a carico di chi vende, in totale
+    quantita_acquistata: int
+    costo_unitario: Decimal
+    spese_acquisto: Decimal
+
+
+@dataclass
+class EsitoVendita:
+    ricavo: Decimal  # prezzo x copie, prima delle spese
+    spese: Decimal
+    costo: Decimal  # costo delle copie vendute, con la loro quota di spese d'acquisto
+    profitto: Decimal
+    profitto_percentuale: Decimal | None
+
+
+def esito_vendita(vendita: VenditaFatta) -> EsitoVendita:
+    """Profitto realizzato = ricavo - spese di vendita - costo delle copie vendute."""
+    ricavo = arrotonda(vendita.prezzo_unitario * vendita.quantita)
+    quota_spese = vendita.spese_acquisto * vendita.quantita / vendita.quantita_acquistata
+    costo = arrotonda(vendita.costo_unitario * vendita.quantita + quota_spese)
+    profitto = ricavo - vendita.spese - costo
+    return EsitoVendita(
+        ricavo=ricavo,
+        spese=vendita.spese,
+        costo=costo,
+        profitto=profitto,
+        profitto_percentuale=percentuale(profitto, costo),
+    )
+
+
+@dataclass
+class TotaleRealizzato:
+    n_vendite: int
+    n_copie: int
+    ricavo: Decimal
+    spese: Decimal
+    costo: Decimal
+    profitto: Decimal
+    profitto_percentuale: Decimal | None
+
+
+def totale_realizzato(esiti: list[tuple[int, EsitoVendita]]) -> TotaleRealizzato:
+    """Somma gli esiti; ogni voce è (copie vendute, esito)."""
+    ricavo = sum((e.ricavo for _, e in esiti), Decimal("0"))
+    spese = sum((e.spese for _, e in esiti), Decimal("0"))
+    costo = sum((e.costo for _, e in esiti), Decimal("0"))
+    profitto = ricavo - spese - costo
+    return TotaleRealizzato(
+        n_vendite=len(esiti),
+        n_copie=sum(copie for copie, _ in esiti),
+        ricavo=ricavo,
+        spese=spese,
+        costo=costo,
+        profitto=profitto,
+        profitto_percentuale=percentuale(profitto, costo),
+    )
