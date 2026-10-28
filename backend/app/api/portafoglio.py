@@ -7,8 +7,9 @@ solo sugli acquisti dell'utente che ha fatto la richiesta.
 Il riepilogo (`/riepilogo`) dà valore, costo e profitto/perdita latente: le regole del calcolo
 sono in app/portafoglio/calcolo.py.
 
-Mancano ancora le vendite (card "Vendite registrate e P&L realizzato") e i prodotti sigillati
-(card "Prodotti sigillati e carte gradate").
+Le vendite (`/vendite`) scalano le copie dell'acquisto e danno il profitto realizzato.
+
+Mancano ancora i prodotti sigillati (card "Prodotti sigillati e carte gradate").
 """
 
 from dataclasses import asdict
@@ -23,15 +24,27 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.accesso import utente_corrente
 from app.api.carte import get_db
-from app.db.modelli import Carta, PosizionePortafoglio, PrezzoGiornaliero, Ubicazione, Utente
+from app.db.modelli import (
+    Carta,
+    PosizionePortafoglio,
+    PrezzoGiornaliero,
+    Ubicazione,
+    Utente,
+    Vendita,
+)
 from app.domain.regole import regole
 from app.portafoglio.calcolo import (
     COMMISSIONE_PREDEFINITA,
     ChiavePrezzo,
+    EsitoVendita,
     PosizioneAperta,
     PrezzoRiferimento,
+    TotaleRealizzato,
+    VenditaFatta,
     calcola_riepilogo,
     chiave_prezzo,
+    esito_vendita,
+    totale_realizzato,
 )
 
 router = APIRouter(prefix="/api/portafoglio", tags=["portafoglio"])
@@ -335,3 +348,167 @@ def riepilogo_portafoglio(
     ]
     prezzi = _prezzi_di_riferimento(db, {chiave_prezzo(p) for p in aperte if p.copie > 0})
     return RiepilogoPortafoglio(**asdict(calcola_riepilogo(aperte, prezzi, commissione)))
+
+
+# ---- Vendite e profitto realizzato ----
+
+
+class DatiVendita(BaseModel):
+    quantita: int = Field(ge=1, le=MAX_QUANTITA)
+    prezzo_unitario: Decimal = Field(ge=0, le=MAX_COSTO, max_digits=12, decimal_places=2)
+    # commissioni e spedizione a carico di chi vende, in totale
+    spese: Decimal = Field(
+        default=Decimal("0"), ge=0, le=MAX_COSTO, max_digits=12, decimal_places=2
+    )
+    data_vendita: date
+    piattaforma: str | None = Field(default=None, max_length=30)
+    note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("piattaforma", "note")
+    @classmethod
+    def _testo(cls, testo: str | None) -> str | None:
+        return (testo or "").strip() or None
+
+
+class VenditaRegistrata(BaseModel):
+    id: int
+    acquisto_id: int
+    carta_id: int
+    codice: str
+    nome: str
+    lingua: str
+    condizione: str | None
+    quantita: int
+    prezzo_unitario: Decimal
+    spese: Decimal
+    data_vendita: date
+    piattaforma: str | None
+    note: str | None
+    ricavo: Decimal  # prezzo x copie, prima delle spese
+    costo: Decimal  # costo delle copie vendute, con la quota di spese d'acquisto
+    profitto: Decimal  # ricavo - spese - costo
+    profitto_percentuale: Decimal | None
+
+
+class RiepilogoVendite(BaseModel):
+    valuta: str = "EUR"
+    n_vendite: int
+    n_copie: int
+    ricavo: Decimal
+    spese: Decimal
+    costo: Decimal
+    profitto_realizzato: Decimal
+    profitto_realizzato_percentuale: Decimal | None
+    vendite: list[VenditaRegistrata]  # dalla più recente
+
+
+def _vendita_registrata(vendita: Vendita, esito: EsitoVendita) -> VenditaRegistrata:
+    posizione = vendita.posizione
+    return VenditaRegistrata(
+        id=vendita.id,
+        acquisto_id=posizione.id,
+        carta_id=posizione.carta_id,
+        codice=posizione.carta.codice,
+        nome=posizione.carta.nome,
+        lingua=posizione.lingua,
+        condizione=posizione.condizione,
+        quantita=vendita.quantita,
+        prezzo_unitario=vendita.prezzo_unitario,
+        spese=vendita.spese,
+        data_vendita=vendita.data_vendita,
+        piattaforma=vendita.piattaforma,
+        note=vendita.note,
+        ricavo=esito.ricavo,
+        costo=esito.costo,
+        profitto=esito.profitto,
+        profitto_percentuale=esito.profitto_percentuale,
+    )
+
+
+def _esito(vendita: Vendita) -> EsitoVendita:
+    posizione = vendita.posizione
+    return esito_vendita(
+        VenditaFatta(
+            id=vendita.id,
+            quantita=vendita.quantita,
+            prezzo_unitario=vendita.prezzo_unitario,
+            spese=vendita.spese,
+            quantita_acquistata=posizione.quantita,
+            costo_unitario=posizione.costo_unitario,
+            spese_acquisto=posizione.spese,
+        )
+    )
+
+
+@router.post(
+    "/acquisti/{acquisto_id}/vendite",
+    response_model=VenditaRegistrata,
+    status_code=status.HTTP_201_CREATED,
+)
+def registra_vendita(
+    acquisto_id: int,
+    dati: DatiVendita,
+    utente: Annotated[Utente, Depends(utente_corrente)],
+    db: Session = Depends(get_db),
+):
+    posizione = _posizione_dell_utente(db, utente, acquisto_id)
+    vendute = sum(vendita.quantita for vendita in posizione.vendite)
+    rimaste = posizione.quantita - vendute
+    if dati.quantita > rimaste:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Di questo acquisto restano {rimaste} copie: non puoi venderne {dati.quantita}.",
+        )
+    vendita = Vendita(posizione=posizione, **dati.model_dump())
+    db.add(vendita)
+    db.commit()
+    db.refresh(vendita)
+    return _vendita_registrata(vendita, _esito(vendita))
+
+
+@router.get("/vendite", response_model=RiepilogoVendite)
+def elenco_vendite(
+    utente: Annotated[Utente, Depends(utente_corrente)],
+    db: Session = Depends(get_db),
+):
+    """Vendite dell'utente, con il profitto realizzato di ognuna e in totale."""
+    vendite = db.scalars(
+        select(Vendita)
+        .join(Vendita.posizione)
+        .where(PosizionePortafoglio.utente_id == utente.id)
+        .options(joinedload(Vendita.posizione).joinedload(PosizionePortafoglio.carta))
+        .order_by(Vendita.data_vendita.desc(), Vendita.id.desc())
+    ).unique()
+    coppie = [(vendita, _esito(vendita)) for vendita in vendite]
+    totale: TotaleRealizzato = totale_realizzato(
+        [(vendita.quantita, esito) for vendita, esito in coppie]
+    )
+    return RiepilogoVendite(
+        n_vendite=totale.n_vendite,
+        n_copie=totale.n_copie,
+        ricavo=totale.ricavo,
+        spese=totale.spese,
+        costo=totale.costo,
+        profitto_realizzato=totale.profitto,
+        profitto_realizzato_percentuale=totale.profitto_percentuale,
+        vendite=[_vendita_registrata(vendita, esito) for vendita, esito in coppie],
+    )
+
+
+@router.delete("/vendite/{vendita_id}", status_code=status.HTTP_204_NO_CONTENT)
+def elimina_vendita(
+    vendita_id: int,
+    utente: Annotated[Utente, Depends(utente_corrente)],
+    db: Session = Depends(get_db),
+):
+    """Annulla una vendita registrata per errore: le copie tornano in portafoglio."""
+    vendita = db.scalar(
+        select(Vendita)
+        .join(Vendita.posizione)
+        .where(Vendita.id == vendita_id, PosizionePortafoglio.utente_id == utente.id)
+    )
+    if vendita is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Vendita non trovata.")
+    db.delete(vendita)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
