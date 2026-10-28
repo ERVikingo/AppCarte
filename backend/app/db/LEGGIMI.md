@@ -88,6 +88,11 @@ resta 24 ore, le offerte 3 ore. Se un'importazione si interrompe e riparte, i se
 arrivano dalla cache senza nuove richieste e senza rischiare i limiti di CardTrader. Se Redis non
 è acceso l'app funziona lo stesso, solo senza cache e senza blocco (c'è un avviso nel log).
 
+Anche le risposte delle API del catalogo (`/api/carte`, `/api/carte/{id}`) stanno in cache per 5
+minuti. Il giorno dei prezzi fa parte della chiave: dopo l'aggiornamento giornaliero le risposte
+vecchie non si usano più. Gli stessi contatori su Redis limitano le richieste: 240 al minuto per
+IP sul catalogo, 300 al minuto per utente loggato sulle API private (risposta 429 con `Retry-After`).
+
 Le lingue di CardTrader (`jp`, `kr`, `zh-CN`) vengono tradotte nelle nostre (`ja`, `ko`, `zh`) con
 gli alias di `lingue.yaml`. Il riepilogo per lingua e condizione esclude carte gradate, bundle e
 prezzi non in euro (`app/prezzi/riepilogo.py`); gli outlier saranno compito del motore di stima.

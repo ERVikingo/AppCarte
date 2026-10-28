@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from app.api.carte import get_db
 from app.db.modelli import FotoProfilo, Gioco, ImpostazioniPrivacy, Utente
 from app.foto_profilo import MAX_BYTE, TIPO_USCITA, FotoNonValida, prepara
-from app.limite import Contatori, get_contatori, secondi_di_attesa
+from app.limite import Contatori, get_contatori, limite_utente, secondi_di_attesa
 from app.posta import InviaReset, get_invia_reset
 from app.sicurezza import (
     MAX_BYTE_PASSWORD,
@@ -193,8 +193,12 @@ def _profilo(utente: Utente) -> Profilo:
 def utente_corrente(
     authorization: Annotated[str | None, Header()] = None,
     db: Session = Depends(get_db),
+    contatori: Contatori = Depends(get_contatori),
 ) -> Utente:
-    """L'utente del token nell'intestazione Authorization, altrimenti 401."""
+    """L'utente del token nell'intestazione Authorization, altrimenti 401.
+
+    Chi è loggato ha anche un limite di richieste al minuto, suo e non condiviso con gli altri.
+    """
     non_autorizzato = HTTPException(
         status.HTTP_401_UNAUTHORIZED,
         "Accesso richiesto o scaduto.",
@@ -208,6 +212,7 @@ def utente_corrente(
     # La versione deve coincidere: dopo l'uscita o un cambio password i token vecchi non valgono.
     if utente is None or not utente.attivo or letto[1] != utente.versione_token:
         raise non_autorizzato
+    limite_utente(contatori, utente.id)
     return utente
 
 

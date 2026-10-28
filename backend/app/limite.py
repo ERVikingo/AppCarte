@@ -11,8 +11,15 @@ from functools import lru_cache
 from typing import Protocol
 
 import redis
+from fastapi import Depends, HTTPException, Request, status
 
 log = logging.getLogger(__name__)
+
+# Limite alle richieste (non ai tentativi di accesso): una finestra di un minuto.
+FINESTRA_RICHIESTE = 60
+# Il catalogo è pubblico: per IP. Le API private: per utente, così uno non blocca un altro.
+MAX_RICHIESTE_CATALOGO_IP = 240
+MAX_RICHIESTE_UTENTE = 300
 
 
 class Contatori(Protocol):
@@ -111,3 +118,39 @@ def secondi_di_attesa(contatori: Contatori, regole: list[tuple[str, int]]) -> in
         if n >= massimo:
             attesa = max(attesa, resta)
     return attesa
+
+
+def conta_richiesta(contatori: Contatori, chiave: str, massimo: int) -> int:
+    """Conta una richiesta nella finestra di un minuto, se il limite non è già superato.
+
+    Restituisce quanti secondi aspettare (0 se la richiesta passa). Le richieste respinte non
+    si contano, così chi insiste non allunga da solo il blocco.
+    """
+    attesa = secondi_di_attesa(contatori, [(chiave, massimo)])
+    if not attesa:
+        contatori.aggiungi(chiave, FINESTRA_RICHIESTE)
+    return attesa
+
+
+def risposta_troppe_richieste(attesa: int) -> HTTPException:
+    return HTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        f"Troppe richieste. Riprova tra {attesa} secondi.",
+        headers={"Retry-After": str(attesa)},
+    )
+
+
+def limite_catalogo(richiesta: Request, contatori: Contatori = Depends(get_contatori)) -> None:
+    """Dipendenza delle API del catalogo: limite per IP."""
+    # Dietro un proxy andrebbe letto l'IP inoltrato: vedi il commento su _ip in api/accesso.py.
+    ip = richiesta.client.host if richiesta.client else "sconosciuto"
+    attesa = conta_richiesta(contatori, f"richieste:catalogo:ip:{ip}", MAX_RICHIESTE_CATALOGO_IP)
+    if attesa:
+        raise risposta_troppe_richieste(attesa)
+
+
+def limite_utente(contatori: Contatori, utente_id: int) -> None:
+    """Limite delle API private: per utente loggato."""
+    attesa = conta_richiesta(contatori, f"richieste:utente:{utente_id}", MAX_RICHIESTE_UTENTE)
+    if attesa:
+        raise risposta_troppe_richieste(attesa)
