@@ -5,7 +5,8 @@
 // perché il backend li calcola con i decimali esatti: si convertono con numero().
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { ErroreAccesso, chiama, useSessione } from "./sessione";
+import { API_URL } from "./api";
+import { ErroreAccesso, chiama, leggiToken, useSessione } from "./sessione";
 
 /** Importo in euro come lo manda il backend, es. "6.36". */
 export type Importo = string;
@@ -210,6 +211,84 @@ export function creaUbicazione(nome: string): Promise<Ubicazione> {
     method: "POST",
     body: JSON.stringify({ nome }),
   });
+}
+
+export const TIPI_UBICAZIONE = [
+  { codice: "raccoglitore", nome: "Raccoglitore" },
+  { codice: "scatola", nome: "Scatola" },
+  { codice: "cassaforte", nome: "Cassaforte" },
+  { codice: "altro", nome: "Altro" },
+];
+
+export type DatiUbicazione = { nome: string; tipo: string; note: string | null };
+
+export function salvaUbicazione(dati: DatiUbicazione, id?: number): Promise<Ubicazione> {
+  return chiama<Ubicazione>(
+    id ? `/api/portafoglio/ubicazioni/${id}` : "/api/portafoglio/ubicazioni",
+    { method: id ? "PUT" : "POST", body: JSON.stringify(dati) },
+  );
+}
+
+export function eliminaUbicazione(id: number): Promise<null> {
+  return chiama<null>(`/api/portafoglio/ubicazioni/${id}`, { method: "DELETE" });
+}
+
+export type ErroreImportazione = { riga: number; messaggio: string };
+
+export type EsitoImportazione = {
+  simulazione: boolean;
+  importati: number;
+  ubicazioni_create: string[];
+  errori: ErroreImportazione[];
+};
+
+/**
+ * Controlla (simulazione) o importa un CSV. Il backend risponde 422 con l'elenco degli errori
+ * riga per riga: quella risposta è un esito come gli altri, non un errore da mostrare tal quale.
+ */
+export async function importaCsv(file: File, simulazione: boolean): Promise<EsitoImportazione> {
+  const token = leggiToken();
+  let risposta: Response;
+  try {
+    risposta = await fetch(`${API_URL}/api/portafoglio/import?simulazione=${simulazione}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/csv",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: file,
+    });
+  } catch {
+    throw new ErroreAccesso("Il server non risponde. Il backend è acceso?", 0);
+  }
+  const corpo = await risposta.json().catch(() => null);
+  if (risposta.status === 422 && Array.isArray(corpo?.errori)) return corpo as EsitoImportazione;
+  if (!risposta.ok) {
+    const dettaglio = typeof corpo?.detail === "string" ? corpo.detail : null;
+    throw new ErroreAccesso(dettaglio ?? "Importazione non riuscita, riprova.", risposta.status);
+  }
+  return corpo as EsitoImportazione;
+}
+
+/** Scarica il CSV del portafoglio. Serve il token, quindi non basta un link diretto. */
+export async function esportaCsv(): Promise<void> {
+  const token = leggiToken();
+  let risposta: Response;
+  try {
+    risposta = await fetch(`${API_URL}/api/portafoglio/export.csv`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  } catch {
+    throw new ErroreAccesso("Il server non risponde. Il backend è acceso?", 0);
+  }
+  if (!risposta.ok) throw new ErroreAccesso("Esportazione non riuscita, riprova.", risposta.status);
+  const url = URL.createObjectURL(await risposta.blob());
+  const collegamento = document.createElement("a");
+  collegamento.href = url;
+  collegamento.download = "portafoglio.csv";
+  collegamento.click();
+  // Il download parte al click: l'indirizzo si libera dopo, non subito.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /**

@@ -13,6 +13,7 @@ import {
   ordine,
   useSoldiConSegno,
 } from "@/components/portafoglio";
+import { StrumentiPortafoglio } from "@/components/strumenti-csv";
 import { Filtro, Pannello, Segnaposto, Selettore, classi } from "@/components/ui";
 import { RigaVendita } from "@/components/vendite";
 import {
@@ -135,7 +136,7 @@ function Conferma({ riga }: { riga: RigaPortafoglio }) {
   );
 }
 
-function Vuoto() {
+function Vuoto({ onImportato }: { onImportato: () => void }) {
   return (
     <>
       <Pannello className="quadretti entra py-12 text-center" style={ordine(1)}>
@@ -152,7 +153,9 @@ function Vuoto() {
           <IconaPiu className="h-4 w-4" /> Aggiungi una carta
         </Link>
       </Pannello>
-      <p className="mt-5 text-center text-xs text-spento">Puoi anche importare un CSV (presto)</p>
+      <div className="mt-5">
+        <StrumentiPortafoglio onImportato={onImportato} />
+      </div>
     </>
   );
 }
@@ -180,10 +183,12 @@ function Elenco({
   riepilogo,
   aggiunta,
   vista,
+  onImportato,
 }: {
   riepilogo: Riepilogo;
   aggiunta: number | null;
   vista: Vista;
+  onImportato: () => void;
 }) {
   const soldi = useSoldi();
   const segnato = useSoldiConSegno();
@@ -222,6 +227,7 @@ function Elenco({
     <>
       {appenaAggiunta && <Conferma riga={appenaAggiunta} />}
       <h1 className="entra titolo mb-5 text-5xl uppercase sm:text-7xl">Portafoglio</h1>
+      <StrumentiPortafoglio onImportato={onImportato} />
 
       <div className="entra grid grid-cols-3 gap-2 sm:gap-3" style={ordine(1)}>
         <Riquadro etichetta={eVendite ? "Incassato" : "Valore"} valore={soldi(valore)} />
@@ -364,11 +370,11 @@ function ContenutoPortafoglio() {
     return (
       <>
         <h1 className="entra titolo mb-5 text-5xl uppercase sm:text-7xl">Portafoglio</h1>
-        <Vuoto />
+        <Vuoto onImportato={ricarica} />
       </>
     );
   }
-  return <Elenco riepilogo={dati} aggiunta={aggiunta} vista={vista} />;
+  return <Elenco riepilogo={dati} aggiunta={aggiunta} vista={vista} onImportato={ricarica} />;
 }
 
 export default function PaginaPortafoglio() {

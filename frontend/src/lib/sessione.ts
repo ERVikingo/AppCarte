@@ -45,7 +45,7 @@ function imposta(nuovo: Stato) {
   for (const a of ascoltatori) a();
 }
 
-function leggiToken(): string | null {
+export function leggiToken(): string | null {
   try {
     return localStorage.getItem(CHIAVE_TOKEN);
   } catch {
