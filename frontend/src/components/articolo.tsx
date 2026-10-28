@@ -33,7 +33,7 @@ export function ImmagineProdotto({
   return (
     <span
       className={classi(
-        "relative flex items-center justify-center overflow-hidden rounded-2xl bg-superficie-2 p-[6%]",
+        "relative flex items-center justify-center overflow-hidden rounded-2xl bg-superficie-2 p-1.5",
         !caricata && "animate-pulse",
         className,
       )}
@@ -165,9 +165,12 @@ const taglia = (testo: string, lunghezza: number) =>
   testo.length > lunghezza ? `${testo.slice(0, lunghezza - 1)}…` : testo;
 
 /**
- * Carta gradata dentro la sua custodia: etichetta della società in alto (sigla, nome della carta,
- * codice e voto) e la carta sotto, come nelle app di collezionismo. Si adatta alla larghezza
- * che le dai (le misure interne sono in unità del contenitore, cqw) e non ha effetti olografici.
+ * Carta gradata dentro una custodia rigida, come le slab vere: plastica trasparente con il bordo
+ * spesso, il vano scuro con la carta e in alto l'etichetta della società (sigla, nome della carta,
+ * codice e voto). Le proporzioni sono quelle di una slab (circa 3:5) e tutte le misure interne
+ * sono in unità del contenitore (cqw): si adatta a qualunque larghezza gli dai. Se non gli dai una
+ * larghezza riempie quella disponibile. Niente effetti olografici e niente numeri di certificato
+ * o codici a barre: sono scritte che esistono solo sulle slab vere, e inventarle sarebbe fuorviante.
  */
 export function SlabGradata({
   src,
@@ -198,96 +201,104 @@ export function SlabGradata({
     <div
       role="img"
       aria-label={`${alt || nome}, ${societa} ${numero}`}
-      className={classi("relative aspect-[3/5] w-full select-none", className)}
+      // La larghezza la decide chi lo usa; senza, riempie lo spazio. Mai entrambe: si annullano.
+      className={classi("relative aspect-[3/5] select-none", className ?? "w-full")}
       style={{ containerType: "inline-size" }}
     >
-      {/* Plastica trasparente */}
+      {/* Plastica trasparente, con il bordo spesso */}
       <div
         className="absolute inset-0"
         style={{
-          borderRadius: "6cqw",
-          border: "1.3cqw solid rgba(255,255,255,0.32)",
+          borderRadius: "5.5cqw",
+          border: "1.8cqw solid rgba(255,255,255,0.4)",
           background:
-            "linear-gradient(145deg, rgba(255,255,255,0.28), rgba(255,255,255,0.07) 38%, rgba(255,255,255,0.18))",
-          boxShadow: "0 3cqw 7cqw -3cqw rgba(0,0,0,0.75), inset 0 0 0 0.5cqw rgba(0,0,0,0.25)",
+            "linear-gradient(160deg, rgba(255,255,255,0.3), rgba(255,255,255,0.07) 45%, rgba(255,255,255,0.2))",
+          boxShadow: "0 3cqw 7cqw -3cqw rgba(0,0,0,0.8), inset 0 0 0 0.6cqw rgba(0,0,0,0.35)",
         }}
       />
-      {/* Fondo interno */}
+      {/* Il vano scuro dove sta la carta */}
       <div
         className="absolute"
         style={{
-          inset: "4.5cqw",
+          inset: "3.6cqw",
           borderRadius: "3cqw",
-          background: "linear-gradient(#15151b, #0b0b0f)",
+          background: "linear-gradient(#17171d, #0b0b0f)",
+          boxShadow: "inset 0 0 0 0.5cqw rgba(255,255,255,0.1)",
         }}
       />
       {/* Etichetta della società */}
       <div
         className="absolute flex items-stretch overflow-hidden"
         style={{
-          left: "7cqw",
-          right: "7cqw",
-          top: "7cqw",
-          height: "19cqw",
-          borderRadius: "2cqw",
+          left: "6.5cqw",
+          right: "6.5cqw",
+          top: "6.5cqw",
+          height: "28cqw",
+          borderRadius: "1.6cqw",
           background: stile.etichetta,
-          boxShadow: "inset 0 0 0 0.4cqw rgba(0,0,0,0.18)",
+          boxShadow: "inset 0 0 0 0.4cqw rgba(0,0,0,0.2)",
         }}
       >
         <div
-          className="flex min-w-0 flex-1 flex-col justify-center"
-          style={{ padding: "1.6cqw 2.2cqw" }}
+          className="flex min-w-0 flex-1 flex-col justify-between"
+          style={{ padding: "2.6cqw 3cqw" }}
         >
           <div
             style={{
               color: stile.marchio,
-              fontSize: "6.4cqw",
+              fontSize: "7.5cqw",
               fontWeight: 900,
-              letterSpacing: "0.05em",
+              letterSpacing: "0.06em",
               lineHeight: 1,
             }}
           >
             {societa.toUpperCase()}
           </div>
-          <div
-            className="truncate"
-            style={{
-              color: stile.testo,
-              fontSize: "3.3cqw",
-              fontWeight: 700,
-              marginTop: "1cqw",
-              lineHeight: 1.1,
-            }}
-          >
-            {taglia(nome, 22)}
-          </div>
-          {codice && (
+          <div className="min-w-0">
             <div
-              className="truncate font-mono"
-              style={{ color: stile.testo, fontSize: "2.6cqw", opacity: 0.75, lineHeight: 1.2 }}
+              className="truncate"
+              style={{ color: stile.testo, fontSize: "4.6cqw", fontWeight: 800, lineHeight: 1.15 }}
             >
-              {codice}
+              {taglia(nome, 24)}
             </div>
-          )}
+            {codice && (
+              <div
+                className="truncate font-mono"
+                style={{
+                  color: stile.testo,
+                  fontSize: "3.4cqw",
+                  opacity: 0.75,
+                  lineHeight: 1.3,
+                }}
+              >
+                {codice}
+              </div>
+            )}
+          </div>
         </div>
         <div
           className="flex shrink-0 flex-col items-center justify-center text-center"
-          style={{ width: "21cqw", ...colore }}
+          style={{ width: "28cqw", ...colore }}
         >
           <div
-            style={{ fontSize: "2.2cqw", fontWeight: 800, letterSpacing: "0.04em", lineHeight: 1 }}
+            style={{
+              fontSize: "3.1cqw",
+              fontWeight: 800,
+              letterSpacing: "0.03em",
+              lineHeight: 1,
+            }}
           >
             {descrizione}
           </div>
-          <div style={{ fontSize: "9.5cqw", fontWeight: 900, lineHeight: 1, marginTop: "0.6cqw" }}>
+          <div style={{ fontSize: "15cqw", fontWeight: 900, lineHeight: 1, marginTop: "1cqw" }}>
             {numero}
           </div>
         </div>
       </div>
-      {/* La carta */}
+      {/* La carta: il vano ha la sua stessa proporzione, quindi la riempie senza vuoti */}
       <div
         className="absolute flex items-center justify-center"
-        style={{ left: "9cqw", right: "9cqw", top: "29cqw", bottom: "9cqw" }}
+        style={{ left: "8.5cqw", right: "8.5cqw", top: "38cqw", bottom: "7.5cqw" }}
       >
         {src && (
           // eslint-disable-next-line @next/next/no-img-element
@@ -297,17 +308,17 @@ export function SlabGradata({
             loading="lazy"
             draggable={false}
             className="max-h-full max-w-full object-contain"
-            style={{ borderRadius: "2.2cqw", boxShadow: "0 1.5cqw 4cqw -1cqw rgba(0,0,0,0.9)" }}
+            style={{ borderRadius: "2.4cqw", boxShadow: "0 1.5cqw 4cqw -1cqw rgba(0,0,0,0.9)" }}
           />
         )}
       </div>
-      {/* Riflesso fisso, non cambia al passaggio del mouse: niente olografia */}
+      {/* Riflesso fisso: non cambia al passaggio del mouse, niente olografia */}
       <div
         className="pointer-events-none absolute inset-0"
         style={{
-          borderRadius: "6cqw",
+          borderRadius: "5.5cqw",
           background:
-            "linear-gradient(112deg, transparent 28%, rgba(255,255,255,0.16) 40%, transparent 50%)",
+            "linear-gradient(112deg, transparent 30%, rgba(255,255,255,0.1) 40%, transparent 48%)",
         }}
       />
     </div>

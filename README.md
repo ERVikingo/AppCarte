@@ -269,3 +269,5 @@ Note:
 ## ⚖️ Disclaimer Legale
 
 **TCG Portfolio App** è un progetto indipendente e non è affiliato, sponsorizzato o associato a *The Pokémon Company*, *Nintendo*, *Bandai*, *Disney*, *Riot Games*, *Cardmarket (Sammelkartenmarkt GmbH)* o *CardTrader*. Tutti i marchi, i nomi delle carte e le immagini registrate appartengono ai rispettivi proprietari.
+
+Le società di grading (*PSA*, *Beckett/BGS*, *CGC*, *SGC*, *GRAAD*, *AP*) sono nominate solo per indicare chi ha valutato una carta: non c'è alcuna affiliazione né approvazione da parte loro. Le custodie e le etichette mostrate nell'app sono illustrazioni stilizzate, non usano i loro loghi e non riproducono certificati né codici di verifica.

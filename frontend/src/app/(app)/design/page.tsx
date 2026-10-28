@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { ImmagineProdotto, SlabGradata } from "@/components/articolo";
 import { IconaCerca, IconaPiu } from "@/components/icone";
-import { TesseraPosizione } from "@/components/portafoglio";
+import { RigaPosizione, TesseraPosizione } from "@/components/portafoglio";
 import {
   Adesivo,
   Avviso,
@@ -82,7 +82,8 @@ function GradateESigillati() {
       <p className="mb-4 max-w-2xl text-sm text-tenue">
         Le carte gradate stanno dentro la custodia della società (etichetta con sigla, nome, codice
         e voto), senza effetto olografico. I prodotti sigillati si vedono interi, mai ritagliati. Le
-        etichette sono stilizzate: non sono i loghi ufficiali.
+        società di grading sono nominate solo per dire chi ha valutato la carta: le etichette sono
+        stilizzate, non usano i loro loghi e non c&apos;è alcuna affiliazione.
       </p>
       <div className="quadretti grid grid-cols-2 gap-5 rounded-pannello border border-linea bg-superficie p-5 sm:grid-cols-4">
         {SLAB_DI_PROVA.map((s) => (
@@ -121,6 +122,26 @@ function GradateESigillati() {
               costo: "60.00",
               valore: "80.00",
               profitto: "20.00",
+            })}
+          />
+        </ul>
+      )}
+      {carta.dati && prodotti.dati?.carte[2] && (
+        <ul className="mt-5 space-y-2">
+          <RigaPosizione
+            riga={rigaDiProva({
+              nome: carta.dati.nome,
+              codice: carta.dati.codice,
+              immagine_url: carta.dati.immagine_url,
+              grading: "PSA 10",
+            })}
+          />
+          <RigaPosizione
+            riga={rigaDiProva({
+              nome: prodotti.dati.carte[2].nome,
+              tipo: prodotti.dati.carte[2].tipo,
+              immagine_url: prodotti.dati.carte[2].immagine_url,
+              lingua: "ja",
             })}
           />
         </ul>
