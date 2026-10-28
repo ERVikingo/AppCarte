@@ -195,6 +195,9 @@ class Utente(Base):
     lingue_preferite: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     # Vuoto finché l'utente non ha finito il primo avvio: il frontend lo manda lì.
     onboarding_completato_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Ogni token porta questo numero: uscire o cambiare password lo aumenta e butta tutti i token
+    # emessi prima (altrimenti un JWT resterebbe valido fino alla scadenza).
+    versione_token: Mapped[int] = mapped_column(default=0, server_default="0")
 
     privacy: Mapped["ImpostazioniPrivacy"] = relationship(
         back_populates="utente", cascade="all, delete-orphan", uselist=False

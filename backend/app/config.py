@@ -48,3 +48,26 @@ def chiave_segreta() -> str:
             'per esempio con: python -c "import secrets; print(secrets.token_urlsafe(48))"'
         )
     return chiave
+
+
+def url_app() -> str:
+    """Indirizzo del sito (frontend), per i link nelle email."""
+    return os.environ.get("APP_URL", "http://localhost:3000").strip().rstrip("/")
+
+
+def in_sviluppo() -> bool:
+    return os.environ.get("ENVIRONMENT", "development").strip().lower() == "development"
+
+
+def impostazioni_smtp() -> dict | None:
+    """Server di posta per le email dell'app, oppure None se non è configurato."""
+    host = os.environ.get("SMTP_HOST", "").strip()
+    if not host:
+        return None
+    return {
+        "host": host,
+        "porta": int(os.environ.get("SMTP_PORT", "587")),
+        "utente": os.environ.get("SMTP_USER", "").strip() or None,
+        "password": os.environ.get("SMTP_PASSWORD", "") or None,
+        "mittente": os.environ.get("SMTP_FROM", "").strip() or "noreply@localhost",
+    }
