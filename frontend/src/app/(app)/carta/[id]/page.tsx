@@ -400,20 +400,27 @@ function TabellaCardTrader({ prezzi }: { prezzi: PrezzoRiga[] }) {
   );
 }
 
-/** Per ogni lingua: valore Near Mint di CardTrader a fianco della mediana degli annunci Vinted. */
-function Confronto({ carta, vinted }: { carta: CartaDettaglio; vinted: DettaglioVinted }) {
+/** Per ogni lingua: valore Near Mint di CardTrader a fianco della mediana degli annunci Vinted
+ * ed eBay. Lo scarto è quello di Vinted (il mercato più ampio); eBay si mostra accanto. */
+function Confronto({ carta }: { carta: CartaDettaglio }) {
   const euro = useSoldi();
   const cardtrader = new Map(righeNm(carta.prezzi).map((r) => [r.lingua, r]));
-  const perLingua = new Map(vinted.per_lingua.filter((l) => l.lingua).map((l) => [l.lingua, l]));
-  const lingue = [...new Set([...cardtrader.keys(), ...perLingua.keys()])] as string[];
+  const mediane = (d: DettaglioVinted | null) =>
+    new Map((d?.per_lingua ?? []).filter((l) => l.lingua).map((l) => [l.lingua, l]));
+  const perLingua = mediane(carta.vinted);
+  const perLinguaEbay = mediane(carta.ebay);
+  const lingue = [
+    ...new Set([...cardtrader.keys(), ...perLingua.keys(), ...perLinguaEbay.keys()]),
+  ] as string[];
   if (lingue.length === 0) return null;
 
   return (
-    <Pannello titolo="CardTrader vs Vinted">
+    <Pannello titolo="CardTrader, Vinted ed eBay">
       <ul className="space-y-3">
         {lingue.map((lingua) => {
           const ct = cardtrader.get(lingua);
           const v = perLingua.get(lingua);
+          const e = perLinguaEbay.get(lingua);
           const scarto = ct && v ? differenza(v.mediana, ct.valore) : null;
           return (
             <li key={lingua} className="flex items-center gap-3 text-sm">
@@ -422,6 +429,8 @@ function Confronto({ carta, vinted }: { carta: CartaDettaglio; vinted: Dettaglio
                 <span className="text-tenue">CT</span> {ct ? euro(ct.valore) : "—"}
                 <span className="mx-2 text-spento">·</span>
                 <span className="text-vinted">Vinted</span> {v ? euro(v.mediana) : "—"}
+                <span className="mx-2 text-spento">·</span>
+                <span className="text-tenue">eBay</span> {e ? euro(e.mediana) : "—"}
               </div>
               {scarto && (
                 <Etichetta tono={scarto.startsWith("-") ? "su" : "giu"}>{scarto}</Etichetta>
@@ -431,7 +440,8 @@ function Confronto({ carta, vinted }: { carta: CartaDettaglio; vinted: Dettaglio
         })}
       </ul>
       <p className="mt-4 text-[11px] text-spento">
-        Mediane Near Mint. Verde: su Vinted costa meno che su CardTrader.
+        CardTrader: valore Near Mint. Vinted ed eBay: mediana degli annunci in vendita. Verde: su
+        Vinted costa meno che su CardTrader.
       </p>
     </Pannello>
   );
@@ -448,7 +458,15 @@ const TONO_ABBINAMENTO: Record<string, "su" | "avviso" | "neutro" | "giu"> = {
   nome_diverso: "giu",
 };
 
-function ListaAnnunci({ annunci, tenue }: { annunci: AnnuncioVinted[]; tenue?: boolean }) {
+function ListaAnnunci({
+  annunci,
+  piattaforma,
+  tenue,
+}: {
+  annunci: AnnuncioVinted[];
+  piattaforma: Piattaforma;
+  tenue?: boolean;
+}) {
   const euro = useSoldi();
   return (
     <ul className="mt-4 divide-y divide-linea">
@@ -456,8 +474,15 @@ function ListaAnnunci({ annunci, tenue }: { annunci: AnnuncioVinted[]; tenue?: b
         const abbinamento = a.abbinamento ? ABBINAMENTI[a.abbinamento] : undefined;
         return (
           <li key={a.url} className="flex items-center gap-3 py-3">
-            <div className={classi("cifre titolo w-24 shrink-0 text-2xl", tenue && "text-tenue")}>
-              {euro(a.prezzo)}
+            <div className="w-24 shrink-0">
+              <div className={classi("cifre titolo text-2xl", tenue && "text-tenue")}>
+                {euro(a.prezzo)}
+              </div>
+              {a.spedizione !== null && (
+                <div className="cifre text-[11px] text-tenue">
+                  {a.spedizione > 0 ? `+ ${euro(a.spedizione)} sped.` : "sped. gratis"}
+                </div>
+              )}
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm">{a.titolo}</div>
@@ -476,6 +501,11 @@ function ListaAnnunci({ annunci, tenue }: { annunci: AnnuncioVinted[]; tenue?: b
                 )}
                 {a.lingua && <TagLingua lingua={etichettaLingua(a.lingua)} />}
                 {a.condizione && <Etichetta>{a.condizione}</Etichetta>}
+                {a.data && (
+                  <span className="text-[11px] text-spento">
+                    dal {new Date(a.data).toLocaleDateString("it-IT")}
+                  </span>
+                )}
                 {a.indizi.map((indizio) => (
                   <Etichetta key={indizio} tono="vinted">
                     {indizio}
@@ -487,8 +517,11 @@ function ListaAnnunci({ annunci, tenue }: { annunci: AnnuncioVinted[]; tenue?: b
               href={a.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-linea text-tenue transition hover:-rotate-12 hover:border-vinted hover:bg-vinted hover:text-white"
-              aria-label="Apri su Vinted"
+              className={classi(
+                "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-linea text-tenue transition hover:-rotate-12",
+                PIATTAFORME[piattaforma].pulsante,
+              )}
+              aria-label={`Apri su ${PIATTAFORME[piattaforma].nome}`}
             >
               <IconaEsterno className="h-4 w-4" />
             </a>
@@ -499,7 +532,35 @@ function ListaAnnunci({ annunci, tenue }: { annunci: AnnuncioVinted[]; tenue?: b
   );
 }
 
-function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
+type Piattaforma = "vinted" | "ebay";
+
+const PIATTAFORME: Record<
+  Piattaforma,
+  { nome: string; tono: "vinted" | "neutro"; pulsante: string; vuoto: string }
+> = {
+  vinted: {
+    nome: "Vinted.it",
+    tono: "vinted",
+    pulsante: "hover:border-vinted hover:bg-vinted hover:text-white",
+    vuoto: "Il pilota legge un set alla volta e solo le pagine più recenti del catalogo.",
+  },
+  ebay: {
+    nome: "eBay.it",
+    tono: "neutro",
+    pulsante: "hover:border-brand hover:bg-brand hover:text-su-brand",
+    vuoto:
+      "La raccolta eBay cerca un codice alla volta, entro il limite di chiamate del giorno. Sono annunci in vendita: le vendite concluse di eBay non sono disponibili.",
+  },
+};
+
+function SezioneAnnunci({
+  vinted,
+  piattaforma,
+}: {
+  vinted: DettaglioVinted;
+  piattaforma: Piattaforma;
+}) {
+  const info = PIATTAFORME[piattaforma];
   const euro = useSoldi();
   const r = vinted.riassunto;
   const scartati = Object.entries(vinted.scartati);
@@ -511,17 +572,18 @@ function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
     <Pannello
       titolo={
         <span className="flex items-center gap-2">
-          In vendita su Vinted.it
+          In vendita su {info.nome}
           <span className="font-mono normal-case tracking-normal">{vinted.codice}</span>
         </span>
       }
-      azione={<Etichetta tono="vinted">prezzi richiesti</Etichetta>}
+      azione={<Etichetta tono={info.tono}>prezzi richiesti</Etichetta>}
     >
       {!r ? (
         <Avviso>
           Nessun annuncio abbinato a questa stampa
-          {vinted.ultima_passata ? ` (ultima passata: ${dataOra(vinted.ultima_passata)})` : ""}. Il
-          pilota legge un set alla volta e solo le pagine più recenti del catalogo.
+          {vinted.ultima_passata
+            ? ` (ultima passata: ${dataOra(vinted.ultima_passata)})`
+            : ""}. {info.vuoto}
         </Avviso>
       ) : (
         <>
@@ -538,7 +600,7 @@ function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
               </div>
             ))}
           </div>
-          <ListaAnnunci annunci={vinted.annunci} />
+          <ListaAnnunci annunci={vinted.annunci} piattaforma={piattaforma} />
         </>
       )}
 
@@ -560,7 +622,7 @@ function SezioneVinted({ vinted }: { vinted: DettaglioVinted }) {
             Potrebbero essere questa stampa o un&apos;altra (Alternate Art, ristampe, promo…). Non
             entrano nei prezzi qui sopra né nel confronto con CardTrader.
           </p>
-          <ListaAnnunci annunci={vinted.incerti} tenue />
+          <ListaAnnunci annunci={vinted.incerti} piattaforma={piattaforma} tenue />
         </details>
       )}
     </Pannello>
@@ -810,15 +872,20 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
 
       {carta.tipo === "carta" && <AltreStampe carta={carta} />}
 
-      {carta.vinted && (
+      {(carta.vinted || carta.ebay) && (
         <div
           className={classi(
-            "grid gap-4",
-            carta.vinted.riassunto && "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
+            "grid grid-cols-1 items-start gap-4",
+            (carta.vinted?.riassunto || carta.ebay?.riassunto) &&
+              "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
           )}
         >
-          <SezioneVinted vinted={carta.vinted} />
-          {carta.vinted.riassunto && <Confronto carta={carta} vinted={carta.vinted} />}
+          {/* grid-cols-1 = minmax(0, 1fr): i titoli lunghi non allargano la colonna oltre la griglia */}
+          <div className="grid min-w-0 grid-cols-1 gap-4">
+            {carta.vinted && <SezioneAnnunci vinted={carta.vinted} piattaforma="vinted" />}
+            {carta.ebay && <SezioneAnnunci vinted={carta.ebay} piattaforma="ebay" />}
+          </div>
+          {(carta.vinted?.riassunto || carta.ebay?.riassunto) && <Confronto carta={carta} />}
         </div>
       )}
 

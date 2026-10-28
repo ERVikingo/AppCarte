@@ -72,6 +72,9 @@ export type AnnuncioVinted = {
   abbinamento: string | null;
   /** "giusto": il titolo ha il nome della carta; "altro": nomina un altro personaggio. */
   nome_nel_titolo: "giusto" | "altro" | null;
+  /** Spedizione e data: eBay le dice, Vinted no. */
+  spedizione: number | null;
+  data: string | null;
   url: string;
 };
 
@@ -114,6 +117,8 @@ export type CartaDettaglio = Omit<CartaInLista, "prezzi_nm" | "vinted"> & {
   storico_nm: PuntoStorico[];
   gradate: PrezzoGradata[];
   vinted: DettaglioVinted | null;
+  /** Annunci attivi di eBay.it: prezzi richiesti, non vendite concluse. */
+  ebay: DettaglioVinted | null;
 };
 
 export async function leggi<T>(percorso: string, segnale?: AbortSignal): Promise<T> {

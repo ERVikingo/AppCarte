@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.annunci_vinted import (
     carte_con_annunci,
+    dettaglio_ebay,
     dettaglio_vinted,
     riassunti_per_carta,
 )
@@ -339,6 +340,7 @@ def _scheda_carta(db: Session, carta_id: int) -> CartaDettaglio:
         for migliore in [max(righe, key=lambda r: r.n_offerte)]
     ]
 
+    con_annunci = bool(carta.codice) and carta.tipo == TIPO_CARTA
     return CartaDettaglio(
         id=carta.id,
         codice=carta.codice,
@@ -369,6 +371,7 @@ def _scheda_carta(db: Session, carta_id: int) -> CartaDettaglio:
         ],
         storico_nm=storico,
         gradate=_prezzi_gradate(db, carta),
-        # Gli annunci Vinted si abbinano per codice carta: i sigillati non ne hanno.
-        vinted=dettaglio_vinted(db, carta) if carta.codice and carta.tipo == TIPO_CARTA else None,
+        # Gli annunci Vinted ed eBay si abbinano per codice carta: i sigillati non ne hanno.
+        vinted=dettaglio_vinted(db, carta) if con_annunci else None,
+        ebay=dettaglio_ebay(db, carta) if con_annunci else None,
     )

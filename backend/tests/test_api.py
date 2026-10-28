@@ -361,8 +361,61 @@ def test_la_scheda_non_espone_utenti_ne_foto(client, con_vinted):
         "indizi",
         "abbinamento",
         "nome_nel_titolo",
+        "spedizione",
+        "data",
         "url",
     }
+
+
+def test_la_scheda_mostra_gli_annunci_ebay_separati_da_vinted(client, db, con_vinted):
+    from datetime import UTC, datetime
+
+    from app.db.modelli import Annuncio
+
+    kid = carta_per_codice(db, "OP01-051")
+    db.add_all(
+        [
+            Annuncio(
+                piattaforma="ebay_it",
+                id_esterno="e1",
+                stato="in_vendita",
+                titolo="Kid op01-051 eng",
+                url="https://www.ebay.it/itm/e1",
+                prezzo=Decimal("12.00"),
+                spedizione=Decimal("4.50"),
+                lingua="en",
+                codice_estratto="OP01-051",
+                carta=kid,
+                abbinamento="presunta",
+                data_evento=datetime(2026, 10, 20, tzinfo=UTC),
+            ),
+            Annuncio(
+                piattaforma="ebay_it",
+                id_esterno="e2",
+                stato="in_vendita",
+                titolo="Kid op01-051 PSA 10",
+                url="https://www.ebay.it/itm/e2",
+                prezzo=Decimal("90.00"),
+                codice_estratto="OP01-051",
+                scartato_motivo="gradata",
+            ),
+        ]
+    )
+    db.commit()
+    lista = client.get("/api/carte", params={"q": "OP01-051"}).json()["carte"]
+    carta = next(c for c in lista if c["codice"] == "OP01-051")
+    scheda = client.get(f"/api/carte/{carta['id']}").json()
+
+    ebay = scheda["ebay"]
+    assert ebay["riassunto"]["n_annunci"] == 1
+    assert ebay["scartati"] == {"gradata": 1}
+    (annuncio,) = ebay["annunci"]
+    assert (annuncio["prezzo"], annuncio["spedizione"]) == (12.0, 4.5)
+    assert annuncio["data"].startswith("2026-10-20")
+    assert annuncio["url"] == "https://www.ebay.it/itm/e1"
+    # gli annunci eBay non finiscono nel pannello Vinted, e viceversa
+    assert all("ebay.it" not in a["url"] for a in scheda["vinted"]["annunci"])
+    assert scheda["vinted"]["riassunto"]["n_annunci"] == 2
 
 
 def test_prima_gli_annunci_con_il_nome_giusto(client, db):
