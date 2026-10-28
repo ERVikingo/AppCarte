@@ -345,6 +345,30 @@ class Vendita(Base):
     posizione: Mapped[PosizionePortafoglio] = relationship(back_populates="vendite")
 
 
+class DesiderioWishlist(Base):
+    """Una carta che l'utente vuole, con il prezzo a cui la comprerebbe.
+
+    `lingua` vuota = qualsiasi lingua (vale la più economica); `condizione` vuota = Near Mint.
+    """
+
+    __tablename__ = "wishlist"
+    __table_args__ = (
+        CheckConstraint("prezzo_target IS NULL OR prezzo_target >= 0", name="target_positivo"),
+        Index("ix_wishlist_utente", "utente_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    utente_id: Mapped[int] = mapped_column(ForeignKey("utenti.id", ondelete="CASCADE"))
+    carta_id: Mapped[int] = mapped_column(ForeignKey("carte.id"))
+    lingua: Mapped[str | None] = mapped_column(String(10))
+    condizione: Mapped[str | None] = mapped_column(String(10))
+    prezzo_target: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    note: Mapped[str | None] = mapped_column(Text)
+    creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    carta: Mapped[Carta] = relationship()
+
+
 class RicercaVinted(Base):
     """Quando un codice carta è stato cercato su Vinted l'ultima volta (scansione per codice).
 

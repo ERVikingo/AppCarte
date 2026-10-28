@@ -31,7 +31,7 @@ const VOCI: Voce[] = [
   { href: "/", testo: "Dashboard", breve: "Home", icona: IconaDashboard },
   { href: "/carte", testo: "Catalogo", breve: "Cerca", icona: IconaCarte },
   { href: "/portafoglio", testo: "Portafoglio", icona: IconaPortafoglio },
-  { href: "/wishlist", testo: "Wishlist", icona: IconaStella, presto: true },
+  { href: "/wishlist", testo: "Wishlist", icona: IconaStella },
   { href: "/fiera", testo: "Fiera", icona: IconaFiera, presto: true },
 ];
 

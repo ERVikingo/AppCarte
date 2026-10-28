@@ -50,7 +50,15 @@ export function TestaPagina({
  * Le pagine del portafoglio servono solo a chi ha fatto l'accesso: agli ospiti si mostra un
  * invito, mentre la sessione si verifica un segnaposto.
  */
-export function SoloConAccesso({ prossima, children }: { prossima: string; children: ReactNode }) {
+export function SoloConAccesso({
+  prossima,
+  messaggio = "Il portafoglio è tuo e resta privato: accedi per vedere quanto valgono le tue carte.",
+  children,
+}: {
+  prossima: string;
+  messaggio?: string;
+  children: ReactNode;
+}) {
   const { fase } = useSessione();
   if (fase === "verifica") return <Segnaposto className="h-96" />;
   if (fase === "ospite") {
@@ -58,9 +66,7 @@ export function SoloConAccesso({ prossima, children }: { prossima: string; child
       <Pannello className="quadretti mx-auto max-w-xl text-center">
         <IllustrazioneCarte />
         <h2 className="font-pennarello mt-4 text-xl text-cielo">Serve un account</h2>
-        <p className="mx-auto mt-2 max-w-sm text-sm text-tenue">
-          Il portafoglio è tuo e resta privato: accedi per vedere quanto valgono le tue carte.
-        </p>
+        <p className="mx-auto mt-2 max-w-sm text-sm text-tenue">{messaggio}</p>
         <div className="mt-6 flex justify-center gap-2">
           <Link
             href={`/accedi?prossima=${encodeURIComponent(prossima)}`}
@@ -199,7 +205,14 @@ export function ErroreConRiprova({ errore, onRiprova }: { errore: string; onRipr
  * "+ Aggiungi al portafoglio" della scheda carta. Su telefono resta fisso sopra la barra in
  * basso; a chi non ha fatto l'accesso chiede prima di accedere.
  */
-export function AggiungiAlPortafoglio({ cartaId }: { cartaId: number }) {
+export function AggiungiAlPortafoglio({
+  cartaId,
+  accanto,
+}: {
+  cartaId: number;
+  /** Un pulsante da mettere a sinistra, nella stessa barra (la stella della wishlist). */
+  accanto?: ReactNode;
+}) {
   const { fase } = useSessione();
   const destinazione = `/portafoglio/nuovo?carta=${cartaId}`;
   const href =
@@ -207,10 +220,11 @@ export function AggiungiAlPortafoglio({ cartaId }: { cartaId: number }) {
   return (
     <>
       <div className="h-16 lg:hidden" aria-hidden />
-      <div className="fixed inset-x-3 bottom-24 z-20 lg:static">
+      <div className="fixed inset-x-3 bottom-24 z-20 flex gap-2 lg:static">
+        {accanto}
         <Link
           href={href}
-          className="flex items-center justify-center gap-2 rounded-2xl border-2 border-ombra bg-brand py-3.5 text-base font-extrabold text-su-brand shadow-[4px_4px_0_0_var(--ombra)] transition hover:-translate-y-0.5 lg:inline-flex lg:rounded-full lg:px-7"
+          className="flex flex-1 items-center justify-center gap-2 rounded-2xl border-2 border-ombra bg-brand py-3.5 text-base font-extrabold text-su-brand shadow-[4px_4px_0_0_var(--ombra)] transition hover:-translate-y-0.5 lg:inline-flex lg:flex-none lg:rounded-full lg:px-7"
         >
           + Aggiungi al portafoglio
         </Link>

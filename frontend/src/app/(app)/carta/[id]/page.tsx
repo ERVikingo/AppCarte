@@ -6,6 +6,7 @@ import { type CSSProperties, Suspense, useState } from "react";
 import { CartaOlografica } from "@/components/CartaOlografica";
 import { IconaEsterno, IconaIndietro } from "@/components/icone";
 import { AggiungiAlPortafoglio } from "@/components/portafoglio";
+import { PulsanteWishlist } from "@/components/wishlist";
 import {
   Adesivo,
   Avviso,
@@ -299,7 +300,16 @@ function Intestazione({
         </>
       )}
 
-      <AggiungiAlPortafoglio cartaId={carta.id} />
+      <AggiungiAlPortafoglio
+        cartaId={carta.id}
+        accanto={
+          <PulsanteWishlist
+            cartaId={carta.id}
+            nome={carta.nome}
+            prezzoOggi={riga?.mediana ?? null}
+          />
+        }
+      />
     </div>
   );
 }

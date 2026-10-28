@@ -351,6 +351,13 @@ class Regole:
     def gioco_attivo(self, codice: str) -> bool:
         return self._by_gioco[codice].attivo
 
+    def lingue_del_gioco(self, gioco: str) -> list[str]:
+        """Codici delle lingue in cui il gioco esiste (tutte le lingue attive se non è indicato)."""
+        voce = self._by_gioco.get(gioco)
+        if voce is not None and voce.lingue:
+            return list(voce.lingue)
+        return [v.codice for v in self.lingue if v.attiva]
+
     def lingua_del_gioco(self, gioco: str, lingua: str) -> bool:
         """True se il gioco esiste in quella lingua (o se il gioco non ha un elenco di lingue)."""
         voce = self._by_gioco.get(gioco)

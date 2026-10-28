@@ -9,6 +9,7 @@ from app.api.carte import router as router_carte
 from app.api.portafoglio import router as router_portafoglio
 from app.api.portafoglio_csv import router as router_portafoglio_csv
 from app.api.ubicazioni import router as router_ubicazioni
+from app.api.wishlist import router as router_wishlist
 
 app = FastAPI(title="TCG Portfolio Tracker")
 
@@ -31,6 +32,7 @@ app.include_router(router_foto)
 app.include_router(router_portafoglio)
 app.include_router(router_portafoglio_csv)
 app.include_router(router_ubicazioni)
+app.include_router(router_wishlist)
 
 
 @app.get("/health")
