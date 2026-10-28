@@ -82,7 +82,10 @@ _MOTIVI: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             r"\b(sleeves?|bustine protettive|playmat|tappetino|raccoglitore|classificatore|album|"
             r"binder|portfolio|toploader|dadi|dice|gettoni|shikishi|quadro|poster|peluche|"
-            r"action figure|figure|gadget|panel)\b"
+            r"action figure|figure|gadget|panel)\b|"
+            # Custodie con l'immagine della carta ("Custodia con Artwork Esteso per Carte"): non
+            # sono carte. "in custodia rigida" accanto a una carta vera non deve scartarla
+            r"\bcustodi[ae]\s+(?:\w+\s+){0,2}(?:estes[aeio]|per carte)\b"
         ),
     ),
     (

@@ -155,7 +155,7 @@ python -m scripts.ebay_annunci --stato             # quanta parte del catalogo �
 - Token dell'applicazione (OAuth "client credentials"), rinnovato da solo.
 - Una ricerca per codice carta (`one piece OP01-051`) sul marketplace `EBAY_IT`, con i filtri Italia:
   prezzo fisso (niente aste), spedizione verso l'Italia, oggetto in Italia, prezzi in euro.
-- **Limite di chiamate**: si ferma da solo a `EBAY_CHIAMATE_AL_GIORNO` (default 4.000, il limite
+- **Limite di chiamate**: si ferma da solo a `EBAY_CHIAMATE_AL_GIORNO` (default 2.500, il limite
   iniziale di eBay è 5.000). Il conteggio sta su Redis (o in memoria) e riparte ogni giorno. Il giro
   dopo riprende dal codice successivo: prima i codici mai cercati dal più caro, poi quelli cercati
   da più tempo (almeno 2 giorni fa).

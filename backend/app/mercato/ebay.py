@@ -60,7 +60,7 @@ ANNUNCI_PER_PAGINA = 200  # il massimo di eBay
 PAGINE_PER_CODICE = 2  # un codice ha di rado più di 200 annunci
 CODICI_PER_GIRO = 1000
 GIORNI_PRIMA_DI_RIFARE = 2
-CHIAMATE_AL_GIORNO = 4000  # sotto il limite iniziale di eBay (5.000)
+CHIAMATE_AL_GIORNO = 2500  # ben sotto il limite iniziale di eBay (5.000)
 
 # Solo prezzo fisso, spedizione verso l'Italia, oggetto che si trova in Italia, prezzo in euro.
 FILTRI_ITALIA = (
