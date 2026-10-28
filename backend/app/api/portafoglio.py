@@ -699,6 +699,9 @@ class VenditaRegistrata(BaseModel):
     carta_id: int
     codice: str
     nome: str
+    tipo: str = TIPO_CARTA  # carta, oppure bustina, box, case, tin, mazzo
+    grading: str | None = None  # "PSA 9" se era una carta gradata
+    immagine_url: str | None = None
     lingua: str
     condizione: str | None
     quantita: int
@@ -733,6 +736,9 @@ def _vendita_registrata(vendita: Vendita, esito: EsitoVendita) -> VenditaRegistr
         carta_id=posizione.carta_id,
         codice=posizione.carta.codice,
         nome=posizione.carta.nome,
+        tipo=posizione.carta.tipo,
+        grading=_etichetta_grading(posizione),
+        immagine_url=posizione.carta.immagine_url,
         lingua=posizione.lingua,
         condizione=posizione.condizione,
         quantita=vendita.quantita,
@@ -792,13 +798,19 @@ def registra_vendita(
 @router.get("/vendite", response_model=RiepilogoVendite)
 def elenco_vendite(
     utente: Annotated[Utente, Depends(utente_corrente)],
+    acquisto_id: Annotated[
+        int | None, Query(description="solo le vendite di questo acquisto")
+    ] = None,
     db: Session = Depends(get_db),
 ):
     """Vendite dell'utente, con il profitto realizzato di ognuna e in totale."""
+    filtro = [PosizionePortafoglio.utente_id == utente.id]
+    if acquisto_id is not None:
+        filtro.append(PosizionePortafoglio.id == acquisto_id)
     vendite = db.scalars(
         select(Vendita)
         .join(Vendita.posizione)
-        .where(PosizionePortafoglio.utente_id == utente.id)
+        .where(*filtro)
         .options(joinedload(Vendita.posizione).joinedload(PosizionePortafoglio.carta))
         .order_by(Vendita.data_vendita.desc(), Vendita.id.desc())
     ).unique()

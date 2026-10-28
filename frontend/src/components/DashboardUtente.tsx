@@ -257,7 +257,7 @@ function Realizzato() {
       </div>
       <p className="mt-1 text-xs opacity-70">
         {!dati || dati.n_vendite === 0
-          ? "Nessuna vendita registrata: le registri presto dal dettaglio di una carta."
+          ? "Nessuna vendita registrata: la registri dal dettaglio di un acquisto."
           : `${dati.n_vendite} vendit${dati.n_vendite === 1 ? "a" : "e"}, tolti costo e spese.`}
       </p>
     </Pannello>

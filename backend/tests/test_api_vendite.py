@@ -235,3 +235,58 @@ def test_non_si_annulla_la_vendita_di_un_altro_utente(client, db):
     risposta = client.delete(f"/api/portafoglio/vendite/{vendita['id']}", headers=_intestazione(io))
 
     assert risposta.status_code == 404
+
+
+def test_l_elenco_si_puo_limitare_a_un_acquisto(client, db):
+    utente = _utente(db)
+    uno = _acquisto(db, utente)
+    due = _acquisto(db, utente, quantita=2, costo_unitario=Decimal("3.00"), spese=Decimal("0"))
+    _registra(client, utente, uno)
+    _registra(client, utente, due, quantita=1, prezzo_unitario="5.00", spese="0")
+
+    solo_uno = client.get(
+        "/api/portafoglio/vendite", params={"acquisto_id": uno.id}, headers=_intestazione(utente)
+    ).json()
+    assert solo_uno["n_vendite"] == 1 and solo_uno["vendite"][0]["acquisto_id"] == uno.id
+    assert Decimal(solo_uno["profitto_realizzato"]) == Decimal("13.00")
+
+    tutte = client.get("/api/portafoglio/vendite", headers=_intestazione(utente)).json()
+    assert tutte["n_vendite"] == 2
+
+
+def test_il_filtro_per_acquisto_non_mostra_le_vendite_di_altri(client, db):
+    mio, altro = _utente(db), _utente(db, "b@example.com")
+    posizione_altro = _acquisto(db, altro)
+    _registra(client, altro, posizione_altro)
+    dati = client.get(
+        "/api/portafoglio/vendite",
+        params={"acquisto_id": posizione_altro.id},
+        headers=_intestazione(mio),
+    ).json()
+    assert dati["n_vendite"] == 0 and dati["vendite"] == []
+
+
+def test_la_vendita_dice_se_era_gradata_o_sigillata(client, db):
+    utente = _utente(db)
+    gradata = _acquisto(db, utente, condizione=None, societa_grading="PSA", voto=Decimal("9"))
+    sigillata_carta = Carta(
+        set_carte=db.query(Carta).one().set_carte, codice="", nome="Booster Box", tipo="box"
+    )
+    db.add(sigillata_carta)
+    db.commit()
+    sigillato = PosizionePortafoglio(
+        utente_id=utente.id,
+        carta_id=sigillata_carta.id,
+        quantita=2,
+        lingua="ja",
+        costo_unitario=Decimal("60.00"),
+        spese=Decimal("0"),
+    )
+    db.add(sigillato)
+    db.commit()
+
+    a = _registra(client, utente, gradata, quantita=1).json()
+    b = _registra(client, utente, sigillato, quantita=1).json()
+
+    assert (a["tipo"], a["grading"]) == ("carta", "PSA 9")
+    assert (b["tipo"], b["grading"]) == ("box", None)
