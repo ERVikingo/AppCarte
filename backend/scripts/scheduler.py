@@ -1,5 +1,7 @@
 """Processo che resta acceso ed esegue il lavoro giornaliero all'ora stabilita.
 
+Dopo l'import dei prezzi controlla le soglie della wishlist e manda gli avvisi di prezzo.
+
     python -m scripts.scheduler
 
 Configurazione (nel file .env o nell'ambiente):
@@ -31,6 +33,7 @@ from apscheduler.triggers.cron import CronTrigger
 from app.config import RADICE_PROGETTO  # noqa: F401  (carica il file .env)
 from app.lavori.import_giornaliero import esegui_da_ambiente
 from app.mercato import vinted
+from app.notifiche import avvisi
 
 log = logging.getLogger("scheduler")
 
@@ -56,6 +59,16 @@ def lavoro() -> None:
         return
     if not esito.ok and esito.eseguito:
         log.warning("Import giornaliero finito con errori su: %s", ", ".join(esito.errori))
+    if esito.eseguito:
+        lavoro_avvisi()
+
+
+def lavoro_avvisi() -> None:
+    """Con i prezzi nuovi: avvisa chi ha carte della wishlist sotto il prezzo target."""
+    try:
+        avvisi.esegui_da_ambiente()
+    except Exception:
+        log.exception("Controllo degli avvisi di prezzo fallito: riprovo domani")
 
 
 def lavoro_vinted() -> None:

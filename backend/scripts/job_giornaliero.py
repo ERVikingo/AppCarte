@@ -11,6 +11,7 @@ import logging
 import sys
 
 from app.lavori.import_giornaliero import esegui_da_ambiente
+from app.notifiche import avvisi
 
 
 def main() -> int:
@@ -18,6 +19,7 @@ def main() -> int:
     esito = esegui_da_ambiente()
     if not esito.eseguito:
         return 0  # un'altra esecuzione è già in corso: non è un errore
+    avvisi.esegui_da_ambiente()  # con i prezzi nuovi, gli avvisi della wishlist
     return 0 if esito.ok else 1
 
 

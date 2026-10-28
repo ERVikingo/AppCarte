@@ -14,7 +14,9 @@ import {
   IconaStella,
 } from "./icone";
 import { MarchioLogo } from "./Logo";
+import { registraServiceWorker } from "@/lib/notifiche";
 import { useSessione } from "@/lib/sessione";
+import { Campanella } from "./Campanella";
 import { MenuProfilo } from "./MenuProfilo";
 import { classi } from "./ui";
 
@@ -172,10 +174,19 @@ function ControlloPrimoAvvio() {
   return null;
 }
 
+/** Il service worker mostra le notifiche push anche a sito chiuso (public/sw.js). */
+function ServiceWorker() {
+  useEffect(() => {
+    registraServiceWorker()?.catch(() => null);
+  }, []);
+  return null;
+}
+
 export function Guscio({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-full">
       <ControlloPrimoAvvio />
+      <ServiceWorker />
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-linea bg-superficie px-4 py-6 lg:flex">
         <div className="px-2">
           <Logo />
@@ -196,6 +207,7 @@ export function Guscio({ children }: { children: ReactNode }) {
           </div>
           <div className="flex items-center gap-2">
             <InvitoAccesso />
+            <Campanella />
             <MenuProfilo />
           </div>
         </header>

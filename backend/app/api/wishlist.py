@@ -6,7 +6,7 @@ recente per carta, lingua e condizione. Con "qualsiasi lingua" vale la più econ
 lingue in cui il gioco esiste. Tutte le API richiedono l'accesso e vedono solo la wishlist
 dell'utente che fa la richiesta.
 
-Mancano ancora gli avvisi quando il prezzo scende sotto il target (card "Alert di prezzo").
+Gli avvisi quando il prezzo scende sotto il target li manda app/notifiche/avvisi.py.
 """
 
 from datetime import date, datetime
@@ -236,7 +236,11 @@ def modifica(
             status.HTTP_409_CONFLICT,
             "Questa carta è già nella wishlist con la stessa lingua e condizione.",
         )
-    for campo, valore in dati.model_dump().items():
+    nuovi = dati.model_dump()
+    if any(getattr(voce, c) != nuovi[c] for c in ("lingua", "condizione", "prezzo_target")):
+        # Cambia la soglia: il prossimo controllo avvisa di nuovo se ci si è sotto.
+        voce.avvisato_il = voce.prezzo_avvisato = None
+    for campo, valore in nuovi.items():
         setattr(voce, campo, valore)
     db.commit()
     db.refresh(voce)
