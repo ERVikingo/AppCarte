@@ -6,6 +6,7 @@ Il catalogo e i prezzi sono pubblici di proposito: sono gli stessi per tutti.
 """
 
 import re
+import secrets
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -24,7 +25,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.carte import get_db
-from app.db.modelli import Gioco, ImpostazioniPrivacy, Utente
+from app.db.modelli import FotoProfilo, Gioco, ImpostazioniPrivacy, Utente
+from app.foto_profilo import MAX_BYTE, TIPO_USCITA, FotoNonValida, prepara
 from app.limite import Contatori, get_contatori, secondi_di_attesa
 from app.posta import InviaReset, get_invia_reset
 from app.sicurezza import (
@@ -38,6 +40,11 @@ from app.sicurezza import (
 )
 
 router = APIRouter(prefix="/api/accesso", tags=["accesso"])
+# Le foto profilo si leggono senza token (un <img> non può mandarlo): l'indirizzo è casuale.
+router_foto = APIRouter(prefix="/api/foto", tags=["accesso"])
+
+MIN_CARATTERI_NOME = 2
+MAX_CARATTERI_NOME = 30
 
 # Limiti ai tentativi. Si contano i tentativi falliti di accesso per coppia email+IP (poco, così
 # chi sbaglia da solo si blocca presto ma nessuno può chiudere fuori un altro da un altro IP),
@@ -138,6 +145,26 @@ class Profilo(BaseModel):
     lingue: list[str]
     privacy: Privacy
     onboarding_completato: bool
+    # Percorso dell'immagine sul backend (es. /api/foto/abc...), oppure None se non c'è.
+    foto_url: str | None = None
+
+
+class DatiNome(BaseModel):
+    """Il nome che si vede nell'app (il "nickname")."""
+
+    nome: str
+
+    @field_validator("nome")
+    @classmethod
+    def _nome(cls, nome: str) -> str:
+        nome = " ".join(nome.split())  # niente spazi doppi o a capo
+        if len(nome) < MIN_CARATTERI_NOME:
+            raise ValueError(f"Il nickname deve avere almeno {MIN_CARATTERI_NOME} caratteri.")
+        if len(nome) > MAX_CARATTERI_NOME:
+            raise ValueError(f"Il nickname può avere al massimo {MAX_CARATTERI_NOME} caratteri.")
+        if any(not c.isprintable() for c in nome):
+            raise ValueError("Il nickname contiene caratteri non validi.")
+        return nome
 
 
 class RispostaAccesso(BaseModel):
@@ -159,6 +186,7 @@ def _profilo(utente: Utente) -> Profilo:
             portafoglio_visibile=p.portafoglio_visibile if p else False,
         ),
         onboarding_completato=utente.onboarding_completato_il is not None,
+        foto_url=f"/api/foto/{utente.foto.chiave}" if utente.foto else None,
     )
 
 
@@ -374,3 +402,68 @@ def aggiorna_privacy(
     db.commit()
     db.refresh(utente)
     return _profilo(utente)
+
+
+@router.put("/io/nome", response_model=Profilo)
+def cambia_nome(
+    dati: DatiNome,
+    utente: Utente = Depends(utente_corrente),
+    db: Session = Depends(get_db),
+):
+    utente.nome = dati.nome
+    db.commit()
+    db.refresh(utente)
+    return _profilo(utente)
+
+
+@router.put("/io/foto", response_model=Profilo)
+async def carica_foto(
+    richiesta: Request,
+    utente: Utente = Depends(utente_corrente),
+    db: Session = Depends(get_db),
+):
+    """La foto arriva come corpo della richiesta (i byte dell'immagine), come l'import CSV."""
+    dichiarata = richiesta.headers.get("content-length")
+    if dichiarata and dichiarata.isdigit() and int(dichiarata) > MAX_BYTE:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, "La foto è troppo pesante (massimo 5 MB)."
+        )
+    try:
+        pronta = prepara(await richiesta.body())
+    except FotoNonValida as errore:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(errore)) from None
+
+    # Chiave nuova a ogni foto: l'indirizzo vecchio smette di funzionare e i browser non
+    # mostrano la foto precedente rimasta in cache.
+    chiave = secrets.token_urlsafe(24)
+    if utente.foto is None:
+        utente.foto = FotoProfilo(chiave=chiave, tipo=TIPO_USCITA, contenuto=pronta)
+    else:
+        utente.foto.chiave = chiave
+        utente.foto.tipo = TIPO_USCITA
+        utente.foto.contenuto = pronta
+    db.commit()
+    db.refresh(utente)
+    return _profilo(utente)
+
+
+@router.delete("/io/foto", response_model=Profilo)
+def togli_foto(utente: Utente = Depends(utente_corrente), db: Session = Depends(get_db)):
+    if utente.foto is not None:
+        db.delete(utente.foto)
+        db.commit()
+        db.refresh(utente)
+    return _profilo(utente)
+
+
+@router_foto.get("/{chiave}")
+def foto(chiave: str, db: Session = Depends(get_db)):
+    trovata = db.scalar(select(FotoProfilo).where(FotoProfilo.chiave == chiave))
+    if trovata is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Foto non trovata.")
+    return Response(
+        content=trovata.contenuto,
+        media_type=trovata.tipo,
+        # La chiave cambia a ogni foto: questo indirizzo non cambierà mai contenuto.
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )

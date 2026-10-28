@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.accesso import router as router_accesso
+from app.api.accesso import router_foto
 from app.api.carte import router as router_carte
 from app.api.portafoglio import router as router_portafoglio
 from app.api.portafoglio_csv import router as router_portafoglio_csv
@@ -26,6 +27,7 @@ app.add_middleware(
 
 app.include_router(router_carte)
 app.include_router(router_accesso)
+app.include_router(router_foto)
 app.include_router(router_portafoglio)
 app.include_router(router_portafoglio_csv)
 app.include_router(router_ubicazioni)

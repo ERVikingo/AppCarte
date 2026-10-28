@@ -2,11 +2,26 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
+import { Avatar } from "@/components/Avatar";
 import { SoloConAccesso, TestaPagina, ordine } from "@/components/portafoglio";
 import { Avviso, classi } from "@/components/ui";
 import { type Tema, VALUTE, usePreferenze } from "@/lib/preferenze";
-import { ErroreAccesso, type Privacy, aggiornaPrivacy, esci, useSessione } from "@/lib/sessione";
+import {
+  ErroreAccesso,
+  type Privacy,
+  type Profilo,
+  aggiornaPrivacy,
+  cambiaNome,
+  caricaFoto,
+  esci,
+  nomeVisibile,
+  togliFoto,
+  useSessione,
+} from "@/lib/sessione";
+
+const MIN_NOME = 2;
+const MAX_NOME = 30;
 
 const TEMI: { valore: Tema; testo: string }[] = [
   { valore: "dark", testo: "Scuro" },
@@ -77,6 +92,167 @@ function Interruttore({
   );
 }
 
+/** Foto (clic per cambiarla) e nickname modificabile. */
+function Identita({ utente }: { utente: Profilo }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [fotoInCorso, setFotoInCorso] = useState(false);
+  const [nome, setNome] = useState(nomeVisibile(utente));
+  const [nomeInCorso, setNomeInCorso] = useState(false);
+  const [salvato, setSalvato] = useState(false);
+  const [errore, setErrore] = useState<string | null>(null);
+
+  const pulito = nome.trim().replace(/\s+/g, " ");
+  const cambiato = pulito !== nomeVisibile(utente);
+  const nomeValido = pulito.length >= MIN_NOME && pulito.length <= MAX_NOME;
+
+  async function sceltaFoto(evento: ChangeEvent<HTMLInputElement>) {
+    const file = evento.target.files?.[0];
+    evento.target.value = ""; // così si può riscegliere lo stesso file
+    if (!file) return;
+    setFotoInCorso(true);
+    setErrore(null);
+    try {
+      await caricaFoto(file);
+    } catch (e) {
+      setErrore(e instanceof ErroreAccesso ? e.message : "Non sono riuscito a caricare la foto.");
+    } finally {
+      setFotoInCorso(false);
+    }
+  }
+
+  async function rimuoviFoto() {
+    setFotoInCorso(true);
+    setErrore(null);
+    try {
+      await togliFoto();
+    } catch (e) {
+      setErrore(e instanceof ErroreAccesso ? e.message : "Non sono riuscito a togliere la foto.");
+    } finally {
+      setFotoInCorso(false);
+    }
+  }
+
+  async function salvaNome(evento: FormEvent) {
+    evento.preventDefault();
+    if (!cambiato || !nomeValido) return;
+    setNomeInCorso(true);
+    setErrore(null);
+    try {
+      const profilo = await cambiaNome(pulito);
+      setNome(nomeVisibile(profilo));
+      setSalvato(true);
+      setTimeout(() => setSalvato(false), 2500);
+    } catch (e) {
+      setErrore(
+        e instanceof ErroreAccesso ? e.message : "Non sono riuscito a salvare il nickname.",
+      );
+    } finally {
+      setNomeInCorso(false);
+    }
+  }
+
+  return (
+    <div className="entra flex flex-col gap-5 sm:flex-row sm:flex-wrap sm:items-center">
+      <div className="flex items-center gap-4 sm:block">
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          disabled={fotoInCorso}
+          aria-label="Cambia la foto profilo"
+          className="group relative -rotate-3 transition hover:rotate-0 disabled:pointer-events-none"
+        >
+          <Avatar
+            utente={utente}
+            className="h-24 w-24 rounded-3xl shadow-[4px_4px_0_0_var(--ombra)]"
+            testo="text-4xl"
+          />
+          <span
+            className={classi(
+              "absolute inset-0 flex items-center justify-center rounded-3xl bg-black/55 text-xs font-bold text-white transition",
+              fotoInCorso
+                ? "opacity-100"
+                : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
+            )}
+          >
+            {fotoInCorso ? (
+              <span className="h-6 w-6 animate-spin rounded-full border-2 border-white border-t-transparent" />
+            ) : (
+              "Cambia"
+            )}
+          </span>
+        </button>
+        <input
+          ref={input}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          className="hidden"
+          onChange={sceltaFoto}
+        />
+        <div className="flex flex-col gap-1 sm:mt-3 sm:flex-row sm:justify-center sm:gap-3">
+          <button
+            type="button"
+            onClick={() => input.current?.click()}
+            disabled={fotoInCorso}
+            className="text-left text-xs font-semibold text-tenue underline-offset-4 hover:text-testo hover:underline sm:hidden"
+          >
+            {utente.foto_url ? "Cambia foto" : "Aggiungi una foto"}
+          </button>
+          {utente.foto_url && (
+            <button
+              type="button"
+              onClick={rimuoviFoto}
+              disabled={fotoInCorso}
+              className="text-left text-xs font-semibold text-tenue underline-offset-4 hover:text-giu hover:underline"
+            >
+              Togli foto
+            </button>
+          )}
+        </div>
+      </div>
+
+      <form onSubmit={salvaNome} className="min-w-0 flex-1">
+        <label
+          htmlFor="nickname"
+          className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue"
+        >
+          Nickname
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="nickname"
+            value={nome}
+            onChange={(e) => {
+              setNome(e.target.value);
+              setSalvato(false);
+            }}
+            maxLength={MAX_NOME + 10}
+            autoComplete="nickname"
+            className="min-w-0 flex-1 rounded-full border border-linea bg-superficie-2 px-4 py-2.5 text-sm font-semibold text-testo outline-none focus:border-brand focus:ring-4 focus:ring-brand-tenue"
+          />
+          <button
+            type="submit"
+            disabled={!cambiato || !nomeValido || nomeInCorso}
+            className="rounded-full border-2 border-ombra bg-brand px-4 text-sm font-bold text-su-brand shadow-[2px_2px_0_0_var(--ombra)] transition disabled:border-linea disabled:bg-superficie-2 disabled:text-spento disabled:shadow-none"
+          >
+            {nomeInCorso ? "…" : salvato ? "Salvato ✓" : "Salva"}
+          </button>
+        </div>
+        <p className={classi("mt-1.5 px-4 text-[11px]", nomeValido ? "text-spento" : "text-giu")}>
+          {nomeValido
+            ? `${utente.email} · il nickname è quello che vedono gli altri`
+            : `Da ${MIN_NOME} a ${MAX_NOME} caratteri.`}
+        </p>
+      </form>
+
+      {errore && (
+        <div role="alert" className="sm:basis-full">
+          <Avviso tono="errore">{errore}</Avviso>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Impostazioni() {
   const router = useRouter();
   const { utente } = useSessione();
@@ -84,7 +260,6 @@ function Impostazioni() {
   const [inCorso, setInCorso] = useState<keyof Privacy | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
   if (!utente) return null;
-  const nome = utente.nome ?? utente.email.split("@")[0];
 
   async function cambiaPrivacy(campo: keyof Privacy, valore: boolean) {
     if (!utente) return;
@@ -101,15 +276,7 @@ function Impostazioni() {
 
   return (
     <div className="space-y-7">
-      <div className="entra flex items-center gap-4">
-        <span className="grana titolo flex h-16 w-16 -rotate-3 items-center justify-center rounded-2xl border-2 border-ombra bg-rosa text-2xl text-[#111]">
-          {nome[0].toUpperCase()}
-        </span>
-        <div className="min-w-0">
-          <div className="truncate text-xl font-bold">{nome}</div>
-          <div className="truncate text-sm text-tenue">{utente.email}</div>
-        </div>
-      </div>
+      <Identita utente={utente} />
 
       <div className="entra" style={ordine(1)}>
         <Sezione titolo="Tema">

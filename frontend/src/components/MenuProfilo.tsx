@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Tema, VALUTE, usePreferenze } from "@/lib/preferenze";
 import { esci, useSessione } from "@/lib/sessione";
 import { IconaLuna, IconaSole } from "./icone";
+import { Avatar } from "./Avatar";
 import { Adesivo, classi } from "./ui";
 
 const TEMI: { valore: Tema; testo: string }[] = [
@@ -34,7 +35,6 @@ export function MenuProfilo() {
   const { fase, utente } = useSessione();
   const router = useRouter();
   const nome = utente ? (utente.nome ?? utente.email.split("@")[0]) : null;
-  const iniziale = nome ? nome[0].toUpperCase() : "TU";
 
   // Si chiude cliccando fuori o con Esc.
   useEffect(() => {
@@ -62,12 +62,12 @@ export function MenuProfilo() {
         aria-haspopup="menu"
         aria-label="Profilo e impostazioni"
         className={classi(
-          "grana flex h-11 w-11 items-center justify-center rounded-full border-2 border-ombra bg-rosa text-sm font-extrabold text-[#111] transition hover:-rotate-6",
+          "rounded-full transition hover:-rotate-6",
           aperto && "-rotate-6 ring-4 ring-rosa/30",
           fase === "verifica" && "animate-pulse",
         )}
       >
-        {iniziale}
+        <Avatar utente={utente} className="h-11 w-11 rounded-full" />
       </button>
 
       {aperto && (
@@ -78,9 +78,11 @@ export function MenuProfilo() {
           {utente ? (
             <>
               <div className="flex items-center gap-3 p-4">
-                <span className="grana titolo flex h-12 w-12 -rotate-3 items-center justify-center rounded-2xl bg-rosa text-xl text-[#111]">
-                  {iniziale}
-                </span>
+                <Avatar
+                  utente={utente}
+                  className="h-12 w-12 -rotate-3 rounded-2xl"
+                  testo="text-xl"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-bold">{nome}</div>
                   <div className="truncate text-xs text-tenue">{utente.email}</div>
