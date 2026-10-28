@@ -31,7 +31,7 @@ from app.mercato.ebay import (
     esegui_scansione,
     stato_scansione,
 )
-from app.mercato.vinted import MemoriaStampe
+from app.mercato.vinted import MemoriaStampe, riclassifica_annunci
 
 
 def _stampa_risultato(r: RisultatoEbay) -> None:
@@ -75,14 +75,26 @@ def _prova_codice(cliente: ClienteEbay, codice: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # La console di Windows non sa stampare ogni carattere dei titoli (★, emoji...)
+    sys.stdout.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     gruppo = parser.add_mutually_exclusive_group(required=True)
     gruppo.add_argument("--codice", help="cerca un solo codice carta, es. OP01-051")
     gruppo.add_argument("--scansione", action="store_true", help="un giro sul catalogo")
     gruppo.add_argument("--stato", action="store_true", help="quanta parte del catalogo è cercata")
+    gruppo.add_argument(
+        "--riclassifica",
+        action="store_true",
+        help="rilegge i titoli già salvati con le regole attuali, senza chiamate a eBay",
+    )
     parser.add_argument("--codici", type=int, default=1000, help="quanti codici al massimo")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    if args.riclassifica:
+        with nuova_sessione() as db:
+            print(f"Annunci cambiati dopo la rilettura: {riclassifica_annunci(db, PIATTAFORMA)}")
+        return 0
 
     if args.stato:
         with nuova_sessione() as db:

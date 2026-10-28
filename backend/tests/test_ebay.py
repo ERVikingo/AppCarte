@@ -555,3 +555,45 @@ def test_gli_annunci_di_ebay_e_di_vinted_non_si_confrontano_tra_loro(db):
     db.commit()
     assert controlla_gruppi(db, piattaforma="ebay_it") == 0  # il 250 € di Vinted non c'entra
     assert db.query(Annuncio).filter_by(piattaforma="vinted_it").one().carta_id == kid.id
+
+
+# ---- Ambiente: produzione o Sandbox ----
+
+
+def test_ambiente_predefinito_e_produzione(monkeypatch):
+    monkeypatch.setenv("EBAY_CLIENT_ID", "Nome-App-PRD-123-456")
+    monkeypatch.setenv("EBAY_CLIENT_SECRET", "PRD-segreto")
+    monkeypatch.delenv("EBAY_AMBIENTE", raising=False)
+
+    cliente = ClienteEbay.da_ambiente()
+
+    assert cliente._url_token == ebay.URL_TOKEN
+    assert "produzione" in repr(cliente)
+
+
+def test_con_ambiente_sandbox_usa_i_server_di_prova(monkeypatch):
+    monkeypatch.setenv("EBAY_CLIENT_ID", "Nome-App-SBX-123-456")
+    monkeypatch.setenv("EBAY_CLIENT_SECRET", "SBX-segreto")
+    monkeypatch.setenv("EBAY_AMBIENTE", "Sandbox")
+
+    cliente = ClienteEbay.da_ambiente()
+
+    assert cliente._url_token == ebay.URL_TOKEN_SANDBOX
+    assert cliente._url_ricerca == ebay.URL_RICERCA_SANDBOX
+    assert "sandbox" in repr(cliente)
+
+
+@pytest.mark.parametrize(
+    ("id_app", "ambiente"),
+    [("Nome-App-SBX-123-456", None), ("Nome-App-PRD-123-456", "sandbox")],
+)
+def test_chiavi_e_ambiente_devono_coincidere(monkeypatch, id_app, ambiente):
+    monkeypatch.setenv("EBAY_CLIENT_ID", id_app)
+    monkeypatch.setenv("EBAY_CLIENT_SECRET", "segreto")
+    if ambiente:
+        monkeypatch.setenv("EBAY_AMBIENTE", ambiente)
+    else:
+        monkeypatch.delenv("EBAY_AMBIENTE", raising=False)
+
+    with pytest.raises(EbaySpento, match="allinea"):
+        ClienteEbay.da_ambiente()

@@ -602,14 +602,14 @@ def esegui_da_ambiente() -> list[RisultatoPassata]:
     return risultati
 
 
-def riclassifica_annunci(db: Session) -> int:
-    """Rilegge i titoli già salvati con le regole attuali, senza fare richieste a Vinted.
+def riclassifica_annunci(db: Session, piattaforma: str = PIATTAFORMA) -> int:
+    """Rilegge i titoli già salvati con le regole attuali, senza fare richieste (Vinted o eBay).
 
     Serve quando si migliorano le regole (codici, rumore, lingue). Restituisce quanti annunci
     sono cambiati.
     """
     memoria_carte = MemoriaStampe()
-    annunci = db.scalars(select(Annuncio).where(Annuncio.piattaforma == PIATTAFORMA)).all()
+    annunci = db.scalars(select(Annuncio).where(Annuncio.piattaforma == piattaforma)).all()
 
     def campi(a: Annuncio) -> tuple:
         return (a.codice_estratto, a.lingua, a.scartato_motivo, a.carta_id, a.abbinamento)
