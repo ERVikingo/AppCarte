@@ -10,6 +10,7 @@ import { Anello, GraficoValore } from "./grafici";
 import { IconaCerca, IconaFreccia, IconaPiu } from "./icone";
 import { ErroreConRiprova, IllustrazioneCarte, ordine, useSoldiConSegno } from "./portafoglio";
 import { PannelloVetrina } from "./Vetrina";
+import { useWishlist } from "@/lib/wishlist";
 import {
   Adesivo,
   Avviso,
@@ -263,6 +264,39 @@ function Realizzato() {
   );
 }
 
+/** Quante carte ci sono nella wishlist e quante sono già sotto il prezzo target. */
+function RiquadroWishlist() {
+  const { dati } = useWishlist();
+  const vuota = !dati || dati.n_voci === 0;
+  return (
+    <Link href="/wishlist" className="entra group block" style={ordine(10)}>
+      <Pannello
+        tono="cielo"
+        titolo="Wishlist"
+        className="flex h-full flex-col transition group-hover:-translate-y-1"
+      >
+        {vuota ? (
+          <span className="text-sm font-semibold leading-tight">
+            Le carte che vuoi, con il prezzo a cui le compreresti. Premi la stella in una scheda.
+          </span>
+        ) : (
+          <div className="flex items-end gap-3">
+            <span className="titolo text-6xl">{dati.n_sotto_target}</span>
+            <span className="pb-1.5 text-sm font-semibold leading-tight">
+              {dati.n_sotto_target === 1 ? "carta sotto" : "carte sotto"}
+              <br />
+              il tuo prezzo, su {dati.n_voci}
+            </span>
+          </div>
+        )}
+        <span className="mt-auto pt-4 font-pennarello text-base">
+          {vuota ? "inizia →" : "apri la wishlist →"}
+        </span>
+      </Pannello>
+    </Link>
+  );
+}
+
 function Attivita({ righe }: { righe: RigaPortafoglio[] }) {
   const soldi = useSoldi();
   const recenti = [...righe]
@@ -472,12 +506,7 @@ export function DashboardUtente() {
 
         <Realizzato />
 
-        <Pannello tono="cielo" titolo="Wishlist" className="entra flex flex-col" style={ordine(10)}>
-          <span className="text-sm font-semibold leading-tight">
-            Le carte che vuoi, con un avviso quando scendono sotto il tuo prezzo.
-          </span>
-          <span className="mt-auto pt-4 font-pennarello text-base">presto qui →</span>
-        </Pannello>
+        <RiquadroWishlist />
 
         <Attivita righe={r.righe} />
 
