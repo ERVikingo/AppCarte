@@ -4,23 +4,35 @@ Ogni acquisto è una posizione del portafoglio: quante copie, il costo per copia
 l'hai pagata") e le spese accessorie totali. Tutte le API richiedono l'accesso e lavorano
 solo sugli acquisti dell'utente che ha fatto la richiesta.
 
+Il riepilogo (`/riepilogo`) dà valore, costo e profitto/perdita latente: le regole del calcolo
+sono in app/portafoglio/calcolo.py.
+
 Mancano ancora le vendite (card "Vendite registrate e P&L realizzato") e i prodotti sigillati
 (card "Prodotti sigillati e carte gradate").
 """
 
-from datetime import date
+from dataclasses import asdict
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.accesso import utente_corrente
 from app.api.carte import get_db
-from app.db.modelli import Carta, PosizionePortafoglio, Ubicazione, Utente
+from app.db.modelli import Carta, PosizionePortafoglio, PrezzoGiornaliero, Ubicazione, Utente
 from app.domain.regole import regole
+from app.portafoglio.calcolo import (
+    COMMISSIONE_PREDEFINITA,
+    ChiavePrezzo,
+    PosizioneAperta,
+    PrezzoRiferimento,
+    calcola_riepilogo,
+    chiave_prezzo,
+)
 
 router = APIRouter(prefix="/api/portafoglio", tags=["portafoglio"])
 
@@ -208,3 +220,118 @@ def elimina_acquisto(
     db.delete(posizione)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---- Riepilogo: valore, costo e profitto/perdita latente ----
+
+# Quanti giorni prima dell'ultimo aggiornamento si cerca ancora un prezzo per una carta
+GIORNI_FINESTRA_PREZZI = 30
+COMMISSIONE_MASSIMA = Decimal("0.5")
+
+
+class RigaRiepilogo(BaseModel):
+    posizione_id: int
+    carta_id: int
+    codice: str
+    nome: str
+    copie: int  # copie rimaste, tolte quelle vendute
+    lingua: str
+    condizione: str | None  # quella indicata nell'acquisto
+    condizione_usata: str  # quella con cui si è cercato il prezzo (NM se non indicata)
+    costo: Decimal  # costo delle copie rimaste, con la quota di spese
+    prezzo_unitario: Decimal | None  # mediana CardTrader per carta, lingua e condizione
+    n_offerte: int | None
+    data_prezzo: date | None
+    affidabilita: str | None  # alta, media, bassa, in base a quante offerte
+    valore: Decimal | None
+    profitto: Decimal | None
+    profitto_percentuale: Decimal | None
+    avvisi: list[str]  # senza_prezzo, condizione_ipotizzata, poche_offerte, prezzo_datato
+
+
+class RiepilogoPortafoglio(BaseModel):
+    valuta: str = "EUR"
+    fonte_prezzi: str = "cardtrader"
+    commissione: Decimal  # percentuale di commissione di vendita usata per il netto (0.10 = 10%)
+    data_prezzo_piu_recente: date | None
+    n_posizioni: int
+    n_copie: int
+    n_senza_prezzo: int
+    costo_totale: Decimal  # tutte le copie rimaste
+    costo_valutato: Decimal  # solo le posizioni che hanno un prezzo
+    costo_senza_prezzo: Decimal
+    valore_totale: Decimal
+    profitto_latente: Decimal  # valore_totale - costo_valutato
+    profitto_latente_percentuale: Decimal | None
+    valore_netto: Decimal  # dopo la commissione di vendita; la spedizione non è compresa
+    profitto_latente_netto: Decimal
+    profitto_latente_netto_percentuale: Decimal | None
+    righe: list[RigaRiepilogo]
+
+
+def _prezzi_di_riferimento(
+    db: Session, chiavi: set[ChiavePrezzo]
+) -> dict[ChiavePrezzo, PrezzoRiferimento]:
+    """Per ogni (carta, lingua, condizione) il prezzo più recente, e a parità di giorno quello
+    calcolato su più offerte (ci possono essere due righe Near Mint: Mint e Near Mint)."""
+    ultimo = db.scalar(select(func.max(PrezzoGiornaliero.data)))
+    if not chiavi or ultimo is None:
+        return {}
+    righe = db.scalars(
+        select(PrezzoGiornaliero).where(
+            PrezzoGiornaliero.carta_id.in_({c for c, _, _ in chiavi}),
+            PrezzoGiornaliero.lingua.in_({lingua for _, lingua, _ in chiavi}),
+            PrezzoGiornaliero.condizione.in_({condizione for _, _, condizione in chiavi}),
+            PrezzoGiornaliero.data >= ultimo - timedelta(days=GIORNI_FINESTRA_PREZZI),
+            PrezzoGiornaliero.fonte == "cardtrader",
+        )
+    )
+    migliori: dict[ChiavePrezzo, PrezzoRiferimento] = {}
+    for riga in righe:
+        chiave = (riga.carta_id, riga.lingua, riga.condizione)
+        if chiave not in chiavi:
+            continue
+        attuale = migliori.get(chiave)
+        if attuale is None or (riga.data, riga.n_offerte) > (attuale.data, attuale.n_offerte):
+            migliori[chiave] = PrezzoRiferimento(
+                mediana=riga.prezzo_mediana, n_offerte=riga.n_offerte, data=riga.data
+            )
+    return migliori
+
+
+@router.get("/riepilogo", response_model=RiepilogoPortafoglio)
+def riepilogo_portafoglio(
+    utente: Annotated[Utente, Depends(utente_corrente)],
+    commissione: Annotated[
+        Decimal,
+        Query(
+            ge=0,
+            le=COMMISSIONE_MASSIMA,
+            description="commissione di vendita per il valore netto, es. 0.10 = 10%",
+        ),
+    ] = COMMISSIONE_PREDEFINITA,
+    db: Session = Depends(get_db),
+):
+    """Valore, costo e profitto/perdita latente del portafoglio dell'utente."""
+    posizioni = db.scalars(
+        select(PosizionePortafoglio)
+        .where(PosizionePortafoglio.utente_id == utente.id)
+        .options(joinedload(PosizionePortafoglio.carta), joinedload(PosizionePortafoglio.vendite))
+    ).unique()
+    aperte = [
+        PosizioneAperta(
+            id=p.id,
+            carta_id=p.carta_id,
+            codice=p.carta.codice,
+            nome=p.carta.nome,
+            quantita=p.quantita,
+            vendute=sum(vendita.quantita for vendita in p.vendite),
+            lingua=p.lingua,
+            condizione=p.condizione,
+            costo_unitario=p.costo_unitario,
+            spese=p.spese,
+        )
+        for p in posizioni
+    ]
+    prezzi = _prezzi_di_riferimento(db, {chiave_prezzo(p) for p in aperte if p.copie > 0})
+    return RiepilogoPortafoglio(**asdict(calcola_riepilogo(aperte, prezzi, commissione)))
