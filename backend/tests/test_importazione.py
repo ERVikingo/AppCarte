@@ -350,3 +350,46 @@ def test_un_errore_del_database_su_un_set_non_ferma_gli_altri(db, monkeypatch):
     assert list(risultato.errori) == ["aaa"]
     assert [s.codice for s in risultato.set_importati] == ["op01"]
     assert conta(db, Carta) == 3
+
+
+# ---- Prezzo di mercato: mediana delle 3 offerte più basse ----
+
+# Offerte vere di Sogeking OP03-122a in inglese, Near Mint (CardTrader, 28/10/2026)
+SOGEKING_EN = [2016, 2025, 2258, 2530, 2739, 3552, 3603, 3956, 4052, 6064, 9064]
+
+
+def test_prezzo_di_mercato_su_offerte_sparse():
+    (en,) = riepiloga_offerte([offerta(c) for c in SOGEKING_EN])
+    assert en.mediana == Decimal("35.52")  # le offerte care alzano la mediana
+    assert en.mercato == Decimal("20.25")  # dove si compra davvero: 20,16 · 20,25 · 22,58
+
+
+def test_prezzo_di_mercato_su_offerte_compatte_resta_vicino_alla_mediana():
+    (jp,) = riepiloga_offerte(
+        [offerta(c, lingua="jp") for c in (2474, 2474, 2475, 2485, 2640, 3241, 5063)]
+    )
+    assert (jp.mediana, jp.mercato) == (Decimal("24.85"), Decimal("24.74"))
+
+
+@pytest.mark.parametrize(
+    ("centesimi", "atteso"),
+    [
+        ((500, 2000, 2100, 2200, 3000), "20.00"),  # un'offerta isolata in basso non conta
+        ((11, 34, 1000064), "0.34"),  # né una "parcheggiata" a 10.000 €
+        ((18, 18, 1000064), "0.18"),
+        ((11, 1000064), "0.11"),  # 2 offerte lontanissime: la più bassa
+        ((1524, 1827), "16.76"),  # 2 offerte vicine: la media
+        ((1676,), "16.76"),
+        ((1000, 1100, 1200), "11.00"),
+    ],
+)
+def test_prezzo_di_mercato_resiste_alle_offerte_assurde(centesimi, atteso):
+    (riga,) = riepiloga_offerte([offerta(c) for c in centesimi])
+    assert riga.mercato == Decimal(atteso)
+
+
+def test_l_import_salva_il_prezzo_di_mercato(db):
+    importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
+    righe = db.scalars(select(PrezzoGiornaliero)).all()
+    assert righe and all(r.prezzo_mercato is not None for r in righe)
+    assert all(r.valore == r.prezzo_mercato for r in righe)

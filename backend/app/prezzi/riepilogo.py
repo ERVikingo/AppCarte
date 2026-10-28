@@ -1,7 +1,14 @@
-"""Riepilogo delle offerte di una carta: minimo, mediana e massimo per lingua e condizione.
+"""Riepilogo delle offerte di una carta per lingua e condizione: prezzo di mercato, minimo,
+mediana e massimo.
 
-Per ora è un riepilogo semplice, non la stima finale. Lo scarto degli outlier e il calcolo del
-prezzo da mostrare sono compito del motore di stima.
+Il **prezzo di mercato** è quello che si mostra come "vale oggi": la mediana delle 3 offerte
+più basse. Le offerte sono prezzi richiesti: chi compra prende le più economiche, quelle care
+restano invendute. Con poche offerte sparse la mediana di tutte sale troppo (Sogeking OP03-122a
+inglese, 28/10/2026: offerte da 20,16 € a 90,64 €, mediana 35,52 €, mercato vero sui 20-22 €).
+La mediana delle 3 più basse, e non la media, perché un'offerta assurda non la sposta: su
+CardTrader ci sono offerte "parcheggiate" a 10.000 €, e con 3 offerte [0,11 · 0,34 · 10.000] la
+media darebbe 3.333 €. La mediana di tutte le offerte resta salvata come estremo alto della
+fascia.
 """
 
 import statistics
@@ -9,6 +16,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal
 
 CENTESIMO = Decimal("0.01")
+OFFERTE_PER_IL_MERCATO = 3
 
 
 @dataclass(frozen=True)
@@ -19,6 +27,18 @@ class RiepilogoPrezzo:
     minimo: Decimal
     mediana: Decimal
     massimo: Decimal
+    mercato: Decimal  # mediana delle 3 offerte più basse: il valore da mostrare
+
+
+def prezzo_di_mercato(prezzi: list[Decimal]) -> Decimal:
+    """Mediana delle 3 offerte più basse. Con 2 sole offerte, se una costa più del doppio
+    dell'altra vale la più bassa (la media sarebbe un prezzo che nessuno chiede)."""
+    piu_basse = sorted(prezzi)[:OFFERTE_PER_IL_MERCATO]
+    if len(piu_basse) == 2 and piu_basse[1] > piu_basse[0] * 2:
+        valore = piu_basse[0]
+    else:
+        valore = Decimal(statistics.median(piu_basse))
+    return valore.quantize(CENTESIMO, rounding=ROUND_HALF_EVEN)
 
 
 def _lingua(proprieta: dict) -> str | None:
@@ -56,6 +76,7 @@ def riepiloga_offerte(offerte: list[dict]) -> list[RiepilogoPrezzo]:
                     CENTESIMO, rounding=ROUND_HALF_EVEN
                 ),
                 massimo=max(prezzi).quantize(CENTESIMO),
+                mercato=prezzo_di_mercato(prezzi),
             )
         )
     return riepiloghi

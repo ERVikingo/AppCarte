@@ -44,11 +44,14 @@ export type PrezzoRiga = {
   fonte: string;
   n_offerte: number;
   minimo: number;
+  /** Mediana delle offerte: estremo alto della fascia. */
   mediana: number;
   massimo: number;
+  /** Quanto vale: mediana delle 3 offerte più basse (la mediana nei giorni prima del 28/10/2026). */
+  valore: number;
 };
 
-export type PuntoStorico = { data: string; lingua: string; mediana: number; n_offerte: number };
+export type PuntoStorico = { data: string; lingua: string; valore: number; n_offerte: number };
 
 export type VintedPerLingua = {
   lingua: string | null;

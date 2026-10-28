@@ -80,7 +80,7 @@ class PosizioneAperta:
 
 @dataclass(frozen=True)
 class PrezzoRiferimento:
-    mediana: Decimal
+    valore: Decimal  # prezzo di mercato del giorno (vedi PrezzoGiornaliero.valore)
     n_offerte: int
     data: date
 
@@ -175,11 +175,11 @@ def valuta_posizione(
         riga.avvisi.append(AVVISO_SENZA_PREZZO)
         return riga
 
-    riga.prezzo_unitario = prezzo.mediana
+    riga.prezzo_unitario = prezzo.valore
     riga.n_offerte = prezzo.n_offerte
     riga.data_prezzo = prezzo.data
     riga.affidabilita = affidabilita(prezzo.n_offerte)
-    riga.valore = arrotonda(prezzo.mediana * posizione.copie)
+    riga.valore = arrotonda(prezzo.valore * posizione.copie)
     riga.profitto = riga.valore - riga.costo
     riga.profitto_percentuale = percentuale(riga.profitto, riga.costo)
     if riga.affidabilita == "bassa":

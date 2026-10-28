@@ -23,6 +23,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 # Nomi stabili per vincoli e indici, così le migrazioni sono prevedibili.
@@ -131,8 +132,21 @@ class PrezzoGiornaliero(Base):
     prezzo_min: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     prezzo_mediana: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     prezzo_max: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    # Mediana delle 3 offerte più basse (app/prezzi/riepilogo.py): il "vale oggi". Vuoto nei
+    # giorni importati prima del 28/10/2026: lì `valore` ripiega sulla mediana.
+    prezzo_mercato: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
 
     carta: Mapped[Carta] = relationship(back_populates="prezzi")
+
+    @hybrid_property
+    def valore(self) -> Decimal:
+        """Quanto vale la carta quel giorno: il prezzo di mercato, o la mediana se manca."""
+        return self.prezzo_mercato if self.prezzo_mercato is not None else self.prezzo_mediana
+
+    @valore.inplace.expression
+    @classmethod
+    def _valore_sql(cls):
+        return func.coalesce(cls.prezzo_mercato, cls.prezzo_mediana)
 
 
 class Annuncio(Base):

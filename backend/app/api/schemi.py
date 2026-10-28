@@ -50,14 +50,16 @@ class PrezzoRiga(BaseModel):
     fonte: str
     n_offerte: int
     minimo: float
-    mediana: float
+    mediana: float  # mediana delle offerte: estremo alto della fascia
     massimo: float
+    # quanto vale: mediana delle 3 offerte più basse (la mediana nei giorni prima del 28/10/2026)
+    valore: float
 
 
 class PuntoStorico(BaseModel):
     data: date
     lingua: str
-    mediana: float
+    valore: float  # vedi PrezzoRiga.valore
     n_offerte: int
 
 

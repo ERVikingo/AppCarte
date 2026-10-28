@@ -69,9 +69,9 @@ function Contenuto() {
         </div>
       )}
       <p className="mt-6 text-[11px] text-spento">
-        Prezzi: mediana CardTrader della lingua e condizione scelte (con &quot;Tutte&quot; la lingua
-        più economica). Quando una carta scende sotto il target ti avviso nella campanella e, se le
-        attivi dal{" "}
+        Prezzi: mediana delle 3 offerte più basse su CardTrader nella lingua e condizione scelte
+        (con &quot;Tutte&quot; la lingua più economica). Quando una carta scende sotto il target ti
+        avviso nella campanella e, se le attivi dal{" "}
         <Link href="/profilo#notifiche" className="underline underline-offset-2 hover:text-testo">
           profilo
         </Link>

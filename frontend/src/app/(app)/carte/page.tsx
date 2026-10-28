@@ -308,8 +308,8 @@ function Catalogo() {
         </div>
         {filtri.ordina.startsWith("prezzo") && (
           <p className="-mt-2 text-[11px] text-spento">
-            Si ordina per la mediana Near Mint più bassa tra le lingue (o della lingua scelta). Le
-            offerte assurde non sono ancora scartate: in cima possono esserci prezzi senza senso.
+            Si ordina per il valore Near Mint più basso tra le lingue (o della lingua scelta): la
+            mediana delle 3 offerte più basse su CardTrader.
           </p>
         )}
       </div>

@@ -176,7 +176,7 @@ def test_scheda_carta_con_prezzi_e_storico(client):
     assert (near_mint["minimo"], near_mint["mediana"], near_mint["massimo"]) == (0.11, 1.08, 9.99)
 
     # Storico: un punto al giorno per lingua, solo Near Mint, ordinato per data
-    assert [(s["data"], s["lingua"], s["mediana"]) for s in corpo["storico_nm"]] == [
+    assert [(s["data"], s["lingua"], s["valore"]) for s in corpo["storico_nm"]] == [
         ("2026-10-24", "en", 1.20),
         ("2026-10-25", "en", 1.08),
         ("2026-10-25", "ja", 0.45),

@@ -269,3 +269,15 @@ def test_rifiuta_commissioni_non_valide(client, db, valore):
     risposta = client.get(URL, params={"commissione": valore}, headers=_intestazione(utente))
 
     assert risposta.status_code == 422
+
+
+def test_il_valore_usa_il_prezzo_di_mercato_non_la_mediana(client, db):
+    # Sogeking: mediana 35,52 € gonfiata dalle offerte care, mercato sui 20 €
+    utente = _utente(db)
+    _acquisto(db, utente)
+    _prezzo(db, mediana="35.52", prezzo_mercato=Decimal("21.00"))
+
+    dati = client.get(URL, headers=_intestazione(utente)).json()
+
+    assert Decimal(dati["righe"][0]["prezzo_unitario"]) == Decimal("21.00")
+    assert Decimal(dati["valore_totale"]) == Decimal("42.00")  # 2 copie

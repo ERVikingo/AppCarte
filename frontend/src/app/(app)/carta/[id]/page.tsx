@@ -79,7 +79,7 @@ function Grafico({ punti, lingua }: { punti: PuntoStorico[]; lingua: string | un
   const larghezza = 640;
   const altezza = 200;
   const margine = 14;
-  const massimo = Math.max(...punti.map((p) => p.mediana));
+  const massimo = Math.max(...punti.map((p) => p.valore));
   const x = (giorno: string) =>
     giorni.length === 1
       ? larghezza / 2
@@ -129,7 +129,7 @@ function Grafico({ punti, lingua }: { punti: PuntoStorico[]; lingua: string | un
         {lingue.map((l, i) => {
           const serie = punti.filter((p) => p.lingua === l);
           const colore = COLORI[i % COLORI.length];
-          const linea = serie.map((p) => `${x(p.data)},${y(p.mediana)}`).join(" ");
+          const linea = serie.map((p) => `${x(p.data)},${y(p.valore)}`).join(" ");
           const scelta = l === lingua;
           return (
             <g key={l} opacity={lingua && !scelta ? 0.35 : 1}>
@@ -153,7 +153,7 @@ function Grafico({ punti, lingua }: { punti: PuntoStorico[]; lingua: string | un
                 <circle
                   key={p.data}
                   cx={x(p.data)}
-                  cy={y(p.mediana)}
+                  cy={y(p.valore)}
                   r={scelta ? 6 : 4}
                   fill={colore}
                   stroke="var(--superficie)"
@@ -172,13 +172,13 @@ function Grafico({ punti, lingua }: { punti: PuntoStorico[]; lingua: string | un
   );
 }
 
-/** Barra min-mediana-max. Il massimo assurdo esce dalla scala invece di schiacciarla. */
+/** Barra dal minimo al massimo con il pallino sul valore. Il massimo assurdo esce dalla scala. */
 function Fascia({ riga }: { riga: PrezzoRiga }) {
   const euro = useSoldi();
   const tetto = Math.min(riga.massimo, riga.mediana * FUORI_SCALA);
   const fuori = riga.massimo > tetto;
   const posizione =
-    tetto > riga.minimo ? ((riga.mediana - riga.minimo) / (tetto - riga.minimo)) * 100 : 50;
+    tetto > riga.minimo ? ((riga.valore - riga.minimo) / (tetto - riga.minimo)) * 100 : 50;
   return (
     <div>
       <div className="relative h-3 rounded-full bg-gradient-to-r from-cielo via-brand to-rosa">
@@ -260,11 +260,15 @@ function Intestazione({
             </div>
             {/* La chiave fa ripartire il contatore quando cambi lingua. */}
             <div className="cifre titolo mt-2 text-7xl text-brand-testo sm:text-8xl">
-              <Contatore key={riga.lingua} valore={riga.mediana} formatta={euro} durata={700} />
+              <Contatore key={riga.lingua} valore={riga.valore} formatta={euro} durata={700} />
             </div>
             <div className="mt-2 text-sm text-tenue">
-              mediana di {riga.n_offerte} offert{riga.n_offerte === 1 ? "a" : "e"} su CardTrader ·{" "}
-              {riga.data}
+              {riga.n_offerte >= 3
+                ? `mediana delle 3 offerte più basse su ${riga.n_offerte}`
+                : riga.n_offerte === 1
+                  ? "unica offerta"
+                  : `da ${riga.n_offerte} offerte`}{" "}
+              su CardTrader · mediana {euro(riga.mediana)} · {riga.data}
             </div>
           </div>
 
@@ -276,7 +280,7 @@ function Intestazione({
                 Se vendi
               </div>
               <div className="cifre titolo mt-2 text-2xl">
-                {euro(riga.mediana * (1 - COMMISSIONI))}
+                {euro(riga.valore * (1 - COMMISSIONI))}
               </div>
               <div className="mt-1 text-[11px] opacity-75">netto, −{COMMISSIONI * 100}%</div>
             </div>
@@ -306,7 +310,7 @@ function Intestazione({
           <PulsanteWishlist
             cartaId={carta.id}
             nome={carta.nome}
-            prezzoOggi={riga?.mediana ?? null}
+            prezzoOggi={riga?.valore ?? null}
           />
         }
       />
@@ -336,7 +340,7 @@ function PerCondizione({ prezzi, lingua }: { prezzi: PrezzoRiga[]; lingua: strin
             <TagCondizione condizione={p.condizione} />
             <span className="text-[11px] text-spento">{p.n_offerte} off.</span>
           </div>
-          <div className="cifre titolo mt-3 text-3xl">{euro(p.mediana)}</div>
+          <div className="cifre titolo mt-3 text-3xl">{euro(p.valore)}</div>
           <div className="mt-1 truncate text-[11px] text-tenue">
             {p.condizione_originale || "—"}
           </div>
@@ -391,7 +395,7 @@ function TabellaCardTrader({ prezzi }: { prezzi: PrezzoRiga[] }) {
   );
 }
 
-/** Per ogni lingua: mediana Near Mint di CardTrader a fianco della mediana degli annunci Vinted. */
+/** Per ogni lingua: valore Near Mint di CardTrader a fianco della mediana degli annunci Vinted. */
 function Confronto({ carta, vinted }: { carta: CartaDettaglio; vinted: DettaglioVinted }) {
   const euro = useSoldi();
   const cardtrader = new Map(righeNm(carta.prezzi).map((r) => [r.lingua, r]));
@@ -405,12 +409,12 @@ function Confronto({ carta, vinted }: { carta: CartaDettaglio; vinted: Dettaglio
         {lingue.map((lingua) => {
           const ct = cardtrader.get(lingua);
           const v = perLingua.get(lingua);
-          const scarto = ct && v ? differenza(v.mediana, ct.mediana) : null;
+          const scarto = ct && v ? differenza(v.mediana, ct.valore) : null;
           return (
             <li key={lingua} className="flex items-center gap-3 text-sm">
               <TagLingua lingua={etichettaLingua(lingua)} />
               <div className="cifre flex-1">
-                <span className="text-tenue">CT</span> {ct ? euro(ct.mediana) : "—"}
+                <span className="text-tenue">CT</span> {ct ? euro(ct.valore) : "—"}
                 <span className="mx-2 text-spento">·</span>
                 <span className="text-vinted">Vinted</span> {v ? euro(v.mediana) : "—"}
               </div>
@@ -612,7 +616,7 @@ function StoricoInPartenza({
                 style={{ background: COLORI[i % COLORI.length] }}
               />
               <b>{etichettaLingua(l)}</b>
-              <span className="cifre">{p ? euro(p.mediana) : "—"}</span>
+              <span className="cifre">{p ? euro(p.valore) : "—"}</span>
             </span>
           );
         })}

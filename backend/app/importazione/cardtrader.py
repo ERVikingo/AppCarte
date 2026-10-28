@@ -211,6 +211,7 @@ def importa_set(
                         prezzo_min=riepilogo.minimo,
                         prezzo_mediana=riepilogo.mediana,
                         prezzo_max=riepilogo.massimo,
+                        prezzo_mercato=riepilogo.mercato,
                     )
                 )
                 risultato.prezzi_nuovi += 1
@@ -220,6 +221,7 @@ def importa_set(
                 prezzo.prezzo_min = riepilogo.minimo
                 prezzo.prezzo_mediana = riepilogo.mediana
                 prezzo.prezzo_max = riepilogo.massimo
+                prezzo.prezzo_mercato = riepilogo.mercato
                 risultato.prezzi_aggiornati += 1
     if senza_corrispondenza:
         log.warning(

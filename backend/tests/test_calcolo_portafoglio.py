@@ -53,7 +53,7 @@ def posizione(
 
 
 def prezzo(mediana="15.00", n=20, data=OGGI) -> PrezzoRiferimento:
-    return PrezzoRiferimento(mediana=D(mediana), n_offerte=n, data=data)
+    return PrezzoRiferimento(valore=D(mediana), n_offerte=n, data=data)
 
 
 # ---- Costo ----
