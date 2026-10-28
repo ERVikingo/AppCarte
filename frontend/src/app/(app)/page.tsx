@@ -19,7 +19,7 @@ import {
 import { DashboardUtente } from "@/components/DashboardUtente";
 import { Anello, GraficoValore } from "@/components/grafici";
 import { ordine } from "@/components/portafoglio";
-import { Vetrina } from "@/components/Vetrina";
+import { PannelloVetrina } from "@/components/Vetrina";
 import { type CartaInLista, type ListaCarte, etichettaLingua, immagine } from "@/lib/api";
 import { useSoldi } from "@/lib/preferenze";
 import { useSessione } from "@/lib/sessione";
@@ -117,8 +117,6 @@ const PER_SET = [
 // Le carte "più preziose" di esempio: le più care del catalogo sotto questa soglia, per
 // evitare le offerte assurde finché non c'è lo scarto degli outlier.
 const PERCORSO_PREZIOSE = "/api/carte?ordina=prezzo_alto&prezzo_max=400&limite=8";
-const PERCORSO_VETRINA =
-  "/api/carte?rarita=Secret%20Rare&ordina=prezzo_alto&prezzo_max=150&limite=9";
 
 // Andamenti di esempio, uno per riga.
 const ANDAMENTI = [
@@ -296,7 +294,6 @@ function DashboardEsempio() {
   const [periodo, setPeriodo] = useState<Periodo>("30G");
   const [setAcceso, setSetAcceso] = useState<number | null>(null);
   const preziose = useDati<ListaCarte>(PERCORSO_PREZIOSE);
-  const vetrina = useDati<ListaCarte>(PERCORSO_VETRINA);
 
   const latente = VALORE_ATTUALE - COSTO;
   const serie = serieDi(periodo);
@@ -548,27 +545,7 @@ function DashboardEsempio() {
           </ul>
         </Pannello>
 
-        <Pannello
-          titolo="In vetrina · Secret Rare"
-          className="entra sm:col-span-2 lg:col-span-4"
-          style={ordine(12)}
-          azione={
-            <Link
-              href="/carte"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-tenue transition hover:text-testo"
-            >
-              Tutto il catalogo <IconaFreccia className="h-3.5 w-3.5" />
-            </Link>
-          }
-        >
-          {vetrina.caricamento ? (
-            <Segnaposto className="h-96" />
-          ) : vetrina.dati && vetrina.dati.carte.length > 0 ? (
-            <Vetrina carte={vetrina.dati.carte} />
-          ) : (
-            <p className="text-sm text-tenue">Nessuna carta da mostrare: il backend è acceso?</p>
-          )}
-        </Pannello>
+        <PannelloVetrina ordine={12} />
       </div>
     </main>
   );

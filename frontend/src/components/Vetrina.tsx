@@ -5,11 +5,12 @@
 // portarla al centro, clic su quella centrale per aprirne la scheda.
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { type CartaInLista, etichettaLingua, immagine } from "@/lib/api";
+import { type CSSProperties, useEffect, useState } from "react";
+import { type CartaInLista, type ListaCarte, etichettaLingua, immagine } from "@/lib/api";
 import { useSoldi } from "@/lib/preferenze";
+import { useDati } from "@/lib/useDati";
 import { IconaFreccia, IconaIndietro } from "./icone";
-import { Adesivo, ImmagineCarta, classi } from "./ui";
+import { Adesivo, ImmagineCarta, Pannello, Segnaposto, classi } from "./ui";
 
 const INTERVALLO = 3800;
 
@@ -165,5 +166,38 @@ export function Vetrina({ carte }: { carte: CartaInLista[] }) {
         })}
       </div>
     </div>
+  );
+}
+
+// Secret Rare care ma non assurde: finché non c'è lo scarto degli outlier il prezzo massimo
+// tiene fuori le offerte senza senso.
+const PERCORSO_VETRINA =
+  "/api/carte?rarita=Secret%20Rare&ordina=prezzo_alto&prezzo_max=150&limite=9";
+
+/** Il pannello "In vetrina" a tutta larghezza, uguale per ospiti e utenti. */
+export function PannelloVetrina({ ordine = 12 }: { ordine?: number }) {
+  const vetrina = useDati<ListaCarte>(PERCORSO_VETRINA);
+  return (
+    <Pannello
+      titolo="In vetrina · Secret Rare"
+      className="entra sm:col-span-2 lg:col-span-4"
+      style={{ "--ordine": ordine } as CSSProperties}
+      azione={
+        <Link
+          href="/carte"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-tenue transition hover:text-testo"
+        >
+          Tutto il catalogo <IconaFreccia className="h-3.5 w-3.5" />
+        </Link>
+      }
+    >
+      {vetrina.caricamento ? (
+        <Segnaposto className="h-96" />
+      ) : vetrina.dati && vetrina.dati.carte.length > 0 ? (
+        <Vetrina carte={vetrina.dati.carte} />
+      ) : (
+        <p className="text-sm text-tenue">Nessuna carta da mostrare: il backend è acceso?</p>
+      )}
+    </Pannello>
   );
 }

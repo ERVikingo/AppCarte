@@ -9,6 +9,7 @@ import { type FormEvent, useState } from "react";
 import { Anello, GraficoValore } from "./grafici";
 import { IconaCerca, IconaFreccia, IconaPiu } from "./icone";
 import { ErroreConRiprova, IllustrazioneCarte, ordine, useSoldiConSegno } from "./portafoglio";
+import { PannelloVetrina } from "./Vetrina";
 import {
   Adesivo,
   Avviso,
@@ -374,6 +375,10 @@ export function DashboardUtente() {
             <IconaPiu className="h-4 w-4" /> Aggiungi una carta
           </Link>
         </Pannello>
+        {/* Col portafoglio vuoto la vetrina dà un'idea di cosa cercare. */}
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <PannelloVetrina ordine={2} />
+        </div>
       </main>
     );
   }
@@ -475,6 +480,8 @@ export function DashboardUtente() {
         </Pannello>
 
         <Attivita righe={r.righe} />
+
+        <PannelloVetrina ordine={12} />
       </div>
     </main>
   );

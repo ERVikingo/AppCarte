@@ -207,7 +207,7 @@ export default function Design() {
         </div>
         <div className="mt-6 overflow-hidden py-3">
           <Ticker
-            voci={["Shanks EN € 10,15 ↗ 3%", "Luffy JP € 412 ↗ 8%", "Zoro IT € 94 ↘ 4%"].map(
+            voci={["Shanks EN € 10,15 ↗ 3%", "Luffy JP € 412 ↗ 8%", "Zoro EN € 94 ↘ 4%"].map(
               (v) => (
                 <span key={v} className="px-2 text-sm font-semibold">
                   {v}

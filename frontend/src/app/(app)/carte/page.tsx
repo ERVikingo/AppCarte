@@ -19,8 +19,8 @@ import { useDati } from "@/lib/useDati";
 
 const PER_PAGINA = 48;
 
-// Lingue con prezzi CardTrader nel database (l'italiano per ora quasi non c'è).
-const LINGUE = ["en", "ja", "fr", "zh", "ko", "it"];
+// Lingue in cui One Piece Card Game esiste (l'italiano no).
+const LINGUE = ["en", "ja", "fr", "zh", "ko"];
 
 const ORDINAMENTI = [
   { valore: "set", testo: "Set e numero" },

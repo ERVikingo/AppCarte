@@ -190,6 +190,21 @@ def test_gioco_con_finitura_inesistente(dati):
         costruisci_regole(dati)
 
 
+def test_gioco_con_lingua_inesistente(dati):
+    dati["giochi"]["giochi"][0]["lingue"] = ["klingon"]
+    with pytest.raises(ErroreRegole, match="klingon"):
+        costruisci_regole(dati)
+
+
+def test_lingue_del_gioco():
+    from app.domain.regole import regole
+
+    assert not regole().lingua_del_gioco("onepiece", "it")
+    assert regole().lingua_del_gioco("onepiece", "ja")
+    assert regole().lingua_del_gioco("pokemon", "it")
+    assert regole().lingua_del_gioco("gioco-sconosciuto", "it")
+
+
 def test_valore_non_ammesso(dati):
     dati["lingue"]["se_non_indicata"] = "boh"
     with pytest.raises(ErroreRegole, match="non valido"):

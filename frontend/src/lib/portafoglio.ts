@@ -176,9 +176,12 @@ export function creaUbicazione(nome: string): Promise<Ubicazione> {
   });
 }
 
-/** Lingue e condizioni che il backend accetta (backend/app/domain/dati). */
-export const LINGUE_ACQUISTO = ["ja", "en", "it", "fr", "de", "es"];
-export const LINGUE_PRINCIPALI = ["ja", "en", "it"];
+/**
+ * Lingue e condizioni che il backend accetta (backend/app/domain/dati). Le lingue sono quelle in
+ * cui One Piece Card Game esiste davvero (giochi.yaml): niente italiano, tedesco o spagnolo.
+ */
+export const LINGUE_ACQUISTO = ["ja", "en", "fr", "zh", "ko"];
+export const LINGUE_PRINCIPALI = ["ja", "en"];
 export const CONDIZIONI = [
   { codice: "NM", nome: "Near Mint" },
   { codice: "EX", nome: "Excellent" },

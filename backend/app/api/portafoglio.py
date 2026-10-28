@@ -154,9 +154,22 @@ def _posizione_dell_utente(db: Session, utente: Utente, acquisto_id: int) -> Pos
     return posizione
 
 
+def controlla_lingua_della_carta(carta: Carta, lingua: str) -> None:
+    """ValueError se il gioco della carta non è mai stato stampato in quella lingua."""
+    gioco = carta.set_carte.gioco
+    if not regole().lingua_del_gioco(gioco.codice, lingua):
+        nome_lingua = next((v.nome for v in regole().lingue if v.codice == lingua), lingua)
+        raise ValueError(f"{gioco.nome} non esiste in {nome_lingua.lower()}.")
+
+
 def _controlla_riferimenti(db: Session, utente: Utente, dati: DatiAcquisto) -> None:
-    if db.get(Carta, dati.carta_id) is None:
+    carta = db.get(Carta, dati.carta_id)
+    if carta is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Carta non trovata.")
+    try:
+        controlla_lingua_della_carta(carta, dati.lingua)
+    except ValueError as errore:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(errore)) from None
     if dati.ubicazione_id is not None:
         ubicazione = db.get(Ubicazione, dati.ubicazione_id)
         if ubicazione is None or ubicazione.utente_id != utente.id:
