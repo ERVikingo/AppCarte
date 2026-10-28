@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.accesso import utente_corrente
 from app.api.carte import get_db
-from app.api.portafoglio import DatiAcquisto
+from app.api.portafoglio import DatiAcquisto, controlla_lingua_della_carta
 from app.db.modelli import Carta, PosizionePortafoglio, Ubicazione, Utente
 from app.portafoglio import csv_acquisti
 from app.portafoglio.csv_acquisti import ErroreCsv, ErroreRiga, RigaLetta
@@ -149,6 +149,7 @@ async def importa_csv(
     for riga in righe:
         try:
             carta = _trova_carta(db, riga)
+            controlla_lingua_della_carta(carta, riga.lingua)
             ubicazione = None
             if riga.ubicazione:
                 chiave = riga.ubicazione.lower()

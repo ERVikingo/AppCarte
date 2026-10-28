@@ -207,7 +207,7 @@ export default function Design() {
         </div>
         <div className="mt-6 overflow-hidden py-3">
           <Ticker
-            voci={["Shanks EN € 10,15 ↗ 3%", "Luffy JP € 412 ↗ 8%", "Zoro IT € 94 ↘ 4%"].map(
+            voci={["Shanks EN € 10,15 ↗ 3%", "Luffy JP € 412 ↗ 8%", "Zoro EN € 94 ↘ 4%"].map(
               (v) => (
                 <span key={v} className="px-2 text-sm font-semibold">
                   {v}
@@ -222,7 +222,7 @@ export default function Design() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi tono="brand" etichetta="Valore totale" valore="€ 2.934" sotto="↗ 27% in 30 giorni" />
         <Kpi tono="viola" etichetta="Costo" valore="€ 2.140" sotto="42 carte" />
-        <Kpi tono="rosa" etichetta="P&L latente" valore="+€ 794" />
+        <Kpi tono="rosa" etichetta="Guadagno" valore="+€ 794" />
         <Kpi etichetta="Normale" valore="€ 2.537" sotto={<Variazione percento={37.1} />} />
         <Pannello tono="pesca" titolo="Pannello pesca" className="sm:col-span-2">
           <p className="text-sm">Anche i pannelli prendono un tono colorato.</p>

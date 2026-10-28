@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { IconaCerca } from "@/components/icone";
 import { Tessera } from "@/components/Tessera";
 import {
@@ -18,8 +19,8 @@ import { useDati } from "@/lib/useDati";
 
 const PER_PAGINA = 48;
 
-// Lingue con prezzi CardTrader nel database (l'italiano per ora quasi non c'è).
-const LINGUE = ["en", "ja", "fr", "zh", "ko", "it"];
+// Lingue in cui One Piece Card Game esiste (l'italiano no).
+const LINGUE = ["en", "ja", "fr", "zh", "ko"];
 
 const ORDINAMENTI = [
   { valore: "set", testo: "Set e numero" },
@@ -103,9 +104,20 @@ function Titoletto({ children }: { children: string }) {
   );
 }
 
-export default function Catalogo() {
-  const [testo, setTesto] = useState("");
-  const [q, setQ] = useState("");
+export default function PaginaCatalogo() {
+  // useSearchParams() è noto solo a richiesta: Next.js vuole che stia dentro <Suspense>.
+  return (
+    <Suspense fallback={<Segnaposto className="h-96" />}>
+      <Catalogo />
+    </Suspense>
+  );
+}
+
+function Catalogo() {
+  // La ricerca della home arriva come /carte?q=shanks.
+  const iniziale = useSearchParams().get("q")?.trim() ?? "";
+  const [testo, setTesto] = useState(iniziale);
+  const [q, setQ] = useState(iniziale);
   const [filtri, setFiltri] = useState<Filtri>(NESSUN_FILTRO);
   const [fascia, setFascia] = useState({ min: "", max: "" });
   const [offset, setOffset] = useState(0);

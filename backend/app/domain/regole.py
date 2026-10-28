@@ -62,6 +62,8 @@ class Gioco(BaseModel):
     attivo: bool = True
     alias: list[str] = Field(default_factory=list)
     finiture: list[str] = Field(default_factory=list)
+    # Lingue in cui il gioco esiste; vuoto = nessun limite.
+    lingue: list[str] = Field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -235,6 +237,13 @@ class Regole:
                     raise ErroreRegole(
                         f"giochi: '{g.codice}' cita la finitura '{f}', che non esiste."
                     )
+        lingua_codici = {v.codice for v in self.lingue}
+        for g in self.giochi:
+            for lingua in g.lingue:
+                if lingua not in lingua_codici:
+                    raise ErroreRegole(
+                        f"giochi: '{g.codice}' cita la lingua '{lingua}', che non esiste."
+                    )
 
         for nome, valore, ammessi in [
             ("lingue", self.lingue_se_assente, {"sconosciuta", "scarta"}),
@@ -341,6 +350,11 @@ class Regole:
 
     def gioco_attivo(self, codice: str) -> bool:
         return self._by_gioco[codice].attivo
+
+    def lingua_del_gioco(self, gioco: str, lingua: str) -> bool:
+        """True se il gioco esiste in quella lingua (o se il gioco non ha un elenco di lingue)."""
+        voce = self._by_gioco.get(gioco)
+        return voce is None or not voce.lingue or lingua in voce.lingue
 
     # ---- ID delle varianti ----
 

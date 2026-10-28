@@ -19,15 +19,13 @@ import { useDati } from "@/lib/useDati";
 // Giochi non ancora nel catalogo: si vedono per far capire dove va l'app, ma non si scelgono.
 const IN_ARRIVO = ["Pokémon", "Disney Lorcana", "Dragon Ball"];
 
+// Le lingue in cui One Piece Card Game esiste (giochi.yaml nel backend): non c'è l'italiano.
 const LINGUE = [
-  { codice: "it", nome: "Italiano" },
   { codice: "ja", nome: "Giapponese" },
   { codice: "en", nome: "Inglese" },
   { codice: "fr", nome: "Francese" },
   { codice: "zh", nome: "Cinese" },
   { codice: "ko", nome: "Coreano" },
-  { codice: "de", nome: "Tedesco" },
-  { codice: "es", nome: "Spagnolo" },
 ];
 
 const VOCI_PRIVACY: { chiave: keyof Privacy; titolo: string; spiegazione: string }[] = [
@@ -140,7 +138,7 @@ function Passi({ utente }: { utente: Profilo }) {
   const [sceltiGiochi, setSceltiGiochi] = useState<string[] | null>(
     utente.giochi.length > 0 ? utente.giochi : null,
   );
-  const [lingue, setLingue] = useState<string[]>(utente.lingue.length > 0 ? utente.lingue : ["it"]);
+  const [lingue, setLingue] = useState<string[]>(utente.lingue.length > 0 ? utente.lingue : ["ja"]);
   const [privacy, setPrivacy] = useState<Privacy>(utente.privacy);
   const [inCorso, setInCorso] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);

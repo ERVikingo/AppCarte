@@ -21,14 +21,16 @@ import { classi } from "./ui";
 type Voce = {
   href: string;
   testo: string;
+  /** Nome nella barra in basso del telefono, se diverso. */
+  breve?: string;
   icona: (p: { className?: string }) => ReactNode;
   presto?: boolean;
 };
 
 const VOCI: Voce[] = [
-  { href: "/", testo: "Dashboard", icona: IconaDashboard },
-  { href: "/carte", testo: "Catalogo", icona: IconaCarte },
-  { href: "/portafoglio", testo: "Portafoglio", icona: IconaPortafoglio, presto: true },
+  { href: "/", testo: "Dashboard", breve: "Home", icona: IconaDashboard },
+  { href: "/carte", testo: "Catalogo", breve: "Cerca", icona: IconaCarte },
+  { href: "/portafoglio", testo: "Portafoglio", icona: IconaPortafoglio },
   { href: "/wishlist", testo: "Wishlist", icona: IconaStella, presto: true },
   { href: "/fiera", testo: "Fiera", icona: IconaFiera, presto: true },
 ];
@@ -114,29 +116,27 @@ function NavLaterale({ percorso }: { percorso: string }) {
   );
 }
 
-/** Barra in basso (telefono). */
+/** Barra in basso (telefono): Home, Cerca, Portafoglio. */
 function NavMobile({ percorso }: { percorso: string }) {
   return (
     <nav className="fixed inset-x-3 bottom-3 z-30 flex justify-around rounded-2xl border border-linea bg-superficie/95 p-1.5 backdrop-blur lg:hidden">
-      {VOCI.filter((v) => !v.presto)
-        .concat({ href: "/design", testo: "Design", icona: IconaPennello })
-        .map((v) => {
-          const Ico = v.icona;
-          const acceso = attiva(percorso, v.href);
-          return (
-            <Link
-              key={v.href}
-              href={v.href}
-              className={classi(
-                "flex flex-1 flex-col items-center gap-0.5 rounded-xl py-2 text-[11px] font-medium",
-                acceso ? "bg-brand font-bold text-su-brand" : "text-tenue",
-              )}
-            >
-              <Ico />
-              {v.testo}
-            </Link>
-          );
-        })}
+      {VOCI.filter((v) => !v.presto).map((v) => {
+        const Ico = v.icona;
+        const acceso = attiva(percorso, v.href);
+        return (
+          <Link
+            key={v.href}
+            href={v.href}
+            className={classi(
+              "flex flex-1 flex-col items-center gap-0.5 rounded-xl py-2 text-[11px] font-medium",
+              acceso ? "bg-brand font-bold text-su-brand" : "text-tenue",
+            )}
+          >
+            <Ico />
+            {v.breve ?? v.testo}
+          </Link>
+        );
+      })}
     </nav>
   );
 }

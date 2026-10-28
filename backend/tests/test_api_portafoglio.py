@@ -111,6 +111,27 @@ def test_rifiuta_lingua_e_condizione_sconosciute(client, db):
     assert condizione.status_code == 422
 
 
+def test_rifiuta_una_lingua_in_cui_il_gioco_non_esiste(client, db):
+    # One Piece Card Game non è mai uscito in italiano (giochi.yaml).
+    utente = _utente(db, "a@example.com")
+    carta = db.query(Carta).one()
+
+    italiano = client.post(
+        "/api/portafoglio/acquisti",
+        json=_acquisto(carta.id, lingua="it"),
+        headers=_intestazione(utente),
+    )
+    giapponese = client.post(
+        "/api/portafoglio/acquisti",
+        json=_acquisto(carta.id, lingua="ja"),
+        headers=_intestazione(utente),
+    )
+
+    assert italiano.status_code == 422
+    assert "italiano" in italiano.json()["detail"]
+    assert giapponese.status_code == 201
+
+
 @pytest.mark.parametrize(
     "campi",
     [

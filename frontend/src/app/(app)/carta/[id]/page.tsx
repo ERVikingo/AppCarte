@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { type CSSProperties, Suspense, useState } from "react";
 import { CartaOlografica } from "@/components/CartaOlografica";
 import { IconaEsterno, IconaIndietro } from "@/components/icone";
+import { AggiungiAlPortafoglio } from "@/components/portafoglio";
 import {
   Adesivo,
   Avviso,
@@ -297,6 +298,8 @@ function Intestazione({
           </div>
         </>
       )}
+
+      <AggiungiAlPortafoglio cartaId={carta.id} />
     </div>
   );
 }
