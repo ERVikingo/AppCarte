@@ -470,10 +470,14 @@ function ListaAnnunci({
   const euro = useSoldi();
   return (
     <ul className="mt-4 divide-y divide-linea">
-      {annunci.map((a) => {
+      {annunci.map((a, i) => {
         const abbinamento = a.abbinamento ? ABBINAMENTI[a.abbinamento] : undefined;
         return (
-          <li key={a.url} className="flex items-center gap-3 py-3">
+          <li
+            key={a.url}
+            className="entra flex items-center gap-3 py-3"
+            style={{ "--ordine": Math.min(i, 8) } as CSSProperties}
+          >
             <div className="w-24 shrink-0">
               <div className={classi("cifre titolo text-2xl", tenue && "text-tenue")}>
                 {euro(a.prezzo)}
@@ -536,18 +540,27 @@ type Piattaforma = "vinted" | "ebay";
 
 const PIATTAFORME: Record<
   Piattaforma,
-  { nome: string; tono: "vinted" | "neutro"; pulsante: string; vuoto: string }
+  {
+    nome: string;
+    tono: "vinted" | "neutro";
+    pulsante: string;
+    /** Dorso della carta coperta: fondo e cornice nei colori del marchio. */
+    dorso: string;
+    vuoto: string;
+  }
 > = {
   vinted: {
     nome: "Vinted.it",
     tono: "vinted",
     pulsante: "hover:border-vinted hover:bg-vinted hover:text-white",
+    dorso: "bg-[#09b1ba] border-[#077f86] text-white",
     vuoto: "Il pilota legge un set alla volta e solo le pagine più recenti del catalogo.",
   },
   ebay: {
     nome: "eBay.it",
     tono: "neutro",
     pulsante: "hover:border-brand hover:bg-brand hover:text-su-brand",
+    dorso: "bg-[#fbfaf6] border-[#d9d4c7] text-[#111111]",
     vuoto:
       "La raccolta eBay cerca un codice alla volta, entro il limite di chiamate del giorno. Sono annunci in vendita: le vendite concluse di eBay non sono disponibili.",
   },
@@ -626,6 +639,160 @@ function SezioneAnnunci({
         </details>
       )}
     </Pannello>
+  );
+}
+
+const LETTERE_EBAY = [
+  ["e", "#e53238"],
+  ["b", "#0064d2"],
+  ["a", "#f5af02"],
+  ["y", "#86b817"],
+] as const;
+
+/** Il nome della piattaforma nei colori del suo marchio. `suColore`: Vinted bianco sul verde. */
+function Marchio({
+  piattaforma,
+  suColore,
+  className,
+}: {
+  piattaforma: Piattaforma;
+  suColore?: boolean;
+  className?: string;
+}) {
+  const base = classi("inline-block font-display font-extrabold leading-none", className);
+  if (piattaforma === "ebay") {
+    return (
+      <span aria-hidden className={classi(base, "tracking-[-0.07em]")}>
+        {LETTERE_EBAY.map(([lettera, colore]) => (
+          <span key={lettera} style={{ color: colore }}>
+            {lettera}
+          </span>
+        ))}
+      </span>
+    );
+  }
+  return (
+    <span
+      aria-hidden
+      className={classi(base, "tracking-[-0.05em]", suColore ? "text-white" : "text-[#09b1ba]")}
+    >
+      Vinted
+    </span>
+  );
+}
+
+/**
+ * Una piattaforma come carta coperta: sul dorso il marchio, toccandola si gira e sul fronte
+ * compaiono i numeri. Il pannello con gli annunci si apre sotto il mazzo.
+ */
+function CartaPiattaforma({
+  piattaforma,
+  dettaglio,
+  aperta,
+  ordine,
+  onGira,
+}: {
+  piattaforma: Piattaforma;
+  dettaglio: DettaglioVinted;
+  aperta: boolean;
+  ordine: number;
+  onGira: () => void;
+}) {
+  const euro = useSoldi();
+  const info = PIATTAFORME[piattaforma];
+  const r = dettaglio.riassunto;
+  return (
+    <button
+      type="button"
+      onClick={onGira}
+      aria-expanded={aperta}
+      aria-label={`${aperta ? "Chiudi" : "Apri"} gli annunci di ${info.nome}`}
+      className="entra group w-32 shrink-0 rounded-[1.1rem] perspective-[900px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand sm:w-36"
+      style={{ "--ordine": ordine } as CSSProperties}
+    >
+      <div
+        className={classi(
+          "relative aspect-[5/7] transition-transform duration-700 ease-[cubic-bezier(0.2,0.8,0.2,1)] transform-3d motion-reduce:transition-none",
+          aperta
+            ? "-translate-y-2 rotate-y-180"
+            : "group-hover:-translate-y-1.5 group-hover:-rotate-3 group-hover:rotate-y-12",
+        )}
+      >
+        {/* Dorso: il marchio, una cornice come sul retro delle carte e un riflesso al passaggio. */}
+        <div
+          className={classi(
+            "absolute inset-0 flex items-center justify-center overflow-hidden rounded-[1.1rem] border-4 shadow-[0_18px_30px_-16px_rgb(0_0_0/0.8)] backface-hidden",
+            info.dorso,
+          )}
+        >
+          <div className="absolute inset-2 rounded-[0.7rem] border border-current opacity-25" />
+          <div className="absolute inset-0 bg-[repeating-linear-gradient(135deg,currentColor_0_6px,transparent_6px_14px)] opacity-[0.07]" />
+          <Marchio piattaforma={piattaforma} suColore className="relative -rotate-6 text-4xl" />
+          <span className="cifre absolute right-2 top-2 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold text-white">
+            {r?.n_annunci ?? 0}
+          </span>
+          <div className="absolute inset-0 -translate-x-full bg-[linear-gradient(115deg,transparent_35%,rgb(255_255_255/0.45)_50%,transparent_65%)] transition-transform duration-700 group-hover:translate-x-full motion-reduce:hidden" />
+        </div>
+
+        {/* Fronte: i numeri della piattaforma. */}
+        <div className="absolute inset-0 flex rotate-y-180 flex-col rounded-[1.1rem] border-2 border-brand bg-superficie-2 p-3 text-left shadow-[0_18px_30px_-16px_rgb(0_0_0/0.8)] backface-hidden">
+          <Marchio piattaforma={piattaforma} className="text-xl" />
+          {r ? (
+            <div className="cifre mt-auto space-y-1.5">
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-tenue">da</div>
+                <div className="titolo text-2xl">{euro(r.minimo)}</div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-tenue">mediana</div>
+                <div className="titolo text-lg">{euro(r.mediana)}</div>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-auto text-xs text-tenue">Nessun annuncio per questa stampa</div>
+          )}
+        </div>
+      </div>
+      <div className="mt-3 text-center text-xs text-tenue">
+        {r ? `${r.n_annunci} ${r.n_annunci === 1 ? "annuncio" : "annunci"}` : "nessun annuncio"}
+      </div>
+    </button>
+  );
+}
+
+/** Gli annunci di Vinted ed eBay come un mazzo: una carta per piattaforma, una aperta alla volta. */
+function MazzoAnnunci({ carta }: { carta: CartaDettaglio }) {
+  const [aperta, setAperta] = useState<Piattaforma | null>(null);
+  const piattaforme = (["vinted", "ebay"] as const).filter((p) => carta[p]);
+  const dettaglio = aperta ? carta[aperta] : null;
+  return (
+    // grid-cols-1 = minmax(0, 1fr): i titoli lunghi non allargano la colonna oltre la griglia
+    <div className="grid min-w-0 grid-cols-1 gap-5">
+      <div className="flex flex-wrap items-center gap-5">
+        {piattaforme.map((p, i) => (
+          <CartaPiattaforma
+            key={p}
+            piattaforma={p}
+            dettaglio={carta[p]!}
+            aperta={aperta === p}
+            ordine={i}
+            onGira={() => setAperta(aperta === p ? null : p)}
+          />
+        ))}
+        <div className="max-w-56 text-sm text-tenue">
+          <div className="font-semibold text-testo">Annunci in vendita</div>
+          {aperta
+            ? "Tocca di nuovo la carta per richiuderla."
+            : "Gira una carta per vedere gli annunci di questa stampa."}
+        </div>
+      </div>
+      {aperta && dettaglio && (
+        // key: cambiando carta il pannello si richiude e si riapre con l'animazione.
+        <div key={aperta} className="distribuisci">
+          <SezioneAnnunci vinted={dettaglio} piattaforma={aperta} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -880,11 +1047,7 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
               "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
           )}
         >
-          {/* grid-cols-1 = minmax(0, 1fr): i titoli lunghi non allargano la colonna oltre la griglia */}
-          <div className="grid min-w-0 grid-cols-1 gap-4">
-            {carta.vinted && <SezioneAnnunci vinted={carta.vinted} piattaforma="vinted" />}
-            {carta.ebay && <SezioneAnnunci vinted={carta.ebay} piattaforma="ebay" />}
-          </div>
+          <MazzoAnnunci carta={carta} />
           {(carta.vinted?.riassunto || carta.ebay?.riassunto) && <Confronto carta={carta} />}
         </div>
       )}
