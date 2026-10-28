@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { ImmagineArticolo } from "@/components/articolo";
 import {
   ErroreConRiprova,
@@ -12,15 +12,20 @@ import {
   useSoldiConSegno,
 } from "@/components/portafoglio";
 import { Adesivo, Avviso, BadgeConfidenza, Segnaposto, classi } from "@/components/ui";
+import { ModuloVendita, RigaVendita } from "@/components/vendite";
 import { etichettaLingua } from "@/lib/api";
 import {
   type DettaglioAcquisto,
+  type RiepilogoVendite,
+  type VenditaRegistrata,
   TIPI_SIGILLATO,
   dataBreve,
   eSigillato,
+  eliminaVendita,
   numero,
   useDatiUtente,
 } from "@/lib/portafoglio";
+import { ErroreAccesso } from "@/lib/sessione";
 import { useSoldi } from "@/lib/preferenze";
 
 const NOMI_CANALE: Record<string, string> = { vinted_it: "Vinted", ebay_it: "eBay" };
@@ -41,9 +46,23 @@ function Riga({ etichetta, children }: { etichetta: string; children: React.Reac
   );
 }
 
-function Dettaglio({ acquisto }: { acquisto: DettaglioAcquisto }) {
+function Dettaglio({
+  acquisto,
+  onAggiorna,
+}: {
+  acquisto: DettaglioAcquisto;
+  /** Rilegge l'acquisto: dopo una vendita le copie rimaste e il valore cambiano. */
+  onAggiorna: () => void;
+}) {
   const soldi = useSoldi();
   const segnato = useSoldiConSegno();
+  const [vendi, setVendi] = useState(false);
+  const [fatta, setFatta] = useState<VenditaRegistrata | null>(null);
+  const [erroreVendita, setErroreVendita] = useState<string | null>(null);
+  const [occupata, setOccupata] = useState(false);
+  const vendite = useDatiUtente<RiepilogoVendite>(
+    `/api/portafoglio/vendite?acquisto_id=${acquisto.id}`,
+  );
   const v = acquisto.valutazione;
   const valore = numero(v?.valore ?? null);
   const unitario = numero(v?.prezzo_unitario ?? null);
@@ -181,16 +200,99 @@ function Dettaglio({ acquisto }: { acquisto: DettaglioAcquisto }) {
         </Link>
         <button
           type="button"
-          disabled
-          title="Arriva presto"
+          disabled={copie === 0}
+          onClick={() => setVendi(true)}
+          title={copie === 0 ? "Hai già venduto tutte le copie" : undefined}
           className={classi(
-            "col-span-2 rounded-2xl border-2 border-ombra bg-pesca py-3.5 text-sm font-bold text-[#111] opacity-60",
-            "cursor-not-allowed",
+            "col-span-2 rounded-2xl border-2 border-ombra bg-pesca py-3.5 text-sm font-bold text-[#111] shadow-[3px_3px_0_0_var(--ombra)] transition hover:-translate-y-px",
+            copie === 0 && "cursor-not-allowed opacity-50 shadow-none hover:translate-y-0",
           )}
         >
-          Registra una vendita (presto)
+          {copie === 0 ? "Tutte le copie sono vendute" : "Registra una vendita"}
         </button>
       </div>
+
+      {fatta && (
+        <div
+          role="status"
+          className="animate-apri flex items-center gap-3 rounded-2xl border-2 border-ombra bg-brand px-4 py-3 text-sm font-bold text-su-brand shadow-[3px_3px_0_0_var(--ombra)]"
+        >
+          <span className="min-w-0 flex-1">
+            ✓ Vendita registrata: {numero(fatta.profitto) >= 0 ? "guadagno" : "perdita"}{" "}
+            {segnato(numero(fatta.profitto))}
+          </span>
+          <button
+            type="button"
+            onClick={() => setFatta(null)}
+            aria-label="Chiudi"
+            className="text-lg leading-none opacity-60 hover:opacity-100"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {vendite.dati && vendite.dati.n_vendite > 0 && (
+        <section className="entra space-y-2" style={ordine(5)}>
+          <div className="flex items-baseline justify-between gap-3 px-1">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue">
+              Vendite di questo acquisto
+            </h2>
+            <span
+              className={classi(
+                "cifre text-sm font-bold",
+                numero(vendite.dati.profitto_realizzato) >= 0 ? "text-su" : "text-giu",
+              )}
+            >
+              realizzato {segnato(numero(vendite.dati.profitto_realizzato))}
+            </span>
+          </div>
+          <ul className="space-y-2">
+            {vendite.dati.vendite.map((vendita) => (
+              <RigaVendita
+                key={vendita.id}
+                vendita={vendita}
+                occupata={occupata}
+                onAnnulla={async () => {
+                  if (
+                    !window.confirm(
+                      `Annullare la vendita di ${vendita.quantita} ${vendita.quantita === 1 ? "copia" : "copie"}? Tornano in portafoglio.`,
+                    )
+                  )
+                    return;
+                  setOccupata(true);
+                  setErroreVendita(null);
+                  try {
+                    await eliminaVendita(vendita.id);
+                    vendite.ricarica();
+                    onAggiorna();
+                  } catch (e) {
+                    setErroreVendita(
+                      e instanceof ErroreAccesso ? e.message : "Non sono riuscito ad annullarla.",
+                    );
+                  }
+                  setOccupata(false);
+                }}
+              />
+            ))}
+          </ul>
+          {erroreVendita && <Avviso tono="errore">{erroreVendita}</Avviso>}
+        </section>
+      )}
+
+      {vendi && (
+        <ModuloVendita
+          acquisto={acquisto}
+          prezzoSuggerito={unitario}
+          onChiudi={() => setVendi(false)}
+          onFatto={(vendita) => {
+            setVendi(false);
+            setFatta(vendita);
+            vendite.ricarica();
+            onAggiorna();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -224,7 +326,7 @@ function ContenutoDettaglio() {
           <Segnaposto className="h-40" />
         </div>
       )}
-      {dati && <Dettaglio acquisto={dati} />}
+      {dati && <Dettaglio acquisto={dati} onAggiorna={ricarica} />}
     </>
   );
 }

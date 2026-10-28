@@ -251,3 +251,75 @@ const adessoSulServer = () => null;
 export function useAdesso(): number | null {
   return useSyncExternalStore(nessunaIscrizione, adessoNelBrowser, adessoSulServer);
 }
+
+// ---- Vendite e profitto realizzato (backend/app/api/portafoglio.py) ----
+
+export type VenditaRegistrata = {
+  id: number;
+  acquisto_id: number;
+  carta_id: number;
+  codice: string;
+  nome: string;
+  tipo: string;
+  grading: string | null;
+  immagine_url: string | null;
+  lingua: string;
+  condizione: string | null;
+  quantita: number;
+  prezzo_unitario: Importo;
+  spese: Importo;
+  data_vendita: string;
+  piattaforma: string | null;
+  note: string | null;
+  /** Prezzo x copie, prima delle spese. */
+  ricavo: Importo;
+  /** Costo delle copie vendute, con la quota di spese d'acquisto. */
+  costo: Importo;
+  profitto: Importo;
+  profitto_percentuale: Importo | null;
+};
+
+export type RiepilogoVendite = {
+  valuta: string;
+  n_vendite: number;
+  n_copie: number;
+  ricavo: Importo;
+  spese: Importo;
+  costo: Importo;
+  profitto_realizzato: Importo;
+  profitto_realizzato_percentuale: Importo | null;
+  vendite: VenditaRegistrata[];
+};
+
+export type DatiVendita = {
+  quantita: number;
+  prezzo_unitario: string;
+  spese: string;
+  data_vendita: string;
+  piattaforma: string | null;
+  note: string | null;
+};
+
+/** Dove si può aver venduto: il codice si salva, il nome si mostra. */
+export const PIATTAFORME_VENDITA = [
+  { codice: "vinted_it", nome: "Vinted" },
+  { codice: "ebay_it", nome: "eBay" },
+  { codice: "cardtrader", nome: "CardTrader" },
+  { codice: "di_persona", nome: "Di persona" },
+  { codice: "altro", nome: "Altro" },
+];
+
+export function nomePiattaforma(codice: string | null): string {
+  return PIATTAFORME_VENDITA.find((p) => p.codice === codice)?.nome ?? codice ?? "—";
+}
+
+export function registraVendita(acquistoId: number, dati: DatiVendita): Promise<VenditaRegistrata> {
+  return chiama<VenditaRegistrata>(`/api/portafoglio/acquisti/${acquistoId}/vendite`, {
+    method: "POST",
+    body: JSON.stringify(dati),
+  });
+}
+
+export function eliminaVendita(id: number): Promise<null> {
+  return chiama<null>(`/api/portafoglio/vendite/${id}`, { method: "DELETE" });
+}

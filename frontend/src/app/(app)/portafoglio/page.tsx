@@ -14,9 +14,11 @@ import {
   useSoldiConSegno,
 } from "@/components/portafoglio";
 import { Filtro, Pannello, Segnaposto, Selettore, classi } from "@/components/ui";
+import { RigaVendita } from "@/components/vendite";
 import {
   type RigaPortafoglio,
   type Riepilogo,
+  type RiepilogoVendite,
   numero,
   useAdesso,
   useDatiUtente,
@@ -27,13 +29,14 @@ import { useSoldi } from "@/lib/preferenze";
  * Le "pagine" del portafoglio: tutto, solo carte raw, solo gradate, solo sigillati. Stanno
  * nell'indirizzo (?vista=gradate), così si possono aprire e condividere una per una.
  */
-type Vista = "tutto" | "raw" | "gradate" | "sigillati";
+type Vista = "tutto" | "raw" | "gradate" | "sigillati" | "vendite";
 
 const VISTE: { chiave: Vista; testo: string }[] = [
   { chiave: "tutto", testo: "Tutto" },
   { chiave: "raw", testo: "Raw" },
   { chiave: "gradate", testo: "Gradate" },
   { chiave: "sigillati", testo: "Sigillati" },
+  { chiave: "vendite", testo: "Vendite" },
 ];
 
 function vistaDa(testo: string | null): Vista {
@@ -68,6 +71,8 @@ const VUOTA: Record<Vista, string> = {
   gradate:
     "Nessuna carta gradata. Quando ne aggiungi una (scegli «Gradata» nel modulo) compare qui.",
   sigillati: "Nessun prodotto sigillato. Cerca un box o una bustina nel catalogo e aggiungilo.",
+  vendite:
+    "Nessuna vendita registrata. Apri un acquisto dal portafoglio e premi «Registra una vendita».",
 };
 
 const ORDINAMENTI = {
@@ -185,9 +190,21 @@ function Elenco({
   const adesso = useAdesso();
   const router = useRouter();
   const [come, setCome] = useState<Ordinamento>("valore");
+  const venditeDati = useDatiUtente<RiepilogoVendite>("/api/portafoglio/vendite").dati;
+  const eVendite = vista === "vendite";
 
   const nelleViste = riepilogo.righe.filter((r) => inVista(r, vista));
-  const { valore, costo, profitto, percento } = totali(nelleViste);
+  const posizioni = totali(nelleViste);
+  const realizzato = venditeDati ? numero(venditeDati.profitto_realizzato) : 0;
+  const { valore, costo, profitto, percento } = eVendite
+    ? {
+        // Incassato = ricavo meno le spese di vendita; il guadagno è già al netto di tutto
+        valore: venditeDati ? numero(venditeDati.ricavo) - numero(venditeDati.spese) : 0,
+        costo: venditeDati ? numero(venditeDati.costo) : 0,
+        profitto: realizzato,
+        percento: venditeDati ? numero(venditeDati.profitto_realizzato_percentuale) : null,
+      }
+    : posizioni;
   const nuova = idUltimaAggiunta(riepilogo.righe, adesso);
   const appenaAggiunta = riepilogo.righe.find((r) => r.posizione_id === aggiunta);
   const righe = ordina(nelleViste, come);
@@ -207,10 +224,10 @@ function Elenco({
       <h1 className="entra titolo mb-5 text-5xl uppercase sm:text-7xl">Portafoglio</h1>
 
       <div className="entra grid grid-cols-3 gap-2 sm:gap-3" style={ordine(1)}>
-        <Riquadro etichetta="Valore" valore={soldi(valore)} />
+        <Riquadro etichetta={eVendite ? "Incassato" : "Valore"} valore={soldi(valore)} />
         <Riquadro etichetta="Costo" valore={soldi(costo)} />
         <Riquadro
-          etichetta={profitto < 0 ? "Perdita" : "Guadagno"}
+          etichetta={eVendite ? "Realizzato" : profitto < 0 ? "Perdita" : "Guadagno"}
           valore={segnato(profitto)}
           classe={profitto >= 0 ? "[&_.cifre]:text-su" : "[&_.cifre]:text-giu"}
         />
@@ -218,8 +235,8 @@ function Elenco({
       {percento !== null && (
         <p className="mt-2 text-right text-[11px] text-spento">
           {percento >= 0 ? "+" : ""}
-          {percento.toLocaleString("it-IT", { maximumFractionDigits: 1 })}% sul costo di ciò che ha
-          un prezzo
+          {percento.toLocaleString("it-IT", { maximumFractionDigits: 1 })}%{" "}
+          {eVendite ? "sul costo delle copie vendute" : "sul costo di ciò che ha un prezzo"}
         </p>
       )}
 
@@ -230,28 +247,33 @@ function Elenco({
         aria-label="Vista del portafoglio"
       >
         {VISTE.map((v) => {
-          const quante = riepilogo.righe.filter((r) => inVista(r, v.chiave)).length;
+          const quante =
+            v.chiave === "vendite"
+              ? (venditeDati?.n_vendite ?? 0)
+              : riepilogo.righe.filter((r) => inVista(r, v.chiave)).length;
           return (
             <Filtro key={v.chiave} attivo={vista === v.chiave} onCambio={() => vaiA(v.chiave)}>
               {v.testo} · {quante}
             </Filtro>
           );
         })}
-        <Selettore
-          aria-label="Ordina"
-          value={come}
-          onChange={(e) => setCome(e.target.value as Ordinamento)}
-          className="ml-auto px-3 py-1.5 text-xs font-bold"
-        >
-          {Object.entries(ORDINAMENTI).map(([valore, o]) => (
-            <option key={valore} value={valore}>
-              {o.testo}
-            </option>
-          ))}
-        </Selettore>
+        {!eVendite && (
+          <Selettore
+            aria-label="Ordina"
+            value={come}
+            onChange={(e) => setCome(e.target.value as Ordinamento)}
+            className="ml-auto px-3 py-1.5 text-xs font-bold"
+          >
+            {Object.entries(ORDINAMENTI).map(([valore, o]) => (
+              <option key={valore} value={valore}>
+                {o.testo}
+              </option>
+            ))}
+          </Selettore>
+        )}
       </div>
 
-      {senzaPrezzo.length > 0 && (
+      {senzaPrezzo.length > 0 && !eVendite && (
         <p className="mt-3 text-xs text-tenue">
           {senzaPrezzo.length === 1
             ? "Una posizione non ha ancora un prezzo"
@@ -260,7 +282,21 @@ function Elenco({
         </p>
       )}
 
-      {righe.length === 0 ? (
+      {eVendite ? (
+        venditeDati === undefined || venditeDati === null ? (
+          <Segnaposto className="mt-4 h-20" />
+        ) : venditeDati.vendite.length === 0 ? (
+          <p className="mt-4 rounded-2xl border border-dashed border-linea p-6 text-center text-sm text-tenue">
+            {VUOTA.vendite}
+          </p>
+        ) : (
+          <ul className="mt-4 space-y-2">
+            {venditeDati.vendite.map((v) => (
+              <RigaVendita key={v.id} vendita={v} href={`/portafoglio/${v.acquisto_id}`} />
+            ))}
+          </ul>
+        )
+      ) : righe.length === 0 ? (
         <p className="mt-4 rounded-2xl border border-dashed border-linea p-6 text-center text-sm text-tenue">
           {VUOTA[vista]}
         </p>
@@ -305,6 +341,8 @@ function ContenutoPortafoglio() {
   const { dati, errore, caricamento, ricarica } = useDatiUtente<Riepilogo>(
     "/api/portafoglio/riepilogo",
   );
+  // Chi ha venduto tutto non ha più posizioni ma ha ancora le vendite da vedere.
+  const vendite = useDatiUtente<RiepilogoVendite>("/api/portafoglio/vendite").dati;
 
   if (errore) return <ErroreConRiprova errore={errore} onRiprova={ricarica} />;
   if (caricamento || !dati) {
@@ -322,7 +360,7 @@ function ContenutoPortafoglio() {
       </div>
     );
   }
-  if (dati.n_posizioni === 0) {
+  if (dati.n_posizioni === 0 && !(vendite && vendite.n_vendite > 0)) {
     return (
       <>
         <h1 className="entra titolo mb-5 text-5xl uppercase sm:text-7xl">Portafoglio</h1>
