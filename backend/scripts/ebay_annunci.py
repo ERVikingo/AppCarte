@@ -75,6 +75,8 @@ def _prova_codice(cliente: ClienteEbay, codice: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # La console di Windows non sa stampare ogni carattere dei titoli (★, emoji...)
+    sys.stdout.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     gruppo = parser.add_mutually_exclusive_group(required=True)
     gruppo.add_argument("--codice", help="cerca un solo codice carta, es. OP01-051")

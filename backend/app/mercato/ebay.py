@@ -33,7 +33,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.config import chiavi_ebay
+from app.config import chiavi_ebay, ebay_sandbox
 from app.db.modelli import Annuncio, RicercaEbay
 from app.db.sessione import nuova_sessione
 from app.limite import Contatori, contatori_predefiniti
@@ -51,6 +51,9 @@ PIATTAFORMA = "ebay_it"
 MARKETPLACE = "EBAY_IT"
 URL_TOKEN = "https://api.ebay.com/identity/v1/oauth2/token"
 URL_RICERCA = "https://api.ebay.com/buy/browse/v1/item_summary/search"
+# Sandbox: server di prova di eBay, con le sue chiavi (App ID con "SBX") e pochissimi dati finti
+URL_TOKEN_SANDBOX = "https://api.sandbox.ebay.com/identity/v1/oauth2/token"
+URL_RICERCA_SANDBOX = "https://api.sandbox.ebay.com/buy/browse/v1/item_summary/search"
 SCOPE = "https://api.ebay.com/oauth/api_scope"
 
 ANNUNCI_PER_PAGINA = 200  # il massimo di eBay
@@ -107,7 +110,11 @@ class ClienteEbay:
         contatori: Contatori | None = None,
         chiamate_al_giorno: int | None = None,
         oggi: Callable[[], date] = date.today,
+        sandbox: bool = False,
     ):
+        self._url_token = URL_TOKEN_SANDBOX if sandbox else URL_TOKEN
+        self._url_ricerca = URL_RICERCA_SANDBOX if sandbox else URL_RICERCA
+        self._sandbox = sandbox
         self._credenziali = base64.b64encode(f"{id_app}:{segreto}".encode()).decode()
         self._http = http or httpx.Client(timeout=30)
         self._pausa_minima = pausa_minima
@@ -123,14 +130,24 @@ class ClienteEbay:
         self.chiamate = 0  # ricerche fatte da questo client
 
     def __repr__(self) -> str:
-        return f"ClienteEbay(marketplace={MARKETPLACE!r})"
+        ambiente = "sandbox" if self._sandbox else "produzione"
+        return f"ClienteEbay(marketplace={MARKETPLACE!r}, ambiente={ambiente!r})"
 
     @classmethod
     def da_ambiente(cls, **opzioni: Any) -> "ClienteEbay":
         chiavi = chiavi_ebay()
         if chiavi is None:
             raise EbaySpento("Mancano EBAY_CLIENT_ID e EBAY_CLIENT_SECRET nel file .env")
-        return cls(*chiavi, **opzioni)
+        sandbox = ebay_sandbox()
+        if ("-SBX-" in chiavi[0].upper()) != sandbox:
+            raise EbaySpento(
+                "Le chiavi sono "
+                + ("di Sandbox" if not sandbox else "di produzione")
+                + " ma EBAY_AMBIENTE nel file .env dice "
+                + ("sandbox" if sandbox else "produzione (o manca)")
+                + ": allinea le due cose."
+            )
+        return cls(*chiavi, sandbox=sandbox, **opzioni)
 
     def chiudi(self) -> None:
         self._http.close()
@@ -165,7 +182,7 @@ class ClienteEbay:
             return self._token
         try:
             risposta = self._http.post(
-                URL_TOKEN,
+                self._url_token,
                 headers={
                     "Authorization": f"Basic {self._credenziali}",
                     "Content-Type": "application/x-www-form-urlencoded",
@@ -215,7 +232,7 @@ class ClienteEbay:
             self.chiamate += 1
             try:
                 risposta = self._http.get(
-                    URL_RICERCA,
+                    self._url_ricerca,
                     params=parametri,
                     headers={
                         "Authorization": f"Bearer {token}",

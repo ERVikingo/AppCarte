@@ -91,6 +91,15 @@ def impostazioni_smtp() -> dict | None:
     }
 
 
+def ebay_sandbox() -> bool:
+    """True se EBAY_AMBIENTE=sandbox nel file .env (chiavi e server di prova di eBay).
+
+    Il Sandbox serve a provare il collegamento: non ha gli annunci veri di eBay.it.
+    Se la variabile manca o è altro, si usa la produzione.
+    """
+    return os.environ.get("EBAY_AMBIENTE", "").strip().lower() == "sandbox"
+
+
 def chiavi_ebay() -> tuple[str, str] | None:
     """(client id, client secret) dell'app eBay, oppure None se non sono nel file .env.
 
