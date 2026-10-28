@@ -1,4 +1,7 @@
-"""Annunci Vinted per le schede carta.
+"""Annunci Vinted ed eBay.it per le schede carta (stesse regole per le due piattaforme).
+
+Sono tutti annunci IN VENDITA, cioè prezzi richiesti: le vendite concluse di eBay non sono
+disponibili (API riservata ai partner, vedi docs/studio-fattibilita-ebay-vinted.md).
 
 Ogni annuncio è abbinato a una STAMPA precisa (vedi app/mercato/stampe.py), non solo al codice:
 lo stesso codice esiste in più versioni (Alternate Art, ristampe...) con prezzi molto diversi.
@@ -29,6 +32,7 @@ from app.mercato.nomi import ALTRO, GIUSTO, IndiceNomi
 from app.mercato.stampe import ESITI_INCERTI
 
 PIATTAFORMA = "vinted_it"
+PIATTAFORMA_EBAY = "ebay_it"
 MASSIMO_ANNUNCI_MOSTRATI = 30
 
 
@@ -37,18 +41,18 @@ def codice_base(codice: str) -> str:
     return re.sub(r"[A-Za-z]+$", "", codice)
 
 
-def _in_vendita():
+def _in_vendita(piattaforma: str = PIATTAFORMA):
     """Annunci che contano come singola carta, ancora in vendita."""
     return (
-        Annuncio.piattaforma == PIATTAFORMA,
+        Annuncio.piattaforma == piattaforma,
         Annuncio.stato == "in_vendita",
         Annuncio.scartato_motivo.is_(None),
         Annuncio.codice_estratto.is_not(None),
     )
 
 
-def _abbinati():
-    return (*_in_vendita(), Annuncio.carta_id.is_not(None))
+def _abbinati(piattaforma: str = PIATTAFORMA):
+    return (*_in_vendita(piattaforma), Annuncio.carta_id.is_not(None))
 
 
 def carte_con_annunci():
@@ -93,6 +97,8 @@ def _in_risposta(r: Annuncio, nome: str | None) -> AnnuncioVinted:
         indizi=indizi_versione(r.titolo),
         abbinamento=r.abbinamento,
         nome_nel_titolo=nome,
+        spedizione=float(r.spedizione) if r.spedizione is not None else None,
+        data=r.data_evento,
         url=r.url,
     )
 
@@ -104,17 +110,18 @@ def _ordinati(annunci: list[Annuncio], nome_carta: str, indice: IndiceNomi) -> l
     return [_in_risposta(r, nome) for r, nome in con_nome[:MASSIMO_ANNUNCI_MOSTRATI]]
 
 
-def dettaglio_vinted(db: Session, carta: Carta) -> DettaglioVinted:
+def dettaglio_vinted(db: Session, carta: Carta, piattaforma: str = PIATTAFORMA) -> DettaglioVinted:
+    """Gli annunci di una piattaforma per la scheda di una stampa (Vinted di default)."""
     codice = codice_base(carta.codice)
     righe = db.scalars(
         select(Annuncio)
-        .where(*_abbinati(), Annuncio.carta_id == carta.id)
+        .where(*_abbinati(piattaforma), Annuncio.carta_id == carta.id)
         .order_by(Annuncio.prezzo)
     ).all()
     incerti = db.scalars(
         select(Annuncio)
         .where(
-            *_in_vendita(),
+            *_in_vendita(piattaforma),
             Annuncio.codice_estratto == codice,
             Annuncio.carta_id.is_(None),
             Annuncio.abbinamento.in_(ESITI_INCERTI),
@@ -124,7 +131,11 @@ def dettaglio_vinted(db: Session, carta: Carta) -> DettaglioVinted:
     altre_stampe = db.scalar(
         select(func.count())
         .select_from(Annuncio)
-        .where(*_abbinati(), Annuncio.codice_estratto == codice, Annuncio.carta_id != carta.id)
+        .where(
+            *_abbinati(piattaforma),
+            Annuncio.codice_estratto == codice,
+            Annuncio.carta_id != carta.id,
+        )
     )
 
     per_lingua: dict[str | None, list[float]] = defaultdict(list)
@@ -135,7 +146,7 @@ def dettaglio_vinted(db: Session, carta: Carta) -> DettaglioVinted:
         db.execute(
             select(Annuncio.scartato_motivo, func.count())
             .where(
-                Annuncio.piattaforma == PIATTAFORMA,
+                Annuncio.piattaforma == piattaforma,
                 Annuncio.codice_estratto == codice,
                 Annuncio.scartato_motivo.is_not(None),
             )
@@ -143,7 +154,7 @@ def dettaglio_vinted(db: Session, carta: Carta) -> DettaglioVinted:
         ).all()
     )
     ultima: datetime | None = db.scalar(
-        select(func.max(Annuncio.ultima_vista)).where(Annuncio.piattaforma == PIATTAFORMA)
+        select(func.max(Annuncio.ultima_vista)).where(Annuncio.piattaforma == piattaforma)
     )
     indice = IndiceNomi(db.scalars(select(Carta.nome).where(Carta.tipo == TIPO_CARTA).distinct()))
     mostrati = _ordinati(list(righe), carta.nome, indice)
@@ -167,3 +178,8 @@ def dettaglio_vinted(db: Session, carta: Carta) -> DettaglioVinted:
         scartati=scartati,
         ultima_passata=ultima,
     )
+
+
+def dettaglio_ebay(db: Session, carta: Carta) -> DettaglioVinted:
+    """Gli annunci attivi di eBay.it per la scheda di una stampa."""
+    return dettaglio_vinted(db, carta, PIATTAFORMA_EBAY)

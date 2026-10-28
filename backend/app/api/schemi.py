@@ -96,6 +96,9 @@ class CartaDettaglio(BaseModel):
     storico_nm: list[PuntoStorico]  # un punto al giorno per lingua, solo Near Mint
     gradate: list[PrezzoGradataRiga] = []  # prezzi per società e voto, vuoto per sigillati
     vinted: "DettaglioVinted | None" = None
+    ebay: "DettaglioVinted | None" = (
+        None  # annunci attivi di eBay.it (prezzi richiesti, non venduti)
+    )
 
 
 class RiassuntoVinted(BaseModel):
@@ -124,6 +127,8 @@ class AnnuncioVinted(BaseModel):
     abbinamento: str | None
     # il titolo ha il nome della carta ("giusto"), ne nomina un'altra ("altro"), o nessuno (None)
     nome_nel_titolo: str | None = None
+    spedizione: float | None = None  # eBay la dice, Vinted no
+    data: datetime | None = None  # quando è stato messo in vendita (eBay)
     url: str
 
 

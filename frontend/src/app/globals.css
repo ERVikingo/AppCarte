@@ -181,6 +181,18 @@
   transform-style: preserve-3d;
 }
 
+/* Pannello che si apre sotto una carta girata, come una carta distribuita sul tavolo. */
+@keyframes distribuisci {
+  from {
+    opacity: 0;
+    transform: translateY(-28px) rotateX(-14deg) scale(0.96);
+  }
+}
+.distribuisci {
+  animation: distribuisci 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  transform-origin: top center;
+}
+
 /* Linee dei grafici che si disegnano da sinistra (serve pathLength="1" sull'elemento). */
 @keyframes disegna {
   from {
@@ -273,6 +285,7 @@ body {
   .animate-nastro,
   .entra,
   .gira,
+  .distribuisci,
   .svela,
   .disegna,
   .appare {
