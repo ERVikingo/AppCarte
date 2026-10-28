@@ -34,7 +34,7 @@ const VOCI: Voce[] = [
   { href: "/carte", testo: "Catalogo", breve: "Cerca", icona: IconaCarte },
   { href: "/portafoglio", testo: "Portafoglio", icona: IconaPortafoglio },
   { href: "/wishlist", testo: "Wishlist", icona: IconaStella },
-  { href: "/fiera", testo: "Fiera", icona: IconaFiera, presto: true },
+  { href: "/fiera", testo: "Fiera", icona: IconaFiera },
 ];
 
 function attiva(percorso: string, href: string): boolean {

@@ -442,6 +442,25 @@ class Notifica(Base):
     carta: Mapped[Carta | None] = relationship()
 
 
+class CondivisioneFiera(Base):
+    """Il link pubblico alla lista fiera (doppioni e cercati) di un utente.
+
+    Chi ha il link vede nickname, doppioni e cercati con il prezzo di oggi: mai costi d'acquisto
+    né prezzi target. `token` è casuale e impossibile da indovinare; rigenerarlo o togliere la
+    riga rende inutile il link vecchio.
+    """
+
+    __tablename__ = "condivisioni_fiera"
+
+    utente_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), primary_key=True
+    )
+    token: Mapped[str] = mapped_column(String(64), unique=True)
+    creata_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    utente: Mapped[Utente] = relationship()
+
+
 class RicercaVinted(Base):
     """Quando un codice carta è stato cercato su Vinted l'ultima volta (scansione per codice).
 
