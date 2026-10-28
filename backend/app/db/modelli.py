@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    LargeBinary,
     MetaData,
     Numeric,
     String,
@@ -208,6 +209,32 @@ class Utente(Base):
     posizioni: Mapped[list["PosizionePortafoglio"]] = relationship(
         back_populates="utente", cascade="all, delete-orphan"
     )
+    foto: Mapped["FotoProfilo | None"] = relationship(
+        back_populates="utente", cascade="all, delete-orphan", uselist=False
+    )
+
+
+class FotoProfilo(Base):
+    """La foto profilo, già ritagliata e ricodificata (vedi app/foto_profilo.py).
+
+    Sta nel database e non su disco: è piccola (qualche decina di KB) e così funziona uguale
+    su qualsiasi hosting, senza un servizio per i file. `chiave` è casuale e cambia a ogni
+    foto nuova: è l'indirizzo pubblico dell'immagine, impossibile da indovinare.
+    """
+
+    __tablename__ = "foto_profilo"
+
+    utente_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), primary_key=True
+    )
+    chiave: Mapped[str] = mapped_column(String(64), unique=True)
+    tipo: Mapped[str] = mapped_column(String(40))
+    contenuto: Mapped[bytes] = mapped_column(LargeBinary)
+    aggiornata_il: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    utente: Mapped[Utente] = relationship(back_populates="foto")
 
 
 class ImpostazioniPrivacy(Base):

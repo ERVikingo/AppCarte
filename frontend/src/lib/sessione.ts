@@ -24,6 +24,8 @@ export type Profilo = {
   lingue: string[];
   privacy: Privacy;
   onboarding_completato: boolean;
+  /** Percorso della foto sul backend (es. /api/foto/abc...), null se non c'è. */
+  foto_url: string | null;
 };
 
 /** "verifica": c'è un token e si sta chiedendo il profilo; serve per non far lampeggiare la UI. */
@@ -184,6 +186,49 @@ export async function aggiornaPrivacy(privacy: Privacy): Promise<Profilo> {
   });
   imposta({ fase: "utente", utente });
   return utente;
+}
+
+/** Il nickname, cioè il nome che si vede nell'app (2-30 caratteri). */
+export async function cambiaNome(nome: string): Promise<Profilo> {
+  const utente = await chiama<Profilo>("/api/accesso/io/nome", {
+    method: "PUT",
+    body: JSON.stringify({ nome }),
+  });
+  imposta({ fase: "utente", utente });
+  return utente;
+}
+
+/** Peso massimo accettato dal backend (app/foto_profilo.py). */
+export const MAX_BYTE_FOTO = 5 * 1024 * 1024;
+
+/** Carica una foto profilo: il backend la ritaglia quadrata e toglie i metadati. */
+export async function caricaFoto(file: File): Promise<Profilo> {
+  if (file.size > MAX_BYTE_FOTO) {
+    throw new ErroreAccesso("La foto è troppo pesante (massimo 5 MB).", 413);
+  }
+  const utente = await chiama<Profilo>("/api/accesso/io/foto", {
+    method: "PUT",
+    body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream" },
+  });
+  imposta({ fase: "utente", utente });
+  return utente;
+}
+
+export async function togliFoto(): Promise<Profilo> {
+  const utente = await chiama<Profilo>("/api/accesso/io/foto", { method: "DELETE" });
+  imposta({ fase: "utente", utente });
+  return utente;
+}
+
+/** Indirizzo completo della foto profilo, o null. */
+export function urlFoto(utente: Profilo | null): string | null {
+  return utente?.foto_url ? `${API_URL}${utente.foto_url}` : null;
+}
+
+/** Il nome da mostrare: il nickname, altrimenti la parte prima della @ dell'email. */
+export function nomeVisibile(utente: Profilo): string {
+  return utente.nome ?? utente.email.split("@")[0];
 }
 
 export function esci() {
