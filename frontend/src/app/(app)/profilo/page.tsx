@@ -2,10 +2,29 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Avatar } from "@/components/Avatar";
+import { IconaCampanella } from "@/components/icone";
 import { SoloConAccesso, TestaPagina, ordine } from "@/components/portafoglio";
 import { Avviso, classi } from "@/components/ui";
+import {
+  ErrorePush,
+  type PreferenzeNotifiche,
+  type StatoPush,
+  attivaPush,
+  disattivaPush,
+  provaNotifica,
+  salvaPreferenze,
+  statoPush,
+  useStatoNotifiche,
+} from "@/lib/notifiche";
 import { type Tema, VALUTE, usePreferenze } from "@/lib/preferenze";
 import {
   ErroreAccesso,
@@ -49,7 +68,7 @@ const VOCI_PRIVACY: { campo: keyof Privacy; testo: string; spiegazione: string }
 
 function Sezione({ titolo, children }: { titolo: string; children: ReactNode }) {
   return (
-    <section>
+    <section id={titolo.toLowerCase()} className="scroll-mt-24">
       <h2 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue">
         {titolo}
       </h2>
@@ -253,6 +272,207 @@ function Identita({ utente }: { utente: Profilo }) {
   );
 }
 
+const VOCI_NOTIFICHE: {
+  campo: keyof PreferenzeNotifiche;
+  testo: string;
+  spiegazione: string;
+}[] = [
+  {
+    campo: "avvisi_prezzo",
+    testo: "Avvisi di prezzo",
+    spiegazione: "Quando una carta della wishlist scende sotto il tuo prezzo target.",
+  },
+  {
+    campo: "nuovi_ribassi",
+    testo: "Anche se scende ancora",
+    spiegazione: "Un altro avviso se, già sotto target, cala di un altro 10%.",
+  },
+  {
+    campo: "push",
+    testo: "Sul telefono",
+    spiegazione: "Notifica push sui dispositivi dove le hai attivate.",
+  },
+  {
+    campo: "email",
+    testo: "Via email",
+    spiegazione: "Un riepilogo degli avvisi alla tua email.",
+  },
+];
+
+const SPIEGAZIONE_PUSH: Record<StatoPush, string> = {
+  attive: "Su questo dispositivo arrivano le notifiche, anche a sito chiuso.",
+  spente: "Attivale per ricevere gli avvisi su questo dispositivo.",
+  bloccate:
+    "Le hai bloccate: riattivale dalle impostazioni del browser (icona del lucchetto accanto all'indirizzo).",
+  "da-installare":
+    "Su iPhone le notifiche arrivano solo all'app installata: tocca Condividi → Aggiungi a schermata Home, poi apri Carte da lì.",
+  "non-supportate": "Questo browser non riceve notifiche push. Gli avvisi restano qui nell'app.",
+};
+
+/** Push su questo dispositivo, notifica di prova e quali avvisi ricevere. */
+function Notifiche() {
+  const { dati: stato, errore: erroreCarico } = useStatoNotifiche();
+  const [push, setPush] = useState<StatoPush | null>(null);
+  const [inCorso, setInCorso] = useState<string | null>(null);
+  const [messaggio, setMessaggio] = useState<{ tono: "errore" | "ok"; testo: string } | null>(null);
+
+  useEffect(() => {
+    let annullato = false;
+    statoPush().then((s) => !annullato && setPush(s));
+    return () => {
+      annullato = true;
+    };
+  }, [stato?.n_dispositivi]);
+
+  async function esegui(chi: string, azione: () => Promise<string | void>) {
+    setInCorso(chi);
+    setMessaggio(null);
+    try {
+      const testo = await azione();
+      if (testo) setMessaggio({ tono: "ok", testo });
+    } catch (e) {
+      setMessaggio({
+        tono: "errore",
+        testo:
+          e instanceof ErrorePush || e instanceof ErroreAccesso
+            ? e.message
+            : "Non sono riuscito, riprova.",
+      });
+    } finally {
+      setPush(await statoPush());
+      setInCorso(null);
+    }
+  }
+
+  const serverSenzaPush = stato !== null && !stato.push_disponibili;
+  const altri = stato ? stato.n_dispositivi - (push === "attive" ? 1 : 0) : 0;
+
+  return (
+    <Sezione titolo="Notifiche">
+      <div className="quadretti grana relative overflow-hidden rounded-pannello border-2 border-ombra bg-cielo p-4 text-ombra shadow-[4px_4px_0_0_var(--ombra)]">
+        <div className="flex items-start gap-3">
+          <span
+            className={classi(
+              "flex h-11 w-11 shrink-0 -rotate-6 items-center justify-center rounded-2xl border-2 border-ombra bg-superficie text-testo",
+              push === "attive" && "animate-dondola",
+            )}
+          >
+            <IconaCampanella className="h-5 w-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="font-bold">
+              Questo dispositivo ·{" "}
+              {push === null ? "…" : push === "attive" ? "notifiche attive" : "notifiche spente"}
+            </div>
+            <p className="mt-0.5 text-xs leading-snug opacity-80">
+              {serverSenzaPush && push !== "attive"
+                ? "Le push non sono ancora configurate sul server (VAPID_PRIVATE_KEY): per ora gli avvisi arrivano qui nell'app e via email."
+                : push
+                  ? SPIEGAZIONE_PUSH[push]
+                  : "Controllo…"}
+            </p>
+            {altri > 0 && (
+              <p className="mt-1 text-[11px] font-semibold opacity-70">
+                + {altri} {altri === 1 ? "altro dispositivo" : "altri dispositivi"}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {push === "spente" && !serverSenzaPush && (
+            <button
+              type="button"
+              disabled={inCorso !== null}
+              onClick={() =>
+                esegui("attiva", async () => {
+                  await attivaPush();
+                  return "Fatto! Ti arriverà un avviso quando una carta scende sotto il target.";
+                })
+              }
+              className="rounded-full border-2 border-ombra bg-brand px-4 py-2 text-sm font-extrabold text-su-brand shadow-[2px_2px_0_0_var(--ombra)] transition hover:-translate-y-px disabled:opacity-60"
+            >
+              {inCorso === "attiva" ? "Attivo…" : "Attiva le notifiche"}
+            </button>
+          )}
+          {push === "attive" && (
+            <>
+              <button
+                type="button"
+                disabled={inCorso !== null}
+                onClick={() =>
+                  esegui("prova", async () => {
+                    const n = await provaNotifica();
+                    return n > 0
+                      ? `Notifica di prova mandata a ${n} ${n === 1 ? "dispositivo" : "dispositivi"}.`
+                      : "Nessun dispositivo l'ha ricevuta: prova a disattivare e riattivare.";
+                  })
+                }
+                className="rounded-full border-2 border-ombra bg-superficie px-4 py-2 text-sm font-bold text-testo shadow-[2px_2px_0_0_var(--ombra)] transition hover:-translate-y-px disabled:opacity-60"
+              >
+                {inCorso === "prova" ? "Mando…" : "Manda una prova"}
+              </button>
+              <button
+                type="button"
+                disabled={inCorso !== null}
+                onClick={() => esegui("disattiva", disattivaPush)}
+                className="rounded-full px-3 py-2 text-sm font-semibold underline-offset-4 hover:underline disabled:opacity-60"
+              >
+                Disattiva qui
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {stato && (
+        <div className="mt-3 divide-y divide-linea rounded-pannello border border-linea bg-superficie">
+          {VOCI_NOTIFICHE.map((voce) => {
+            const spenta = voce.campo === "nuovi_ribassi" && !stato.avvisi_prezzo;
+            return (
+              <div
+                key={voce.campo}
+                className={classi("flex items-center gap-4 px-4 py-3.5", spenta && "opacity-50")}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold">{voce.testo}</div>
+                  <div className="text-[11px] text-spento">{voce.spiegazione}</div>
+                </div>
+                <Interruttore
+                  etichetta={voce.testo}
+                  acceso={stato[voce.campo]}
+                  disabled={inCorso !== null || spenta}
+                  onCambio={(valore) =>
+                    esegui(voce.campo, async () => {
+                      const { avvisi_prezzo, nuovi_ribassi, push, email } = stato;
+                      await salvaPreferenze({
+                        avvisi_prezzo,
+                        nuovi_ribassi,
+                        push,
+                        email,
+                        [voce.campo]: valore,
+                      });
+                    })
+                  }
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="mt-2 text-[11px] text-spento">
+        I prezzi si aggiornano una volta al giorno: gli avvisi partono subito dopo, di notte.
+      </p>
+      {(messaggio || erroreCarico) && (
+        <div className="mt-2" role="status">
+          <Avviso tono={messaggio?.tono === "ok" ? "neutro" : "errore"}>
+            {messaggio?.testo ?? erroreCarico}
+          </Avviso>
+        </div>
+      )}
+    </Sezione>
+  );
+}
+
 function Impostazioni() {
   const router = useRouter();
   const { utente } = useSessione();
@@ -331,6 +551,10 @@ function Impostazioni() {
       </div>
 
       <div className="entra" style={ordine(3)}>
+        <Notifiche />
+      </div>
+
+      <div className="entra" style={ordine(4)}>
         <Sezione titolo="Privacy">
           <div className="divide-y divide-linea rounded-pannello border border-linea bg-superficie">
             {VOCI_PRIVACY.map((voce) => (
@@ -359,7 +583,7 @@ function Impostazioni() {
         </Sezione>
       </div>
 
-      <div className="entra space-y-3" style={ordine(4)}>
+      <div className="entra space-y-3" style={ordine(5)}>
         <Link
           href="/benvenuto"
           className="block rounded-2xl border border-linea px-4 py-3 text-sm text-tenue transition hover:bg-superficie-2 hover:text-testo"

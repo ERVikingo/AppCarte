@@ -57,6 +57,33 @@ def invia_reset_password(destinatario: str, token: str) -> None:
         log.exception("Invio dell'email di recupero password fallito")
 
 
+def invia_email(destinatario: str, oggetto: str, testo: str) -> bool:
+    """Un'email di solo testo (es. gli avvisi di prezzo). True se è partita.
+
+    Senza server di posta, in sviluppo il contenuto va nel log; in produzione non parte niente.
+    """
+    smtp = impostazioni_smtp()
+    if smtp is None:
+        if in_sviluppo():
+            log.warning("Email non configurata. A %s: %s\n%s", destinatario, oggetto, testo)
+        return False
+    messaggio = EmailMessage()
+    messaggio["Subject"] = oggetto
+    messaggio["From"] = smtp["mittente"]
+    messaggio["To"] = destinatario
+    messaggio.set_content(testo)
+    try:
+        with smtplib.SMTP(smtp["host"], smtp["porta"], timeout=15) as server:
+            server.starttls()
+            if smtp["utente"]:
+                server.login(smtp["utente"], smtp["password"] or "")
+            server.send_message(messaggio)
+    except (OSError, smtplib.SMTPException):
+        log.exception("Invio dell'email '%s' fallito", oggetto)
+        return False
+    return True
+
+
 def get_invia_reset() -> InviaReset:
     """Dipendenza FastAPI: i test la sostituiscono con una funzione che non invia niente."""
     return invia_reset_password

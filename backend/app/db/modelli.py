@@ -365,8 +365,67 @@ class DesiderioWishlist(Base):
     prezzo_target: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     note: Mapped[str | None] = mapped_column(Text)
     creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Ultimo avviso "sotto target" inviato, e a che prezzo: evita di ripetere lo stesso avviso
+    # ogni giorno. Si azzera quando il prezzo torna sopra il target o il target cambia.
+    avvisato_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    prezzo_avvisato: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
 
     carta: Mapped[Carta] = relationship()
+
+
+class PreferenzeNotifiche(Base):
+    """Quali avvisi vuole l'utente e dove. Senza riga valgono i valori predefiniti."""
+
+    __tablename__ = "preferenze_notifiche"
+
+    utente_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Avvisi quando una carta della wishlist scende sotto il prezzo target
+    avvisi_prezzo: Mapped[bool] = mapped_column(default=True, server_default="true")
+    # Un nuovo avviso se, già sotto target, scende ancora di almeno il 10%
+    nuovi_ribassi: Mapped[bool] = mapped_column(default=True, server_default="true")
+    # Canali: notifica sul telefono/browser e email
+    push: Mapped[bool] = mapped_column(default=True, server_default="true")
+    email: Mapped[bool] = mapped_column(default=False, server_default="false")
+
+
+class IscrizionePush(Base):
+    """Un dispositivo (browser o app installata) che riceve le notifiche push dell'utente.
+
+    `endpoint`, `p256dh` e `auth` sono quelli dati dal browser (PushSubscription): l'endpoint
+    è l'indirizzo del servizio push del browser, le chiavi cifrano il contenuto.
+    """
+
+    __tablename__ = "iscrizioni_push"
+    __table_args__ = (Index("ix_iscrizioni_push_utente", "utente_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    utente_id: Mapped[int] = mapped_column(ForeignKey("utenti.id", ondelete="CASCADE"))
+    endpoint: Mapped[str] = mapped_column(String(1000), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    dispositivo: Mapped[str | None] = mapped_column(String(200))  # es. "Chrome su Android"
+    creata_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Notifica(Base):
+    """Un avviso mostrato nell'app (la campanella), anche quando la push non arriva."""
+
+    __tablename__ = "notifiche"
+    __table_args__ = (Index("ix_notifiche_utente_creata", "utente_id", "creata_il"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    utente_id: Mapped[int] = mapped_column(ForeignKey("utenti.id", ondelete="CASCADE"))
+    tipo: Mapped[str] = mapped_column(String(30))  # es. "prezzo", "prova"
+    titolo: Mapped[str] = mapped_column(String(200))
+    testo: Mapped[str] = mapped_column(String(500))
+    url: Mapped[str | None] = mapped_column(String(300))  # pagina dell'app da aprire
+    carta_id: Mapped[int | None] = mapped_column(ForeignKey("carte.id", ondelete="SET NULL"))
+    letta_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    creata_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    carta: Mapped[Carta | None] = relationship()
 
 
 class RicercaVinted(Base):

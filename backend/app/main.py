@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.accesso import router as router_accesso
 from app.api.accesso import router_foto
 from app.api.carte import router as router_carte
+from app.api.notifiche import router as router_notifiche
 from app.api.portafoglio import router as router_portafoglio
 from app.api.portafoglio_csv import router as router_portafoglio_csv
 from app.api.ubicazioni import router as router_ubicazioni
@@ -33,6 +34,7 @@ app.include_router(router_portafoglio)
 app.include_router(router_portafoglio_csv)
 app.include_router(router_ubicazioni)
 app.include_router(router_wishlist)
+app.include_router(router_notifiche)
 
 
 @app.get("/health")

@@ -59,6 +59,24 @@ def in_sviluppo() -> bool:
     return os.environ.get("ENVIRONMENT", "development").strip().lower() == "development"
 
 
+def chiave_privata_push() -> str | None:
+    """Chiave privata VAPID per le notifiche push, o None se non è configurata.
+
+    Si genera una volta con `python -m scripts.chiavi_push`. Non viene mai stampata né
+    registrata; cambiarla rende inutili le iscrizioni dei dispositivi già fatte.
+    """
+    return os.environ.get("VAPID_PRIVATE_KEY", "").strip() or None
+
+
+def contatto_push() -> str:
+    """Contatto mandato ai servizi push (Google, Apple, Mozilla) insieme alle notifiche."""
+    contatto = os.environ.get("VAPID_SUBJECT", "").strip()
+    if contatto:
+        return contatto
+    mittente = os.environ.get("SMTP_FROM", "").strip()
+    return f"mailto:{mittente}" if "@" in mittente else "mailto:avvisi@example.com"
+
+
 def impostazioni_smtp() -> dict | None:
     """Server di posta per le email dell'app, oppure None se non è configurato."""
     host = os.environ.get("SMTP_HOST", "").strip()

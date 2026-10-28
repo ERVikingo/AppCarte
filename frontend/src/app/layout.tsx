@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Geist, Geist_Mono, Permanent_Marker } from "next/font/google";
 import "./globals.css";
 
@@ -29,6 +29,12 @@ const marker = Permanent_Marker({
 export const metadata: Metadata = {
   title: "Carte · prezzi e collezione",
   description: "Prezzi delle carte TCG: CardTrader e annunci Vinted. Versione provvisoria.",
+  // Installata sulla Home dell'iPhone si apre a schermo intero, come un'app.
+  appleWebApp: { capable: true, title: "Carte", statusBarStyle: "black-translucent" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0a0a0b",
 };
 
 // Applica il tema salvato prima del primo disegno, così la pagina non lampeggia.

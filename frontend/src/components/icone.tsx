@@ -107,6 +107,13 @@ export const IconaEsterno = (p: Props) => (
   </Icona>
 );
 
+export const IconaCampanella = (p: Props) => (
+  <Icona {...p}>
+    <path d="M6 9.5a6 6 0 0 1 12 0c0 4.5 1.6 6.2 2.4 7a.5.5 0 0 1-.4.8H4a.5.5 0 0 1-.4-.8c.8-.8 2.4-2.5 2.4-7Z" />
+    <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+  </Icona>
+);
+
 export const IconaPiu = (p: Props) => (
   <Icona {...p}>
     <path d="M12 5v14M5 12h14" />
