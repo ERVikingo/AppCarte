@@ -237,6 +237,12 @@ export function esci() {
   // (chiama() legge il token subito, prima che lo si cancelli qui sotto.)
   if (leggiToken()) chiama<null>("/api/accesso/esci", { method: "POST" }).catch(() => {});
   salvaToken(null);
+  // La copia offline della lista fiera (lib/fiera.ts) è dell'utente: non resta a chi viene dopo.
+  try {
+    localStorage.removeItem("fiera_offline");
+  } catch {
+    // storage bloccato: non c'era niente
+  }
   imposta({ fase: "ospite", utente: null });
 }
 
