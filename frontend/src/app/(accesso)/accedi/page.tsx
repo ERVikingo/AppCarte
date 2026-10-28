@@ -73,8 +73,10 @@ function ModuloAccesso() {
           autoComplete="current-password"
           required
         />
-        <p className="text-right text-xs text-spento">
-          Password dimenticata? Arriva presto: per ora scrivici.
+        <p className="text-right text-xs">
+          <Link href="/password-dimenticata" className="text-tenue underline hover:text-testo">
+            Password dimenticata?
+          </Link>
         </p>
         <PulsanteModulo inCorso={inCorso} testoInCorso="Accesso in corso…">
           Accedi

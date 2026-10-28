@@ -1,29 +1,60 @@
-"""API di accesso: registrazione, accesso, profilo e primo avvio (onboarding).
+"""API di accesso: registrazione, accesso, uscita, recupero password, profilo e primo avvio.
 
-Mancano ancora (card "Autenticazione utenti"): recupero password, protezione delle altre API,
-limite ai tentativi di accesso.
+Le API private (portafoglio, ubicazioni...) si proteggono con `Depends(utente_corrente)`.
+Il catalogo e i prezzi sono pubblici di proposito: sono gli stessi per tutti.
 """
 
 import re
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Request,
+    Response,
+    status,
+)
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.carte import get_db
 from app.db.modelli import Gioco, ImpostazioniPrivacy, Utente
+from app.limite import Contatori, get_contatori, secondi_di_attesa
+from app.posta import InviaReset, get_invia_reset
 from app.sicurezza import (
     MAX_BYTE_PASSWORD,
     crea_token,
+    crea_token_reset,
     hash_password,
-    utente_dal_token,
+    leggi_token,
+    leggi_token_reset,
     verifica_password,
 )
 
 router = APIRouter(prefix="/api/accesso", tags=["accesso"])
+
+# Limiti ai tentativi. Si contano i tentativi falliti di accesso per coppia email+IP (poco, così
+# chi sbaglia da solo si blocca presto ma nessuno può chiudere fuori un altro da un altro IP),
+# per IP in generale e per email da qualunque IP (più larghi, contro chi prova da molti posti).
+FINESTRA_ACCESSO = 15 * 60
+MAX_ACCESSI_COPPIA = 5
+MAX_ACCESSI_IP = 30
+MAX_ACCESSI_EMAIL = 20
+FINESTRA_RECUPERO = 60 * 60
+MAX_RECUPERI_IP = 10
+MAX_RECUPERI_EMAIL = 3
+
+
+def _ip(richiesta: Request) -> str:
+    # Dietro un proxy qui ci sarebbe l'IP del proxy: in produzione va configurato uvicorn con
+    # --proxy-headers e gli indirizzi fidati, altrimenti il limite per IP vale per tutti insieme.
+    return richiesta.client.host if richiesta.client else "sconosciuto"
+
 
 MIN_CARATTERI_PASSWORD = 8
 LINGUE_AMMESSE = ("it", "en", "ja", "fr", "de", "es", "zh", "ko", "pt")
@@ -143,9 +174,10 @@ def utente_corrente(
     schema, _, token = (authorization or "").partition(" ")
     if schema.lower() != "bearer" or not token:
         raise non_autorizzato
-    utente_id = utente_dal_token(token.strip())
-    utente = db.get(Utente, utente_id) if utente_id is not None else None
-    if utente is None or not utente.attivo:
+    letto = leggi_token(token.strip())
+    utente = db.get(Utente, letto[0]) if letto is not None else None
+    # La versione deve coincidere: dopo l'uscita o un cambio password i token vecchi non valgono.
+    if utente is None or not utente.attivo or letto[1] != utente.versione_token:
         raise non_autorizzato
     return utente
 
@@ -163,18 +195,137 @@ def registrati(dati: DatiRegistrazione, db: Session = Depends(get_db)):
     db.add(utente)
     db.commit()
     db.refresh(utente)
-    return RispostaAccesso(token=crea_token(utente.id), utente=_profilo(utente))
+    return RispostaAccesso(
+        token=crea_token(utente.id, versione=utente.versione_token), utente=_profilo(utente)
+    )
+
+
+def _troppi_tentativi(attesa: int) -> HTTPException:
+    minuti = max(1, -(-attesa // 60))
+    return HTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        f"Troppi tentativi. Riprova tra {minuti} minut{'o' if minuti == 1 else 'i'}.",
+        headers={"Retry-After": str(attesa)},
+    )
 
 
 @router.post("/accedi", response_model=RispostaAccesso)
-def accedi(dati: DatiAccesso, db: Session = Depends(get_db)):
+def accedi(
+    dati: DatiAccesso,
+    richiesta: Request,
+    db: Session = Depends(get_db),
+    contatori: Contatori = Depends(get_contatori),
+):
+    ip = _ip(richiesta)
+    chiavi = [
+        (f"accesso:coppia:{dati.email}:{ip}", MAX_ACCESSI_COPPIA),
+        (f"accesso:ip:{ip}", MAX_ACCESSI_IP),
+        (f"accesso:email:{dati.email}", MAX_ACCESSI_EMAIL),
+    ]
+    attesa = secondi_di_attesa(contatori, chiavi)
+    if attesa:
+        raise _troppi_tentativi(attesa)
+
     utente = db.scalar(select(Utente).where(func.lower(Utente.email) == dati.email))
     # Si verifica sempre la password (anche senza utente) e il messaggio è uno solo:
     # chi prova non scopre se l'email è registrata.
     password_giusta = verifica_password(dati.password, utente.password_hash if utente else None)
     if utente is None or not password_giusta or not utente.attivo:
+        for chiave, _ in chiavi:
+            contatori.aggiungi(chiave, FINESTRA_ACCESSO)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email o password non corrette.")
-    return RispostaAccesso(token=crea_token(utente.id), utente=_profilo(utente))
+    contatori.azzera(chiavi[0][0])
+    return RispostaAccesso(
+        token=crea_token(utente.id, versione=utente.versione_token), utente=_profilo(utente)
+    )
+
+
+@router.post("/esci", status_code=status.HTTP_204_NO_CONTENT)
+def esci(utente: Utente = Depends(utente_corrente), db: Session = Depends(get_db)):
+    """Esce davvero: il token usato (e ogni altro token già emesso) smette di valere."""
+    utente.versione_token += 1
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class DatiEmail(BaseModel):
+    email: str = Field(max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, email: str) -> str:
+        return email.strip().lower()
+
+
+class DatiReimpostazione(BaseModel):
+    token: str = Field(max_length=2000)
+    password: str
+
+    @field_validator("password")
+    @classmethod
+    def _password(cls, password: str) -> str:
+        return _controlla_password(password)
+
+
+class Messaggio(BaseModel):
+    messaggio: str
+
+
+@router.post(
+    "/password-dimenticata", response_model=Messaggio, status_code=status.HTTP_202_ACCEPTED
+)
+def password_dimenticata(
+    dati: DatiEmail,
+    richiesta: Request,
+    sfondo: BackgroundTasks,
+    db: Session = Depends(get_db),
+    contatori: Contatori = Depends(get_contatori),
+    invia: InviaReset = Depends(get_invia_reset),
+):
+    """Manda per email il link per reimpostare la password.
+
+    La risposta è sempre la stessa, esista o no l'account, e l'invio avviene dopo la risposta:
+    chi chiede non scopre quali email sono registrate.
+    """
+    ip = _ip(richiesta)
+    chiave_ip, chiave_email = f"recupero:ip:{ip}", f"recupero:email:{dati.email}"
+    attesa_ip = secondi_di_attesa(contatori, [(chiave_ip, MAX_RECUPERI_IP)])
+    if attesa_ip:
+        raise _troppi_tentativi(attesa_ip)
+    email_al_limite = bool(secondi_di_attesa(contatori, [(chiave_email, MAX_RECUPERI_EMAIL)]))
+    contatori.aggiungi(chiave_ip, FINESTRA_RECUPERO)
+    contatori.aggiungi(chiave_email, FINESTRA_RECUPERO)
+
+    utente = db.scalar(select(Utente).where(func.lower(Utente.email) == dati.email))
+    if utente is not None and utente.attivo and not email_al_limite:
+        sfondo.add_task(invia, utente.email, crea_token_reset(utente.id, utente.versione_token))
+    return Messaggio(messaggio="Se c'è un account con questa email, ti abbiamo scritto.")
+
+
+@router.post("/reimposta-password", status_code=status.HTTP_204_NO_CONTENT)
+def reimposta_password(
+    dati: DatiReimpostazione,
+    richiesta: Request,
+    db: Session = Depends(get_db),
+    contatori: Contatori = Depends(get_contatori),
+):
+    """Imposta la nuova password con il token arrivato per email. Il token vale una volta sola."""
+    chiave_ip = f"reimposta:ip:{_ip(richiesta)}"
+    attesa = secondi_di_attesa(contatori, [(chiave_ip, MAX_RECUPERI_IP)])
+    if attesa:
+        raise _troppi_tentativi(attesa)
+    contatori.aggiungi(chiave_ip, FINESTRA_RECUPERO)
+
+    non_valido = HTTPException(status.HTTP_400_BAD_REQUEST, "Il link non è valido o è scaduto.")
+    letto = leggi_token_reset(dati.token)
+    utente = db.get(Utente, letto[0]) if letto is not None else None
+    if utente is None or not utente.attivo or letto[1] != utente.versione_token:
+        raise non_valido
+    utente.password_hash = hash_password(dati.password)
+    # Aumentare la versione chiude le sessioni aperte e rende inutilizzabile questo stesso link.
+    utente.versione_token += 1
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/io", response_model=Profilo)
