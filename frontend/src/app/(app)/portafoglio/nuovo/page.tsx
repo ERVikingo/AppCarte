@@ -5,17 +5,10 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, type ReactNode, Suspense, useEffect, useState } from "react";
+import { ImmagineArticolo, SlabGradata } from "@/components/articolo";
 import { IconaCerca } from "@/components/icone";
 import { ErroreConRiprova, SoloConAccesso, TestaPagina, ordine } from "@/components/portafoglio";
-import {
-  Avviso,
-  Bottone,
-  Campo,
-  ImmagineCarta,
-  Segnaposto,
-  Selettore,
-  classi,
-} from "@/components/ui";
+import { Avviso, Bottone, Campo, Segnaposto, Selettore, classi } from "@/components/ui";
 import {
   type CartaDettaglio,
   type ListaCarte,
@@ -161,9 +154,13 @@ function SceltaCarta({ onScelta }: { onScelta: (id: number) => void }) {
             onClick={() => onScelta(c.id)}
             className="group flex w-full items-center gap-3 rounded-2xl border border-linea bg-superficie p-2 text-left transition hover:border-brand"
           >
-            <ImmagineCarta
-              src={immagine(c.immagine_url, "media")}
+            <ImmagineArticolo
+              tipo={c.tipo}
+              grading={null}
+              src={c.immagine_url}
               alt={c.nome}
+              classeCarta=""
+              classeProdotto=""
               className="h-14 w-10 shrink-0 transition group-hover:-rotate-6"
             />
             <div className="min-w-0 flex-1">
@@ -311,10 +308,22 @@ function Modulo({
         className="entra flex items-center gap-3 rounded-2xl border border-linea bg-superficie p-3"
         style={ordine(1)}
       >
-        <ImmagineCarta
-          src={immagine(carta.immagine_url, "media")}
+        <ImmagineArticolo
+          tipo={carta.tipo}
+          grading={conGrading ? etichettaGrading(societa, voto) : null}
+          src={carta.immagine_url}
           alt={carta.nome}
-          className="h-16 w-[2.9rem] shrink-0 -rotate-3"
+          nome={carta.nome}
+          codice={carta.codice}
+          classeCarta=""
+          classeProdotto=""
+          className={
+            conGrading
+              ? "w-[2.7rem] shrink-0"
+              : sigillato
+                ? "h-16 w-16 shrink-0"
+                : "h-16 w-[2.9rem] shrink-0 -rotate-3"
+          }
         />
         <div className="min-w-0 flex-1">
           <div className="truncate font-bold">{carta.nome}</div>
@@ -381,6 +390,17 @@ function Modulo({
             </div>
             {conGrading && (
               <div className="mt-3 space-y-3 rounded-2xl border border-linea bg-superficie p-3">
+                <div className="quadretti flex justify-center rounded-xl bg-superficie-2 py-4">
+                  <SlabGradata
+                    src={immagine(carta.immagine_url, "media")}
+                    alt={carta.nome}
+                    societa={societa}
+                    voto={voto}
+                    nome={carta.nome}
+                    codice={carta.codice}
+                    className="w-32"
+                  />
+                </div>
                 <div>
                   <Titoletto>Società</Titoletto>
                   <div className="flex flex-wrap gap-2">

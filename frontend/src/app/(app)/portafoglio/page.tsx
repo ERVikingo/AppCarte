@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { IconaPiu } from "@/components/icone";
 import {
@@ -9,10 +9,11 @@ import {
   IllustrazioneCarte,
   RigaPosizione,
   SoloConAccesso,
+  TesseraPosizione,
   ordine,
   useSoldiConSegno,
 } from "@/components/portafoglio";
-import { Avviso, Filtro, Pannello, Segnaposto, Selettore, classi } from "@/components/ui";
+import { Filtro, Pannello, Segnaposto, Selettore, classi } from "@/components/ui";
 import {
   type RigaPortafoglio,
   type Riepilogo,
@@ -22,7 +23,52 @@ import {
 } from "@/lib/portafoglio";
 import { useSoldi } from "@/lib/preferenze";
 
-type Tipo = "tutte" | "carte" | "sigillati";
+/**
+ * Le "pagine" del portafoglio: tutto, solo carte raw, solo gradate, solo sigillati. Stanno
+ * nell'indirizzo (?vista=gradate), così si possono aprire e condividere una per una.
+ */
+type Vista = "tutto" | "raw" | "gradate" | "sigillati";
+
+const VISTE: { chiave: Vista; testo: string }[] = [
+  { chiave: "tutto", testo: "Tutto" },
+  { chiave: "raw", testo: "Raw" },
+  { chiave: "gradate", testo: "Gradate" },
+  { chiave: "sigillati", testo: "Sigillati" },
+];
+
+function vistaDa(testo: string | null): Vista {
+  return VISTE.find((v) => v.chiave === testo)?.chiave ?? "tutto";
+}
+
+function inVista(riga: RigaPortafoglio, vista: Vista): boolean {
+  if (vista === "gradate") return riga.grading !== null;
+  if (vista === "sigillati") return riga.tipo !== "carta";
+  if (vista === "raw") return riga.tipo === "carta" && riga.grading === null;
+  return true;
+}
+
+/** Valore, costo e guadagno delle sole posizioni di una vista (solo quelle con un prezzo). */
+function totali(righe: RigaPortafoglio[]) {
+  let valore = 0;
+  let costo = 0;
+  let profitto = 0;
+  for (const r of righe) {
+    const v = numero(r.valore);
+    if (v === null) continue;
+    valore += v;
+    costo += numero(r.costo);
+    profitto += numero(r.profitto) ?? 0;
+  }
+  return { valore, costo, profitto, percento: costo > 0 ? (profitto / costo) * 100 : null };
+}
+
+const VUOTA: Record<Vista, string> = {
+  tutto: "",
+  raw: "Nessuna carta raw nel portafoglio.",
+  gradate:
+    "Nessuna carta gradata. Quando ne aggiungi una (scegli «Gradata» nel modulo) compare qui.",
+  sigillati: "Nessun prodotto sigillato. Cerca un box o una bustina nel catalogo e aggiungilo.",
+};
 
 const ORDINAMENTI = {
   valore: { testo: "Valore ↓", confronta: (a: number, b: number) => b - a },
@@ -125,19 +171,35 @@ function Riquadro({
   );
 }
 
-function Elenco({ riepilogo, aggiunta }: { riepilogo: Riepilogo; aggiunta: number | null }) {
+function Elenco({
+  riepilogo,
+  aggiunta,
+  vista,
+}: {
+  riepilogo: Riepilogo;
+  aggiunta: number | null;
+  vista: Vista;
+}) {
   const soldi = useSoldi();
   const segnato = useSoldiConSegno();
   const adesso = useAdesso();
-  const [tipo, setTipo] = useState<Tipo>("tutte");
+  const router = useRouter();
   const [come, setCome] = useState<Ordinamento>("valore");
 
-  const profitto = numero(riepilogo.profitto_latente);
-  const percento = numero(riepilogo.profitto_latente_percentuale);
+  const nelleViste = riepilogo.righe.filter((r) => inVista(r, vista));
+  const { valore, costo, profitto, percento } = totali(nelleViste);
   const nuova = idUltimaAggiunta(riepilogo.righe, adesso);
   const appenaAggiunta = riepilogo.righe.find((r) => r.posizione_id === aggiunta);
-  // I prodotti sigillati non esistono ancora: tutte le posizioni sono carte singole.
-  const righe = tipo === "sigillati" ? [] : ordina(riepilogo.righe, come);
+  const righe = ordina(nelleViste, come);
+  const senzaPrezzo = nelleViste.filter((r) => r.valore === null);
+  const costoSenzaPrezzo = senzaPrezzo.reduce((somma, r) => somma + numero(r.costo), 0);
+  const aGriglia = vista === "gradate" || vista === "sigillati";
+
+  function vaiA(nuovaVista: Vista) {
+    router.replace(nuovaVista === "tutto" ? "/portafoglio" : `/portafoglio?vista=${nuovaVista}`, {
+      scroll: false,
+    });
+  }
 
   return (
     <>
@@ -145,8 +207,8 @@ function Elenco({ riepilogo, aggiunta }: { riepilogo: Riepilogo; aggiunta: numbe
       <h1 className="entra titolo mb-5 text-5xl uppercase sm:text-7xl">Portafoglio</h1>
 
       <div className="entra grid grid-cols-3 gap-2 sm:gap-3" style={ordine(1)}>
-        <Riquadro etichetta="Valore" valore={soldi(numero(riepilogo.valore_totale))} />
-        <Riquadro etichetta="Costo" valore={soldi(numero(riepilogo.costo_valutato))} />
+        <Riquadro etichetta="Valore" valore={soldi(valore)} />
+        <Riquadro etichetta="Costo" valore={soldi(costo)} />
         <Riquadro
           etichetta={profitto < 0 ? "Perdita" : "Guadagno"}
           valore={segnato(profitto)}
@@ -156,7 +218,8 @@ function Elenco({ riepilogo, aggiunta }: { riepilogo: Riepilogo; aggiunta: numbe
       {percento !== null && (
         <p className="mt-2 text-right text-[11px] text-spento">
           {percento >= 0 ? "+" : ""}
-          {percento.toLocaleString("it-IT")}% sul costo delle carte con un prezzo
+          {percento.toLocaleString("it-IT", { maximumFractionDigits: 1 })}% sul costo di ciò che ha
+          un prezzo
         </p>
       )}
 
@@ -164,17 +227,16 @@ function Elenco({ riepilogo, aggiunta }: { riepilogo: Riepilogo; aggiunta: numbe
         className="entra mt-5 flex flex-wrap items-center gap-1.5 sm:gap-2"
         style={ordine(2)}
         role="group"
-        aria-label="Filtra le posizioni"
+        aria-label="Vista del portafoglio"
       >
-        <Filtro attivo={tipo === "tutte"} onCambio={() => setTipo("tutte")}>
-          Tutte · {riepilogo.n_posizioni}
-        </Filtro>
-        <Filtro attivo={tipo === "carte"} onCambio={() => setTipo("carte")}>
-          Carte
-        </Filtro>
-        <Filtro attivo={tipo === "sigillati"} onCambio={() => setTipo("sigillati")}>
-          Sigillati
-        </Filtro>
+        {VISTE.map((v) => {
+          const quante = riepilogo.righe.filter((r) => inVista(r, v.chiave)).length;
+          return (
+            <Filtro key={v.chiave} attivo={vista === v.chiave} onCambio={() => vaiA(v.chiave)}>
+              {v.testo} · {quante}
+            </Filtro>
+          );
+        })}
         <Selettore
           aria-label="Ordina"
           value={come}
@@ -189,23 +251,30 @@ function Elenco({ riepilogo, aggiunta }: { riepilogo: Riepilogo; aggiunta: numbe
         </Selettore>
       </div>
 
-      {riepilogo.n_senza_prezzo > 0 && tipo !== "sigillati" && (
+      {senzaPrezzo.length > 0 && (
         <p className="mt-3 text-xs text-tenue">
-          {riepilogo.n_senza_prezzo === 1
+          {senzaPrezzo.length === 1
             ? "Una posizione non ha ancora un prezzo"
-            : `${riepilogo.n_senza_prezzo} posizioni non hanno ancora un prezzo`}{" "}
-          ({soldi(numero(riepilogo.costo_senza_prezzo))} di costo): restano fuori da valore e
-          guadagno.
+            : `${senzaPrezzo.length} posizioni non hanno ancora un prezzo`}{" "}
+          ({soldi(costoSenzaPrezzo)} di costo): restano fuori da valore e guadagno.
         </p>
       )}
 
-      {tipo === "sigillati" ? (
-        <div className="mt-4">
-          <Avviso>
-            Box, bustine e mazzi chiusi arrivano presto: per ora il portafoglio tiene le carte
-            singole.
-          </Avviso>
-        </div>
+      {righe.length === 0 ? (
+        <p className="mt-4 rounded-2xl border border-dashed border-linea p-6 text-center text-sm text-tenue">
+          {VUOTA[vista]}
+        </p>
+      ) : aGriglia ? (
+        <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {righe.map((r, i) => (
+            <TesseraPosizione
+              key={r.posizione_id}
+              riga={r}
+              nuova={r.posizione_id === nuova}
+              posizione={i}
+            />
+          ))}
+        </ul>
       ) : (
         <ul className="mt-4 space-y-2">
           {righe.map((r, i) => (
@@ -223,7 +292,7 @@ function Elenco({ riepilogo, aggiunta }: { riepilogo: Riepilogo; aggiunta: numbe
         href="/portafoglio/nuovo"
         className="mt-3 flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-linea py-4 text-sm font-bold text-tenue transition hover:border-brand hover:text-testo"
       >
-        <IconaPiu className="h-4 w-4" /> Aggiungi un&apos;altra carta
+        <IconaPiu className="h-4 w-4" /> Aggiungi un altro acquisto
       </Link>
     </>
   );
@@ -232,6 +301,7 @@ function Elenco({ riepilogo, aggiunta }: { riepilogo: Riepilogo; aggiunta: numbe
 function ContenutoPortafoglio() {
   const parametri = useSearchParams();
   const aggiunta = Number(parametri.get("aggiunta")) || null;
+  const vista = vistaDa(parametri.get("vista"));
   const { dati, errore, caricamento, ricarica } = useDatiUtente<Riepilogo>(
     "/api/portafoglio/riepilogo",
   );
@@ -260,7 +330,7 @@ function ContenutoPortafoglio() {
       </>
     );
   }
-  return <Elenco riepilogo={dati} aggiunta={aggiunta} />;
+  return <Elenco riepilogo={dati} aggiunta={aggiunta} vista={vista} />;
 }
 
 export default function PaginaPortafoglio() {

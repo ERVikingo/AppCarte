@@ -4,7 +4,9 @@
 // Quando si aggiunge un componente in components/ui.tsx, va mostrato anche qui.
 
 import { useState } from "react";
+import { ImmagineProdotto, SlabGradata } from "@/components/articolo";
 import { IconaCerca, IconaPiu } from "@/components/icone";
+import { TesseraPosizione } from "@/components/portafoglio";
 import {
   Adesivo,
   Avviso,
@@ -23,6 +25,121 @@ import {
   TagLingua,
   Variazione,
 } from "@/components/ui";
+import type { CartaDettaglio, ListaCarte } from "@/lib/api";
+import type { RigaPortafoglio } from "@/lib/portafoglio";
+import { immagine } from "@/lib/api";
+import { useDati } from "@/lib/useDati";
+
+// Le custodie delle società di grading e un prodotto sigillato, con immagini vere del catalogo.
+const SLAB_DI_PROVA = [
+  { societa: "PSA", voto: "10" },
+  { societa: "PSA", voto: "9" },
+  { societa: "BGS", voto: "9.5" },
+  { societa: "BGS", voto: "10" },
+  { societa: "CGC", voto: "9" },
+  { societa: "SGC", voto: "9.5" },
+  { societa: "GRAAD", voto: "10" },
+  { societa: "AP", voto: "8" },
+];
+
+// Una posizione di esempio: come appare nelle viste "Gradate" e "Sigillati" del portafoglio.
+function rigaDiProva(extra: Partial<RigaPortafoglio>): RigaPortafoglio {
+  return {
+    posizione_id: 0,
+    carta_id: 0,
+    codice: "",
+    nome: "",
+    copie: 1,
+    lingua: "en",
+    condizione: null,
+    condizione_usata: "NM",
+    tipo: "carta",
+    grading: null,
+    costo: "120.00",
+    prezzo_unitario: "200.00",
+    n_offerte: 5,
+    data_prezzo: null,
+    affidabilita: "media",
+    valore: "200.00",
+    profitto: "80.00",
+    profitto_percentuale: "66.7",
+    avvisi: [],
+    immagine_url: null,
+    rarita: null,
+    set_nome: null,
+    ubicazione: null,
+    data_acquisto: null,
+    creato_il: null,
+    ...extra,
+  };
+}
+
+function GradateESigillati() {
+  const carta = useDati<CartaDettaglio>("/api/carte/1887");
+  const prodotti = useDati<ListaCarte>("/api/carte?tipo=sigillati&limite=6&ordina=nome");
+  return (
+    <>
+      <p className="mb-4 max-w-2xl text-sm text-tenue">
+        Le carte gradate stanno dentro la custodia della società (etichetta con sigla, nome, codice
+        e voto), senza effetto olografico. I prodotti sigillati si vedono interi, mai ritagliati. Le
+        etichette sono stilizzate: non sono i loghi ufficiali.
+      </p>
+      <div className="quadretti grid grid-cols-2 gap-5 rounded-pannello border border-linea bg-superficie p-5 sm:grid-cols-4">
+        {SLAB_DI_PROVA.map((s) => (
+          <div key={`${s.societa}-${s.voto}`} className="flex flex-col items-center gap-2">
+            <SlabGradata
+              src={immagine(carta.dati?.immagine_url ?? null, "media")}
+              alt={carta.dati?.nome ?? ""}
+              societa={s.societa}
+              voto={s.voto}
+              nome={carta.dati?.nome ?? "Carta"}
+              codice={carta.dati?.codice}
+              className="w-36"
+            />
+            <span className="font-mono text-[11px] text-tenue">
+              {s.societa} {s.voto}
+            </span>
+          </div>
+        ))}
+      </div>
+      {carta.dati && prodotti.dati?.carte[2] && (
+        <ul className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <TesseraPosizione
+            riga={rigaDiProva({
+              nome: carta.dati.nome,
+              codice: carta.dati.codice,
+              immagine_url: carta.dati.immagine_url,
+              grading: "PSA 10",
+            })}
+          />
+          <TesseraPosizione
+            riga={rigaDiProva({
+              nome: prodotti.dati.carte[2].nome,
+              tipo: prodotti.dati.carte[2].tipo,
+              immagine_url: prodotti.dati.carte[2].immagine_url,
+              lingua: "ja",
+              costo: "60.00",
+              valore: "80.00",
+              profitto: "20.00",
+            })}
+          />
+        </ul>
+      )}
+      <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        {prodotti.dati?.carte.map((p) => (
+          <div key={p.id} className="flex flex-col gap-2">
+            <ImmagineProdotto
+              src={immagine(p.immagine_url, "media")}
+              alt={p.nome}
+              className="aspect-square w-full"
+            />
+            <span className="truncate text-[11px] text-tenue">{p.nome}</span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
 
 const COLORI = [
   { nome: "fondo", uso: "Sfondo della pagina" },
@@ -233,6 +350,9 @@ export default function Design() {
           </p>
         </Pannello>
       </div>
+
+      <Titolo>Gradate e sigillati</Titolo>
+      <GradateESigillati />
 
       <Titolo>Stati</Titolo>
       <div className="grid gap-3 sm:grid-cols-3">

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { type CSSProperties, Suspense, useState } from "react";
+import { ImmagineProdotto } from "@/components/articolo";
 import { CartaOlografica } from "@/components/CartaOlografica";
 import { IconaEsterno, IconaIndietro } from "@/components/icone";
 import { AggiungiAlPortafoglio } from "@/components/portafoglio";
@@ -737,11 +738,20 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
             />
           )}
           <div className="relative w-[min(20rem,85%)]">
-            <CartaOlografica
-              src={immagine(carta.immagine_url, "grande")}
-              anteprima={carta.immagine_url}
-              alt={carta.nome}
-            />
+            {carta.tipo === "carta" ? (
+              <CartaOlografica
+                src={immagine(carta.immagine_url, "grande")}
+                anteprima={carta.immagine_url}
+                alt={carta.nome}
+              />
+            ) : (
+              // Prodotto sigillato: immagine intera e ferma, senza effetto olografico.
+              <ImmagineProdotto
+                src={immagine(carta.immagine_url, "grande")}
+                alt={carta.nome}
+                className="aspect-square w-full bg-transparent shadow-[0_30px_60px_-15px_rgb(0_0_0/0.7)]"
+              />
+            )}
           </div>
           {carta.rarita && (
             <div className="absolute left-5 top-5">

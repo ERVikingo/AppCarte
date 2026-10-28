@@ -5,6 +5,7 @@ import type { CSSProperties } from "react";
 import { type CartaInLista, etichettaLingua, immagine } from "@/lib/api";
 import { TIPI_SIGILLATO } from "@/lib/portafoglio";
 import { useSoldi } from "@/lib/preferenze";
+import { ImmagineProdotto } from "./articolo";
 import { ImmagineCarta, TagLingua } from "./ui";
 
 /** Tessera del catalogo: la carta su un tappetino a quadretti, sotto nome e prezzo. */
@@ -20,11 +21,20 @@ export function Tessera({ carta, ordine = 0 }: { carta: CartaInLista; ordine?: n
       style={{ "--ordine": ordine } as CSSProperties}
     >
       <div className="quadretti flex items-center justify-center bg-superficie-2 px-6 pb-5 pt-6">
-        <ImmagineCarta
-          src={immagine(carta.immagine_url, "media")}
-          alt={carta.nome}
-          className="aspect-[5/7] w-full max-w-44 shadow-[0_16px_28px_-14px_rgb(0_0_0/0.75)] transition duration-300 group-hover:-rotate-3 group-hover:scale-[1.04]"
-        />
+        {carta.tipo === "carta" ? (
+          <ImmagineCarta
+            src={immagine(carta.immagine_url, "media")}
+            alt={carta.nome}
+            className="aspect-[5/7] w-full max-w-44 shadow-[0_16px_28px_-14px_rgb(0_0_0/0.75)] transition duration-300 group-hover:-rotate-3 group-hover:scale-[1.04]"
+          />
+        ) : (
+          // Un prodotto sigillato si vede intero, senza ritagli né inclinazioni.
+          <ImmagineProdotto
+            src={immagine(carta.immagine_url, "media")}
+            alt={carta.nome}
+            className="aspect-square w-full max-w-44 transition duration-300 group-hover:scale-[1.04]"
+          />
+        )}
       </div>
       <div className="flex flex-1 flex-col p-4">
         <div className="flex items-center gap-2 font-mono text-[11px] text-spento">
