@@ -420,7 +420,7 @@ export function DashboardUtente() {
         <div className="entra" style={ordine(4)}>
           <Kpi
             tono="rosa"
-            etichetta="P&L"
+            etichetta={profitto < 0 ? "Perdita" : "Guadagno"}
             valore={profitto}
             formatta={segnato}
             sotto={
@@ -440,7 +440,7 @@ export function DashboardUtente() {
             {r.n_senza_prezzo === 1
               ? "Una posizione non ha ancora un prezzo"
               : `${r.n_senza_prezzo} posizioni non hanno ancora un prezzo`}
-            : costo e P&L contano solo le carte con un prezzo.
+            : costo e guadagno contano solo le carte con un prezzo.
           </Avviso>
         </div>
       )}

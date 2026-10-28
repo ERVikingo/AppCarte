@@ -119,7 +119,7 @@ function Dettaglio({ acquisto }: { acquisto: DettaglioAcquisto }) {
         className="entra rounded-pannello border border-linea bg-superficie px-5 py-2"
         style={ordine(2)}
       >
-        <Riga etichetta="P&L latente">
+        <Riga etichetta={profitto !== null && profitto < 0 ? "Perdita" : "Guadagno"}>
           {profitto === null ? (
             "—"
           ) : (

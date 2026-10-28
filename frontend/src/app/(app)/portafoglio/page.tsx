@@ -27,7 +27,7 @@ type Tipo = "tutte" | "carte" | "sigillati";
 const ORDINAMENTI = {
   valore: { testo: "Valore ↓", confronta: (a: number, b: number) => b - a },
   valore_su: { testo: "Valore ↑", confronta: (a: number, b: number) => a - b },
-  profitto: { testo: "P&L ↓", confronta: (a: number, b: number) => b - a },
+  profitto: { testo: "Guadagno ↓", confronta: (a: number, b: number) => b - a },
   recenti: { testo: "Più recenti", confronta: (a: number, b: number) => b - a },
 } as const;
 type Ordinamento = keyof typeof ORDINAMENTI;
@@ -148,7 +148,7 @@ function Elenco({ riepilogo, aggiunta }: { riepilogo: Riepilogo; aggiunta: numbe
         <Riquadro etichetta="Valore" valore={soldi(numero(riepilogo.valore_totale))} />
         <Riquadro etichetta="Costo" valore={soldi(numero(riepilogo.costo_valutato))} />
         <Riquadro
-          etichetta="P&L"
+          etichetta={profitto < 0 ? "Perdita" : "Guadagno"}
           valore={segnato(profitto)}
           classe={profitto >= 0 ? "[&_.cifre]:text-su" : "[&_.cifre]:text-giu"}
         />
@@ -194,7 +194,8 @@ function Elenco({ riepilogo, aggiunta }: { riepilogo: Riepilogo; aggiunta: numbe
           {riepilogo.n_senza_prezzo === 1
             ? "Una posizione non ha ancora un prezzo"
             : `${riepilogo.n_senza_prezzo} posizioni non hanno ancora un prezzo`}{" "}
-          ({soldi(numero(riepilogo.costo_senza_prezzo))} di costo): restano fuori da valore e P&L.
+          ({soldi(numero(riepilogo.costo_senza_prezzo))} di costo): restano fuori da valore e
+          guadagno.
         </p>
       )}
 

@@ -379,7 +379,7 @@ function DashboardEsempio() {
         <div className="entra" style={ordine(4)}>
           <Kpi
             tono="rosa"
-            etichetta="P&L latente"
+            etichetta="Guadagno"
             valore={latente}
             formatta={(n) => `+${soldi(n)}`}
             sotto={<span className="font-bold">↗ {((latente / COSTO) * 100).toFixed(1)}%</span>}
