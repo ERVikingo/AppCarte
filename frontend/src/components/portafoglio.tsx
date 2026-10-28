@@ -5,12 +5,13 @@
 
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
-import { etichettaLingua, immagine } from "@/lib/api";
-import { type RigaPortafoglio, numero } from "@/lib/portafoglio";
+import { etichettaLingua } from "@/lib/api";
+import { type RigaPortafoglio, TIPI_SIGILLATO, eSigillato, numero } from "@/lib/portafoglio";
 import { useSoldi } from "@/lib/preferenze";
 import { useSessione } from "@/lib/sessione";
+import { ImmagineArticolo } from "./articolo";
 import { IconaIndietro } from "./icone";
-import { Avviso, Etichetta, ImmagineCarta, Pannello, Segnaposto, classi } from "./ui";
+import { Avviso, Etichetta, Pannello, Segnaposto, classi } from "./ui";
 
 /** Ritardo dell'animazione d'ingresso (vedi .entra in globals.css). */
 export const ordine = (n: number) => ({ "--ordine": n }) as CSSProperties;
@@ -102,19 +103,28 @@ export function IllustrazioneCarte({ className }: { className?: string }) {
   );
 }
 
-/** "JP · NM · ×2" */
+/**
+ * "JP · NM · ×2". Per una carta gradata al posto della condizione c'è società e voto ("PSA 9"),
+ * per un prodotto sigillato il suo tipo ("Box").
+ */
 export function Specifiche({
   lingua,
   condizione,
   copie,
+  grading,
+  tipo = "carta",
 }: {
   lingua: string;
   condizione: string | null;
   copie?: number;
+  grading?: string | null;
+  tipo?: string;
 }) {
+  const cosa =
+    grading ?? (eSigillato(tipo) ? (TIPI_SIGILLATO[tipo] ?? tipo) : (condizione ?? "NM?"));
   return (
     <span className="font-mono text-[11px] text-tenue">
-      {etichettaLingua(lingua)} · {condizione ?? "NM?"}
+      {etichettaLingua(lingua)} · {cosa}
       {copie !== undefined && ` · ×${copie}`}
     </span>
   );
@@ -145,10 +155,24 @@ export function RigaPosizione({
             : "border-linea bg-superficie hover:border-tenue",
         )}
       >
-        <ImmagineCarta
-          src={immagine(riga.immagine_url, "media")}
+        <ImmagineArticolo
+          tipo={riga.tipo}
+          grading={riga.grading}
+          src={riga.immagine_url}
           alt={riga.nome}
-          className="h-16 w-[2.9rem] shrink-0 shadow-[0_6px_14px_-6px_rgb(0_0_0/0.7)] transition duration-300 group-hover:-rotate-6 group-hover:scale-110"
+          nome={riga.nome}
+          codice={riga.codice}
+          // Misure diverse: la carta è alta, il sigillato quadrato, la custodia stretta e lunga.
+          classeCarta=""
+          classeProdotto=""
+          className={classi(
+            "shrink-0 transition duration-300 group-hover:scale-105",
+            riga.grading
+              ? "w-[2.7rem]"
+              : riga.tipo !== "carta"
+                ? "h-16 w-16"
+                : "h-16 w-[2.9rem] shadow-[0_6px_14px_-6px_rgb(0_0_0/0.7)] group-hover:-rotate-6",
+          )}
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -160,7 +184,13 @@ export function RigaPosizione({
             )}
           </div>
           <div className="mt-0.5 flex items-center gap-2">
-            <Specifiche lingua={riga.lingua} condizione={riga.condizione} copie={riga.copie} />
+            <Specifiche
+              lingua={riga.lingua}
+              condizione={riga.condizione}
+              copie={riga.copie}
+              grading={riga.grading}
+              tipo={riga.tipo}
+            />
             <span className="hidden truncate font-mono text-[11px] text-spento sm:inline">
               {riga.codice}
             </span>
@@ -177,6 +207,78 @@ export function RigaPosizione({
               {profitto >= 0 ? "↗" : "↘"} {segnato(profitto)}
             </div>
           )}
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+/**
+ * Una posizione nelle viste a griglia (gradate e sigillati): l'articolo in grande, con la sua
+ * custodia o l'immagine intera, sotto nome, specifiche, valore e guadagno.
+ */
+export function TesseraPosizione({
+  riga,
+  nuova = false,
+  posizione = 0,
+}: {
+  riga: RigaPortafoglio;
+  nuova?: boolean;
+  posizione?: number;
+}) {
+  const soldi = useSoldi();
+  const segnato = useSoldiConSegno();
+  const valore = numero(riga.valore);
+  const profitto = numero(riga.profitto);
+  return (
+    <li className="entra" style={ordine(Math.min(posizione, 10) + 3)}>
+      <Link
+        href={`/portafoglio/${riga.posizione_id}`}
+        className={classi(
+          "group flex h-full flex-col overflow-hidden rounded-pannello border transition hover:-translate-y-1",
+          nuova
+            ? "border-2 border-brand bg-brand-tenue"
+            : "border-linea bg-superficie hover:border-tenue",
+        )}
+      >
+        <div className="quadretti flex items-center justify-center bg-superficie-2 px-5 pb-4 pt-5">
+          <ImmagineArticolo
+            tipo={riga.tipo}
+            grading={riga.grading}
+            src={riga.immagine_url}
+            alt={riga.nome}
+            nome={riga.nome}
+            codice={riga.codice}
+            classeProdotto="aspect-square"
+            className={riga.grading ? "w-28 sm:w-32" : "w-full max-w-40"}
+          />
+        </div>
+        <div className="flex flex-1 flex-col p-3.5">
+          <div className="line-clamp-2 text-sm font-bold leading-snug">{riga.nome}</div>
+          <div className="mt-1">
+            <Specifiche
+              lingua={riga.lingua}
+              condizione={riga.condizione}
+              copie={riga.copie}
+              grading={riga.grading}
+              tipo={riga.tipo}
+            />
+          </div>
+          <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+            <div className="cifre titolo text-xl">{valore === null ? "—" : soldi(valore)}</div>
+            {profitto === null ? (
+              <div className="text-[11px] text-spento">senza prezzo</div>
+            ) : (
+              <div
+                className={classi(
+                  "cifre text-xs font-bold",
+                  profitto >= 0 ? "text-su" : "text-giu",
+                )}
+              >
+                {profitto >= 0 ? "↗" : "↘"} {segnato(profitto)}
+              </div>
+            )}
+          </div>
         </div>
       </Link>
     </li>

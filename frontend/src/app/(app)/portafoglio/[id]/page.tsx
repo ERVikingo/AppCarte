@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense } from "react";
+import { ImmagineArticolo } from "@/components/articolo";
 import {
   ErroreConRiprova,
   SoloConAccesso,
@@ -10,16 +11,16 @@ import {
   ordine,
   useSoldiConSegno,
 } from "@/components/portafoglio";
+import { Adesivo, Avviso, BadgeConfidenza, Segnaposto, classi } from "@/components/ui";
+import { etichettaLingua } from "@/lib/api";
 import {
-  Adesivo,
-  Avviso,
-  BadgeConfidenza,
-  ImmagineCarta,
-  Segnaposto,
-  classi,
-} from "@/components/ui";
-import { etichettaLingua, immagine } from "@/lib/api";
-import { type DettaglioAcquisto, dataBreve, numero, useDatiUtente } from "@/lib/portafoglio";
+  type DettaglioAcquisto,
+  TIPI_SIGILLATO,
+  dataBreve,
+  eSigillato,
+  numero,
+  useDatiUtente,
+} from "@/lib/portafoglio";
 import { useSoldi } from "@/lib/preferenze";
 
 const NOMI_CANALE: Record<string, string> = { vinted_it: "Vinted", ebay_it: "eBay" };
@@ -57,12 +58,16 @@ function Dettaglio({ acquisto }: { acquisto: DettaglioAcquisto }) {
       <section className="entra flex gap-4 sm:gap-6">
         <Link
           href={`/carta/${acquisto.carta_id}`}
-          className="w-32 shrink-0 transition hover:-rotate-2 sm:w-44"
+          className="w-32 shrink-0 transition hover:-rotate-1 sm:w-44"
         >
-          <ImmagineCarta
-            src={immagine(acquisto.immagine_url, "media")}
+          <ImmagineArticolo
+            tipo={acquisto.tipo}
+            grading={acquisto.grading}
+            src={acquisto.immagine_url}
             alt={acquisto.nome}
-            className="aspect-[5/7] w-full shadow-[0_16px_28px_-14px_rgb(0_0_0/0.75)]"
+            nome={acquisto.nome}
+            codice={acquisto.codice}
+            className="w-full shadow-[0_16px_28px_-14px_rgb(0_0_0/0.75)]"
           />
         </Link>
         <div className="min-w-0 flex-1 pt-1">
@@ -75,7 +80,12 @@ function Dettaglio({ acquisto }: { acquisto: DettaglioAcquisto }) {
             {acquisto.nome}
           </h1>
           <div className="mt-2 font-mono text-[11px] text-tenue">
-            {acquisto.codice} · {etichettaLingua(acquisto.lingua)} · {acquisto.condizione ?? "NM?"}
+            {eSigillato(acquisto.tipo)
+              ? (TIPI_SIGILLATO[acquisto.tipo] ?? acquisto.tipo)
+              : acquisto.codice}{" "}
+            · {etichettaLingua(acquisto.lingua)} ·{" "}
+            {acquisto.grading ??
+              (eSigillato(acquisto.tipo) ? "nuovo" : (acquisto.condizione ?? "NM?"))}
           </div>
           <div className="mt-1 truncate text-xs text-tenue">
             {acquisto.ubicazione ?? "Ubicazione non indicata"}

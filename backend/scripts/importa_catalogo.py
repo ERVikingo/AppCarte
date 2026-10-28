@@ -29,10 +29,13 @@ def main(argv: list[str] | None = None) -> int:
     carte_agg = sum(s.carte_aggiornate for s in risultato.set_importati)
     prezzi = sum(s.prezzi_nuovi + s.prezzi_aggiornati for s in risultato.set_importati)
     saltati = sum(s.prodotti_saltati for s in risultato.set_importati)
+    sigillati = sum(s.sigillati_nuovi for s in risultato.set_importati)
+    gradate = sum(s.prezzi_gradate for s in risultato.set_importati)
     print(
         f"\nFinito: {len(risultato.set_importati)} set, {carte_nuove} carte nuove, "
-        f"{carte_agg} aggiornate, {prezzi} prezzi del giorno. "
-        f"Saltati {saltati} prodotti che non sono carte (bustine, sleeves, box...)."
+        f"{carte_agg} aggiornate, {prezzi} prezzi del giorno, {sigillati} prodotti sigillati "
+        f"nuovi, {gradate} prezzi di carte gradate. "
+        f"Saltati {saltati} accessori (sleeves, playmat, album...)."
     )
     if risultato.errori:
         print(f"Set con errori ({len(risultato.errori)}): {', '.join(risultato.errori)}")

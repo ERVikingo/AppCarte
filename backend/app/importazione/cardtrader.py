@@ -6,6 +6,7 @@ costruisce lo storico per i grafici.
 """
 
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -15,8 +16,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.cardtrader.client import ClientCardTrader, ErroreCardTrader
-from app.db.modelli import Carta, Gioco, PrezzoGiornaliero, SetCarte
+from app.db.modelli import TIPO_CARTA, Carta, Gioco, PrezzoGiornaliero, PrezzoGradata, SetCarte
 from app.domain.regole import Regole, normalizza_testo, regole
+from app.prezzi.gradate import riepiloga_gradate
 from app.prezzi.riepilogo import riepiloga_offerte
 
 FONTE = "cardtrader"
@@ -31,7 +33,10 @@ class RisultatoSet:
     carte_aggiornate: int = 0
     prezzi_nuovi: int = 0
     prezzi_aggiornati: int = 0
-    prodotti_saltati: int = 0  # bustine, sleeves, box...: non sono carte singole
+    prodotti_saltati: int = 0  # sleeves, playmat, album...: né carte né sigillati
+    sigillati_nuovi: int = 0  # bustine, box, case, tin, mazzi
+    prezzi_gradate: int = 0  # righe di prezzo per società e voto
+    gradate_non_riconosciute: int = 0  # offerte gradate di cui non si legge società o voto
 
 
 @dataclass
@@ -75,6 +80,34 @@ def _condizione_nostra(originale: str, r: Regole, senza_corrispondenza: set[str]
     return esito.codice
 
 
+# Come riconoscere un prodotto sigillato dal nome della categoria di CardTrader (es. "One Piece
+# Booster Boxes", "Cases & Displays"). L'ordine conta: "booster box" prima di "booster".
+_TIPI_PER_CATEGORIA = (
+    ("booster box", "box"),
+    ("box set", "box"),
+    ("bundle", "box"),
+    ("elite trainer", "box"),
+    ("case", "case"),
+    ("display", "case"),
+    ("starter deck", "mazzo"),
+    ("theme deck", "mazzo"),
+    ("tin", "tin"),
+    ("booster", "bustina"),
+)
+
+
+def tipo_sigillato(nome_categoria: str) -> str | None:
+    """bustina, box, case, tin o mazzo, oppure None se la categoria non è un sigillato."""
+    nome = normalizza_testo(nome_categoria)
+    if nome.endswith("single card"):
+        return None
+    for parola, tipo in _TIPI_PER_CATEGORIA:
+        # Parola intera, anche al plurale: "tins" sì, "tinted" no.
+        if re.search(rf"\b{re.escape(parola)}(?:e?s)?\b", nome):
+            return tipo
+    return None
+
+
 def _prima_proprieta(offerte: list[dict], chiave: str) -> str | None:
     for offerta in offerte:
         valore = (offerta.get("properties_hash") or {}).get(chiave)
@@ -83,7 +116,7 @@ def _prima_proprieta(offerte: list[dict], chiave: str) -> str | None:
     return None
 
 
-def _dati_carta(blueprint: dict, offerte: list[dict]) -> dict:
+def _dati_carta(blueprint: dict, offerte: list[dict], tipo: str = TIPO_CARTA) -> dict:
     """Campi della carta. Codice e rarità stanno nelle proprietà fisse, altrimenti nelle offerte."""
     fisse = blueprint.get("fixed_properties") or {}
     tcg = blueprint.get("tcg_player_id")
@@ -97,6 +130,7 @@ def _dati_carta(blueprint: dict, offerte: list[dict]) -> dict:
         "immagine_url": blueprint.get("image_url"),
         "cardmarket_ids": blueprint.get("card_market_ids") or [],
         "tcgplayer_id": str(tcg) if tcg else None,
+        "tipo": tipo,
     }
 
 
@@ -137,6 +171,7 @@ def importa_set(
     oggi: date,
     r: Regole | None = None,
     ids_categoria_carte: set[int] | None = None,
+    categorie_sigillati: dict[int, str] | None = None,
 ) -> RisultatoSet:
     """Importa carte e prezzi di un set. Non fa commit: lo fa chi chiama.
 
@@ -146,10 +181,15 @@ def importa_set(
     r = r or regole()
     risultato = RisultatoSet(codice=espansione["code"])
     blueprint = ct.blueprint(espansione["id"])
+    tipi: dict[int, str] = {}  # id del blueprint -> tipo, solo per i sigillati
     if ids_categoria_carte is not None:
+        sigillati_di_categoria = categorie_sigillati or {}
         carte_singole = [b for b in blueprint if b.get("category_id") in ids_categoria_carte]
-        risultato.prodotti_saltati = len(blueprint) - len(carte_singole)
-        blueprint = carte_singole
+        sigillati = [b for b in blueprint if b.get("category_id") in sigillati_di_categoria]
+        for b in sigillati:
+            tipi[b["id"]] = sigillati_di_categoria[b["category_id"]]
+        risultato.prodotti_saltati = len(blueprint) - len(carte_singole) - len(sigillati)
+        blueprint = carte_singole + sigillati
     offerte = ct.offerte(expansion_id=espansione["id"])
 
     set_carte = _upsert_set(db, gioco, espansione)
@@ -163,13 +203,16 @@ def importa_set(
 
     for bp in blueprint:
         offerte_carta = offerte.get(str(bp["id"]), [])
-        dati = _dati_carta(bp, offerte_carta)
+        dati = _dati_carta(bp, offerte_carta, tipi.get(bp["id"], TIPO_CARTA))
         carta = carte.get(bp["id"])
         if carta is None:
             carta = Carta(set_carte=set_carte, cardtrader_id=bp["id"], **dati)
             db.add(carta)
             carte[bp["id"]] = carta
-            risultato.carte_nuove += 1
+            if bp["id"] in tipi:
+                risultato.sigillati_nuovi += 1
+            else:
+                risultato.carte_nuove += 1
         else:
             if carta.set_id != set_carte.id:
                 log.info("Carta %s spostata da CardTrader nel set %s", bp["id"], espansione["code"])
@@ -196,7 +239,12 @@ def importa_set(
         carta = carte[bp["id"]]
         for riepilogo in riepiloga_offerte(offerte.get(str(bp["id"]), [])):
             lingua = _lingua_nostra(riepilogo.lingua_fonte, r)
-            condizione = _condizione_nostra(riepilogo.condizione_originale, r, senza_corrispondenza)
+            if carta.tipo == TIPO_CARTA:
+                condizione = _condizione_nostra(
+                    riepilogo.condizione_originale, r, senza_corrispondenza
+                )
+            else:
+                condizione = "NM"  # un sigillato è nuovo: la condizione non esiste
             prezzo = esistenti.get((carta.id, lingua, riepilogo.condizione_originale))
             if prezzo is None:
                 db.add(
@@ -223,6 +271,7 @@ def importa_set(
                 prezzo.prezzo_max = riepilogo.massimo
                 prezzo.prezzo_mercato = riepilogo.mercato
                 risultato.prezzi_aggiornati += 1
+    _importa_gradate(db, blueprint, offerte, carte, oggi, r, risultato)
     if senza_corrispondenza:
         log.warning(
             "Set %s: condizioni di CardTrader senza corrispondenza in condizioni.yaml (fonti): %s",
@@ -231,6 +280,53 @@ def importa_set(
         )
     db.flush()
     return risultato
+
+
+def _importa_gradate(
+    db: Session,
+    blueprint: list[dict],
+    offerte: dict,
+    carte: dict[int, Carta],
+    oggi: date,
+    r: Regole,
+    risultato: RisultatoSet,
+) -> None:
+    """Prezzi delle carte gradate, per lingua, società e voto (separati da quelli delle raw)."""
+    singole = [carte[bp["id"]] for bp in blueprint if carte[bp["id"]].tipo == TIPO_CARTA]
+    esistenti = {
+        (p.carta_id, p.lingua, p.societa, p.voto): p
+        for p in db.scalars(
+            select(PrezzoGradata).where(
+                PrezzoGradata.carta_id.in_([c.id for c in singole]),
+                PrezzoGradata.data == oggi,
+                PrezzoGradata.fonte == FONTE,
+            )
+        )
+    }
+    for carta in singole:
+        esito = riepiloga_gradate(offerte.get(str(carta.cardtrader_id), []))
+        risultato.gradate_non_riconosciute += esito.non_riconosciute
+        for riepilogo in esito.riepiloghi:
+            lingua = _lingua_nostra(riepilogo.lingua_fonte, r)
+            chiave = (carta.id, lingua, riepilogo.grading.societa, riepilogo.grading.voto)
+            prezzo = esistenti.get(chiave)
+            if prezzo is None:
+                prezzo = PrezzoGradata(
+                    carta=carta,
+                    data=oggi,
+                    lingua=lingua,
+                    societa=riepilogo.grading.societa,
+                    voto=riepilogo.grading.voto,
+                    fonte=FONTE,
+                )
+                db.add(prezzo)
+                esistenti[chiave] = prezzo
+            prezzo.n_offerte = riepilogo.n_offerte
+            prezzo.prezzo_min = riepilogo.minimo
+            prezzo.prezzo_mediana = riepilogo.mediana
+            prezzo.prezzo_max = riepilogo.massimo
+            prezzo.prezzo_mercato = riepilogo.mercato
+            risultato.prezzi_gradate += 1
 
 
 def importa_gioco(
@@ -266,6 +362,12 @@ def importa_gioco(
             "senza non so distinguere le carte da bustine e accessori."
         )
 
+    categorie_sigillati = {
+        c["id"]: tipo
+        for c in ct.categorie(gioco_ct["id"])
+        if (tipo := tipo_sigillato(c["name"])) is not None
+    }
+
     gioco = _upsert_gioco(db, gioco_ct, r)
     db.commit()
 
@@ -273,7 +375,9 @@ def importa_gioco(
     for numero, espansione in enumerate(espansioni, start=1):
         etichetta = f"[{numero}/{len(espansioni)}] {espansione['code']}"
         try:
-            parziale = importa_set(ct, db, gioco, espansione, oggi, r, ids_carte)
+            parziale = importa_set(
+                ct, db, gioco, espansione, oggi, r, ids_carte, categorie_sigillati
+            )
             db.commit()
         except (ErroreCardTrader, SQLAlchemyError) as errore:
             db.rollback()
@@ -284,7 +388,8 @@ def importa_gioco(
         avanzamento(
             f"{etichetta}: {parziale.carte_nuove} carte nuove, "
             f"{parziale.carte_aggiornate} aggiornate, "
-            f"{parziale.prezzi_nuovi + parziale.prezzi_aggiornati} prezzi "
-            f"({parziale.prodotti_saltati} prodotti non-carta saltati)"
+            f"{parziale.prezzi_nuovi + parziale.prezzi_aggiornati} prezzi, "
+            f"{parziale.sigillati_nuovi} sigillati nuovi, {parziale.prezzi_gradate} prezzi gradate "
+            f"({parziale.prodotti_saltati} accessori saltati)"
         )
     return risultato

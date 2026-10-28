@@ -38,6 +38,8 @@ type Filtri = {
   ordina: string;
   conPrezzi: boolean;
   conVinted: boolean;
+  /** Mostra i prodotti sigillati (bustine, box, case, tin, mazzi) al posto delle carte. */
+  sigillati: boolean;
 };
 
 const NESSUN_FILTRO: Filtri = {
@@ -49,6 +51,7 @@ const NESSUN_FILTRO: Filtri = {
   ordina: "set",
   conPrezzi: true,
   conVinted: false,
+  sigillati: false,
 };
 
 /** Quanti filtri sono diversi da quelli di partenza (per il pulsante "azzera"). */
@@ -169,6 +172,7 @@ function Catalogo() {
   if (filtri.ordina !== "set") parametri.set("ordina", filtri.ordina);
   if (filtri.conPrezzi) parametri.set("con_prezzi", "true");
   if (filtri.conVinted) parametri.set("con_vinted", "true");
+  if (filtri.sigillati) parametri.set("tipo", "sigillati");
   const { dati, errore, caricamento } = useDati<ListaCarte>(`/api/carte?${parametri}`);
   const attivi = contaAttivi(filtri) + (q ? 1 : 0);
 
@@ -298,6 +302,9 @@ function Catalogo() {
             </Filtro>
             <Filtro attivo={filtri.conVinted} onCambio={(v) => cambia("conVinted", v)}>
               Su Vinted
+            </Filtro>
+            <Filtro attivo={filtri.sigillati} onCambio={(v) => cambia("sigillati", v)}>
+              Sigillati
             </Filtro>
             {attivi > 0 && (
               <Bottone variante="fantasma" onClick={azzera} className="px-3 py-1.5 text-xs">

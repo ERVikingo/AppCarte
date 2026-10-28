@@ -9,6 +9,8 @@ Colonne (le intestazioni sono in italiano, maiuscole e minuscole non contano):
 - `carta_id`: identifica la stampa esatta; è quello che scrive l'esportazione. In alternativa
   `codice` (es. OP01-051), con `set` e `versione` per scegliere tra più stampe dello stesso codice.
 - `lingua`, `quantita`, `costo_unitario`: obbligatorie.
+- `societa_grading` e `voto` (es. PSA e 9,5): solo per le carte gradate, vanno insieme e
+  senza `condizione`. I prodotti sigillati si indicano con il loro `carta_id`.
 - `condizione`, `spese`, `data_acquisto` (AAAA-MM-GG o GG/MM/AAAA), `ubicazione` (il nome),
   `note`: facoltative.
 
@@ -30,6 +32,8 @@ COLONNE_ESPORTAZIONE = [
     "versione",
     "lingua",
     "condizione",
+    "societa_grading",
+    "voto",
     "quantita",
     "costo_unitario",
     "spese",
@@ -58,6 +62,8 @@ class RigaLetta:
     versione: str | None
     lingua: str
     condizione: str | None
+    societa_grading: str | None
+    voto: Decimal | None
     quantita: int
     costo_unitario: Decimal
     spese: Decimal
@@ -208,6 +214,8 @@ def _leggi_riga(numero: int, dati: dict[str, str]) -> RigaLetta:
         versione=dati.get("versione") or None,
         lingua=dati["lingua"].lower(),
         condizione=dati["condizione"].upper() if dati.get("condizione") else None,
+        societa_grading=dati["societa_grading"].upper() if dati.get("societa_grading") else None,
+        voto=_numero(dati["voto"]) if dati.get("voto") else None,
         quantita=_intero(dati["quantita"]),
         costo_unitario=_numero(dati["costo_unitario"]),
         spese=_numero(dati["spese"]) if dati.get("spese") else Decimal("0"),

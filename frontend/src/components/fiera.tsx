@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
-import { etichettaLingua, immagine } from "@/lib/api";
+import { etichettaLingua } from "@/lib/api";
 import {
   type CartaFiera,
   type Cercato,
@@ -18,8 +18,9 @@ import {
 import { numero } from "@/lib/portafoglio";
 import { useSoldi } from "@/lib/preferenze";
 import { ErroreAccesso } from "@/lib/sessione";
+import { ImmagineArticolo } from "./articolo";
 import { IconaCerca } from "./icone";
-import { Avviso, Etichetta, ImmagineCarta, TagCondizione, TagLingua, classi } from "./ui";
+import { Avviso, Etichetta, TagCondizione, TagLingua, classi } from "./ui";
 
 function normalizza(testo: string): string {
   return testo
@@ -50,11 +51,18 @@ function ZoomCarta({ carta, onChiudi }: { carta: CartaFiera; onChiudi: () => voi
       onClick={onChiudi}
       className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-5 bg-black/85 p-6 backdrop-blur-sm"
     >
-      <ImmagineCarta
+      <ImmagineArticolo
         // La stessa misura della lista: è già nella copia offline (la "grande" senza rete no).
-        src={immagine(carta.immagine_url, "media")}
+        tipo={carta.tipo ?? "carta"}
+        grading={(carta as Doppione).grading ?? null}
+        src={carta.immagine_url}
         alt={carta.nome}
-        className="animate-pop aspect-[5/7] w-full max-w-[min(22rem,60vh)] shadow-2xl"
+        nome={carta.nome}
+        codice={carta.codice}
+        className={classi(
+          "animate-pop w-full shadow-2xl",
+          (carta as Doppione).grading ? "max-w-[min(15rem,34vh)]" : "max-w-[min(22rem,60vh)]",
+        )}
       />
       <div className="text-center text-white">
         <div className="titolo text-3xl uppercase">{carta.nome}</div>
@@ -96,10 +104,14 @@ function RigaCarta({
         aria-label={`Mostra ${carta.nome} a tutto schermo`}
         className="shrink-0 -rotate-2 transition hover:rotate-0 active:scale-95"
       >
-        <ImmagineCarta
-          src={immagine(carta.immagine_url, "media")}
+        <ImmagineArticolo
+          tipo={carta.tipo ?? "carta"}
+          grading={(carta as Doppione).grading ?? null}
+          src={carta.immagine_url}
           alt=""
-          className="aspect-[5/7] w-12 shadow-[2px_2px_0_0_var(--ombra)]"
+          nome={carta.nome}
+          codice={carta.codice}
+          className="w-12 shadow-[2px_2px_0_0_var(--ombra)]"
         />
       </button>
       <div className="min-w-0 flex-1">

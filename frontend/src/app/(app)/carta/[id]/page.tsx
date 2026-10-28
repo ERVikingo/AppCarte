@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { type CSSProperties, Suspense, useState } from "react";
+import { ImmagineProdotto } from "@/components/articolo";
 import { CartaOlografica } from "@/components/CartaOlografica";
 import { IconaEsterno, IconaIndietro } from "@/components/icone";
 import { AggiungiAlPortafoglio } from "@/components/portafoglio";
@@ -27,6 +28,7 @@ import {
   type CartaDettaglio,
   type DettaglioVinted,
   type ListaCarte,
+  type PrezzoGradata,
   type PrezzoRiga,
   type PuntoStorico,
   MOTIVI_SCARTO,
@@ -35,6 +37,7 @@ import {
   etichettaLingua,
   immagine,
 } from "@/lib/api";
+import { TIPI_SIGILLATO } from "@/lib/portafoglio";
 import { useSoldi } from "@/lib/preferenze";
 import { useDati } from "@/lib/useDati";
 
@@ -219,7 +222,9 @@ function Intestazione({
       <div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="rounded-md bg-superficie-3 px-2 py-0.5 font-mono font-bold">
-            {carta.codice || "senza codice"}
+            {carta.tipo !== "carta"
+              ? (TIPI_SIGILLATO[carta.tipo] ?? carta.tipo)
+              : carta.codice || "senza codice"}
           </span>
           <span className="text-tenue">{carta.set.nome}</span>
         </div>
@@ -675,6 +680,43 @@ function AltreStampe({ carta }: { carta: CartaDettaglio }) {
   );
 }
 
+/**
+ * Prezzi delle carte gradate (società e voto), a parte da quelli delle carte raw: una PSA 10 vale
+ * molte volte la stessa carta non gradata. Si leggono dalla descrizione delle offerte, quindi
+ * mancano quelle in cui il venditore non scrive società e voto chiaramente.
+ */
+function PrezziGradate({ gradate, lingua }: { gradate: PrezzoGradata[]; lingua: string }) {
+  const euro = useSoldi();
+  const righe = gradate.filter((g) => g.lingua === lingua);
+  if (righe.length === 0) return null;
+  return (
+    <Pannello titolo={`Carte gradate · ${etichettaLingua(lingua)}`} className="entra">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {righe.map((g) => (
+          <div
+            key={g.grading}
+            className="rounded-2xl border border-linea bg-superficie-2 p-4"
+            data-grading={g.grading}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Etichetta tono="brand">{g.grading}</Etichetta>
+              <span className="text-[11px] text-spento">{g.n_offerte} off.</span>
+            </div>
+            <div className="cifre titolo mt-3 text-3xl">{euro(g.valore)}</div>
+            <div className="mt-1 text-[11px] text-tenue">
+              {euro(g.minimo)} – {euro(g.massimo)}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-4 text-[11px] text-spento">
+        Prezzo di mercato (le 3 offerte più basse) per società e voto, separato dalle carte non
+        gradate. Società e voto si leggono dalla descrizione dei venditori su CardTrader.
+      </p>
+    </Pannello>
+  );
+}
+
 function Dettaglio({ carta }: { carta: CartaDettaglio }) {
   const righe = righeNm(carta.prezzi);
   const [scelta, setScelta] = useState<string | null>(null);
@@ -696,11 +738,20 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
             />
           )}
           <div className="relative w-[min(20rem,85%)]">
-            <CartaOlografica
-              src={immagine(carta.immagine_url, "grande")}
-              anteprima={carta.immagine_url}
-              alt={carta.nome}
-            />
+            {carta.tipo === "carta" ? (
+              <CartaOlografica
+                src={immagine(carta.immagine_url, "grande")}
+                anteprima={carta.immagine_url}
+                alt={carta.nome}
+              />
+            ) : (
+              // Prodotto sigillato: immagine intera e ferma, senza effetto olografico.
+              <ImmagineProdotto
+                src={immagine(carta.immagine_url, "grande")}
+                alt={carta.nome}
+                className="aspect-square w-full bg-transparent shadow-[0_30px_60px_-15px_rgb(0_0_0/0.7)]"
+              />
+            )}
           </div>
           {carta.rarita && (
             <div className="absolute left-5 top-5">
@@ -755,7 +806,9 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
         </Pannello>
       </div>
 
-      <AltreStampe carta={carta} />
+      {riga && <PrezziGradate gradate={carta.gradate} lingua={riga.lingua} />}
+
+      {carta.tipo === "carta" && <AltreStampe carta={carta} />}
 
       {carta.vinted && (
         <div

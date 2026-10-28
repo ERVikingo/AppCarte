@@ -19,11 +19,18 @@ export type CartaFiera = {
   versione: string | null;
   lingua: string | null; // null = qualsiasi (solo nei cercati)
   condizione: string;
+  /** "carta", oppure bustina, box, case, tin, mazzo. */
+  tipo?: string;
   prezzo: Importo | null;
   lingua_prezzo: string | null;
 };
 
-export type Doppione = CartaFiera & { copie: number; copie_totali: number };
+export type Doppione = CartaFiera & {
+  copie: number;
+  copie_totali: number;
+  /** "PSA 9": una gradata non è doppione della stessa carta raw. */
+  grading?: string | null;
+};
 export type Cercato = CartaFiera & { prezzo_target?: Importo | null; sotto_target?: boolean };
 
 export type Condivisione = { token: string; creata_il: string | null };

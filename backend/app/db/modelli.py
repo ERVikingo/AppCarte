@@ -73,10 +73,28 @@ class SetCarte(Base):
     carte: Mapped[list["Carta"]] = relationship(back_populates="set_carte")
 
 
+TIPO_CARTA = "carta"
+# Prodotti sigillati: bustina (booster), box (booster box, bundle, set), case (cartone o display),
+# tin (latta) e mazzo (starter deck).
+TIPI_SIGILLATI = ("bustina", "box", "case", "tin", "mazzo")
+TIPI_PRODOTTO = (TIPO_CARTA, *TIPI_SIGILLATI)
+
+
 class Carta(Base):
-    """Una carta in una stampa precisa: è l'oggetto che ha scheda, prezzo e grafico."""
+    """Una carta in una stampa precisa, oppure un prodotto sigillato (`tipo`).
+
+    È l'oggetto che ha scheda, prezzo e grafico. I sigillati (bustine, box...) stanno qui perché
+    hanno tutto quello che serve (set, nome, immagine, prezzi per lingua, acquisti): la lingua
+    conta, la condizione no (si trattano come "nuovi", NM), il codice carta è vuoto. Il catalogo
+    delle carte mostra solo `tipo == "carta"`.
+    """
 
     __tablename__ = "carte"
+    __table_args__ = (
+        CheckConstraint(
+            "tipo IN ('carta', 'bustina', 'box', 'case', 'tin', 'mazzo')", name="tipo_valido"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     set_id: Mapped[int] = mapped_column(ForeignKey("set_carte.id"), index=True)
@@ -88,6 +106,9 @@ class Carta(Base):
     cardtrader_id: Mapped[int | None] = mapped_column(unique=True)  # id "blueprint"
     cardmarket_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
     tcgplayer_id: Mapped[str | None] = mapped_column(String(40))
+    tipo: Mapped[str] = mapped_column(
+        String(20), default=TIPO_CARTA, server_default=TIPO_CARTA, index=True
+    )
 
     set_carte: Mapped[SetCarte] = relationship(back_populates="carte")
     prezzi: Mapped[list["PrezzoGiornaliero"]] = relationship(back_populates="carta")
@@ -147,6 +168,54 @@ class PrezzoGiornaliero(Base):
     @classmethod
     def _valore_sql(cls):
         return func.coalesce(cls.prezzo_mercato, cls.prezzo_mediana)
+
+
+class PrezzoGradata(Base):
+    """Prezzo di una carta GRADATA in un giorno, per lingua, società e voto (es. PSA 9).
+
+    Sta a parte dai prezzi delle carte "raw" (PrezzoGiornaliero): una carta gradata vale molto di
+    più e non va mai confusa con la stessa carta non gradata. Società e voto non sono un campo
+    dell'offerta ma si leggono dalla descrizione scritta dal venditore (app/prezzi/gradate.py):
+    le offerte di cui non si capisce non entrano. I campi dei prezzi sono come in PrezzoGiornaliero.
+    """
+
+    __tablename__ = "prezzi_gradate"
+    __table_args__ = (
+        UniqueConstraint(
+            "carta_id",
+            "data",
+            "lingua",
+            "societa",
+            "voto",
+            "fonte",
+            name="uq_prezzi_gradate_chiave",
+        ),
+        CheckConstraint("n_offerte >= 0", name="n_offerte_non_negativo"),
+        CheckConstraint("prezzo_min >= 0", name="prezzo_min_non_negativo"),
+        CheckConstraint("voto >= 1 AND voto <= 10", name="voto_valido"),
+        Index("ix_prezzi_gradate_carta_data", "carta_id", "data"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    carta_id: Mapped[int] = mapped_column(ForeignKey("carte.id"))
+    data: Mapped[date] = mapped_column(Date)
+    lingua: Mapped[str] = mapped_column(String(10))
+    societa: Mapped[str] = mapped_column(String(20))  # PSA, BGS, CGC...
+    voto: Mapped[Decimal] = mapped_column(Numeric(3, 1))  # 9, 9.5, 10
+    fonte: Mapped[str] = mapped_column(String(30))
+    valuta: Mapped[str] = mapped_column(String(3), default="EUR")
+    n_offerte: Mapped[int]
+    prezzo_min: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    prezzo_mediana: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    prezzo_max: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    prezzo_mercato: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+
+    carta: Mapped[Carta] = relationship()
+
+    @property
+    def valore(self) -> Decimal:
+        """Quanto vale quel giorno: il prezzo di mercato, o la mediana se manca."""
+        return self.prezzo_mercato if self.prezzo_mercato is not None else self.prezzo_mediana
 
 
 class Annuncio(Base):
@@ -301,6 +370,9 @@ class PosizionePortafoglio(Base):
         CheckConstraint("quantita > 0", name="quantita_positiva"),
         CheckConstraint("costo_unitario >= 0", name="costo_non_negativo"),
         CheckConstraint("spese >= 0", name="spese_non_negative"),
+        # Una carta gradata ha società E voto, una non gradata nessuno dei due.
+        CheckConstraint("(societa_grading IS NULL) = (voto IS NULL)", name="grading_completo"),
+        CheckConstraint("voto IS NULL OR (voto >= 1 AND voto <= 10)", name="voto_valido"),
         Index("ix_posizioni_portafoglio_utente_carta", "utente_id", "carta_id"),
     )
 
@@ -314,6 +386,9 @@ class PosizionePortafoglio(Base):
     lingua: Mapped[str] = mapped_column(String(10))
     condizione: Mapped[str | None] = mapped_column(String(10))
     finitura: Mapped[str | None] = mapped_column(String(30))
+    # Carta gradata: società (PSA, BGS...) e voto (9, 9.5, 10). Vuoti per carte e sigillati raw.
+    societa_grading: Mapped[str | None] = mapped_column(String(20))
+    voto: Mapped[Decimal | None] = mapped_column(Numeric(3, 1))
     costo_unitario: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     spese: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), server_default="0")
     valuta: Mapped[str] = mapped_column(String(3), default="EUR")
