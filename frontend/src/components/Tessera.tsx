@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { type CartaInLista, etichettaLingua, immagine } from "@/lib/api";
+import { TIPI_SIGILLATO } from "@/lib/portafoglio";
 import { useSoldi } from "@/lib/preferenze";
 import { ImmagineCarta, TagLingua } from "./ui";
 
@@ -27,7 +28,11 @@ export function Tessera({ carta, ordine = 0 }: { carta: CartaInLista; ordine?: n
       </div>
       <div className="flex flex-1 flex-col p-4">
         <div className="flex items-center gap-2 font-mono text-[11px] text-spento">
-          <span className="whitespace-nowrap">{carta.codice || "senza codice"}</span>
+          <span className="whitespace-nowrap">
+            {carta.tipo !== "carta"
+              ? (TIPI_SIGILLATO[carta.tipo] ?? carta.tipo)
+              : carta.codice || "senza codice"}
+          </span>
           {carta.rarita && <span className="truncate">· {carta.rarita}</span>}
         </div>
         <div className="mt-1 line-clamp-2 font-bold leading-snug">{carta.nome}</div>

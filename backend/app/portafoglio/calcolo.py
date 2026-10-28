@@ -72,6 +72,10 @@ class PosizioneAperta:
     condizione: str | None
     costo_unitario: Decimal
     spese: Decimal
+    # Carta gradata: "PSA 9", "BGS 9.5". Ha prezzi suoi (PrezzoGradata), mai quelli della raw.
+    grading: str | None = None
+    # Prodotto sigillato (bustina, box...): nuovo per definizione, la condizione non conta.
+    sigillato: bool = False
 
     @property
     def copie(self) -> int:
@@ -85,7 +89,13 @@ class PrezzoRiferimento:
     data: date
 
 
-ChiavePrezzo = tuple[int, str, str]  # (carta_id, lingua, condizione)
+# (carta_id, lingua, condizione) oppure, per le gradate, (carta_id, lingua, "PSA 9"): la società e
+# il voto stanno dove di solito sta la condizione, e hanno sempre uno spazio.
+ChiavePrezzo = tuple[int, str, str]
+
+
+def e_gradata(chiave: ChiavePrezzo) -> bool:
+    return " " in chiave[2]
 
 
 @dataclass
@@ -138,6 +148,11 @@ def costo_residuo(posizione: PosizioneAperta) -> Decimal:
 
 
 def chiave_prezzo(posizione: PosizioneAperta) -> ChiavePrezzo:
+    if posizione.grading:
+        return (posizione.carta_id, posizione.lingua, posizione.grading)
+    # Un sigillato è nuovo: si cerca sempre il prezzo "NM" con cui lo importiamo.
+    if posizione.sigillato:
+        return (posizione.carta_id, posizione.lingua, CONDIZIONE_IPOTIZZATA)
     condizione = posizione.condizione or CONDIZIONE_IPOTIZZATA
     return (posizione.carta_id, posizione.lingua, condizione)
 
@@ -167,7 +182,7 @@ def valuta_posizione(
         condizione_usata=chiave[2],
         costo=costo_residuo(posizione),
     )
-    if posizione.condizione is None:
+    if posizione.condizione is None and not posizione.sigillato and not posizione.grading:
         riga.avvisi.append(AVVISO_CONDIZIONE_IPOTIZZATA)
 
     prezzo = prezzi.get(chiave)

@@ -28,7 +28,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.cache import CacheRedis
-from app.db.modelli import Annuncio, Carta, PrezzoGiornaliero, RicercaVinted, SetCarte
+from app.db.modelli import (
+    TIPO_CARTA,
+    Annuncio,
+    Carta,
+    PrezzoGiornaliero,
+    RicercaVinted,
+    SetCarte,
+)
 from app.db.sessione import nuova_sessione
 from app.mercato.abbinamento import Analisi, analizza_titolo
 from app.mercato.nomi import ALTRO, IndiceNomi
@@ -236,7 +243,7 @@ def _stampe_con_codice(db: Session, codice: str, memoria: MemoriaStampe) -> list
             for c, codice_set, nome_set in db.execute(
                 select(Carta, SetCarte.codice, SetCarte.nome)
                 .join(SetCarte, SetCarte.id == Carta.set_id)
-                .where(Carta.codice.ilike(f"{codice}%"))
+                .where(Carta.codice.ilike(f"{codice}%"), Carta.tipo == TIPO_CARTA)
             )
             if modello.match(c.codice)
         ]
@@ -270,7 +277,9 @@ def _abbina(
     # altro personaggio: il codice è probabilmente sbagliato o è un'altra carta
     if scelta.esito in (PRESUNTA, DEDOTTA) and scelta.stampa and scelta.stampa.nome:
         if memoria.indice is None:
-            memoria.indice = IndiceNomi(db.scalars(select(Carta.nome).distinct()))
+            memoria.indice = IndiceNomi(
+                db.scalars(select(Carta.nome).where(Carta.tipo == TIPO_CARTA).distinct())
+            )
         if memoria.indice.nome_nel_titolo(titolo, scelta.stampa.nome) == ALTRO:
             scelta = Scelta(NOME_DIVERSO, scelta.stampa, scelta.candidate)
     return analisi, scelta
@@ -414,7 +423,7 @@ def codici_del_catalogo(db: Session) -> dict[str, float]:
 
     Il prezzo serve solo a decidere l'ordine: prima le carte che valgono di più.
     """
-    righe = db.execute(select(Carta.id, Carta.codice)).all()
+    righe = db.execute(select(Carta.id, Carta.codice).where(Carta.tipo == TIPO_CARTA)).all()
     prezzi = _prezzi_nm(db, [id_ for id_, _ in righe])
     codici: dict[str, float] = {}
     for id_, codice in righe:

@@ -17,13 +17,15 @@ from app.api.schemi import (
     CartaInLista,
     GiocoConConteggio,
     ListaCarte,
+    PrezzoGradataRiga,
     PrezzoRiga,
     PuntoStorico,
     SetConConteggio,
     SetRiassunto,
 )
-from app.db.modelli import Carta, Gioco, PrezzoGiornaliero, SetCarte
+from app.db.modelli import TIPO_CARTA, Carta, Gioco, PrezzoGiornaliero, PrezzoGradata, SetCarte
 from app.db.sessione import nuova_sessione
+from app.prezzi.gradate import etichetta_grading
 
 router = APIRouter(prefix="/api")
 
@@ -60,7 +62,7 @@ def elenco_giochi(db: Session = Depends(get_db)):
     righe = db.execute(
         select(Gioco, func.count(Carta.id))
         .join(SetCarte, SetCarte.gioco_id == Gioco.id)
-        .join(Carta, Carta.set_id == SetCarte.id)
+        .join(Carta, (Carta.set_id == SetCarte.id) & (Carta.tipo == TIPO_CARTA))
         .where(Gioco.attivo.is_(True))
         .group_by(Gioco.id)
         .order_by(Gioco.codice)
@@ -76,7 +78,7 @@ def elenco_set(
     query = (
         select(SetCarte, Gioco.codice, func.count(Carta.id))
         .join(Gioco, Gioco.id == SetCarte.gioco_id)
-        .outerjoin(Carta, Carta.set_id == SetCarte.id)
+        .outerjoin(Carta, (Carta.set_id == SetCarte.id) & (Carta.tipo == TIPO_CARTA))
         .group_by(SetCarte.id, Gioco.codice)
         .order_by(Gioco.codice, SetCarte.codice)
     )
@@ -94,7 +96,10 @@ def elenco_rarita(db: Session = Depends(get_db)):
     """Le rarità presenti nel catalogo, per il filtro della ricerca."""
     return list(
         db.scalars(
-            select(Carta.rarita).where(Carta.rarita.is_not(None)).distinct().order_by(Carta.rarita)
+            select(Carta.rarita)
+            .where(Carta.rarita.is_not(None), Carta.tipo == TIPO_CARTA)
+            .distinct()
+            .order_by(Carta.rarita)
         )
     )
 
@@ -105,6 +110,11 @@ def cerca_carte(
         None, description="parole nel nome o nel codice carta: devono esserci tutte"
     ),
     gioco: str | None = Query(None, description="codice del gioco, es. onepiece"),
+    tipo: str = Query(
+        "carta",
+        pattern="^(carta|sigillati|tutti|bustina|box|case|tin|mazzo)$",
+        description="carta (default), sigillati (tutti i tipi), un tipo di sigillato o tutti",
+    ),
     set: str | None = Query(None, description="codice del set, es. op01"),
     rarita: str | None = Query(None, description="rarità esatta, es. Super Rare"),
     lingua: str | None = Query(None, description="solo carte con un prezzo NM in questa lingua"),
@@ -119,6 +129,10 @@ def cerca_carte(
 ):
     ultimo = _ultimo_aggiornamento(db)
     filtro = select(Carta).join(SetCarte, SetCarte.id == Carta.set_id)
+    if tipo == "sigillati":
+        filtro = filtro.where(Carta.tipo != TIPO_CARTA)
+    elif tipo != "tutti":
+        filtro = filtro.where(Carta.tipo == tipo)
     # Ogni parola cercata deve stare nel nome o nel codice ("kid op01" trova OP01-051 Kid)
     for parola in (q or "").split():
         modello = f"%{_come_testo_libero(parola)}%"
@@ -200,6 +214,7 @@ def cerca_carte(
                 versione=c.versione,
                 immagine_url=c.immagine_url,
                 set=SetRiassunto(codice=c.set_carte.codice, nome=c.set_carte.nome),
+                tipo=c.tipo,
                 prezzi_nm={
                     lingua: float(r.valore)
                     for lingua, r in sorted(_migliori_nm(prezzi_per_carta.get(c.id, [])).items())
@@ -209,6 +224,35 @@ def cerca_carte(
             for c in carte
         ],
     )
+
+
+def _prezzi_gradate(db: Session, carta: Carta) -> list[PrezzoGradataRiga]:
+    """I prezzi per società e voto dell'ultimo giorno in cui ci sono, per lingua."""
+    ultimo = db.scalar(
+        select(func.max(PrezzoGradata.data)).where(PrezzoGradata.carta_id == carta.id)
+    )
+    if ultimo is None:
+        return []
+    righe = db.scalars(
+        select(PrezzoGradata)
+        .where(PrezzoGradata.carta_id == carta.id, PrezzoGradata.data == ultimo)
+        .order_by(PrezzoGradata.lingua, PrezzoGradata.societa, PrezzoGradata.voto.desc())
+    )
+    return [
+        PrezzoGradataRiga(
+            data=p.data,
+            lingua=p.lingua,
+            societa=p.societa,
+            voto=float(p.voto),
+            grading=etichetta_grading(p.societa, p.voto),
+            n_offerte=p.n_offerte,
+            minimo=float(p.prezzo_min),
+            mediana=float(p.prezzo_mediana),
+            massimo=float(p.prezzo_max),
+            valore=float(p.valore),
+        )
+        for p in righe
+    ]
 
 
 @router.get("/carte/{carta_id}", response_model=CartaDettaglio)
@@ -261,6 +305,7 @@ def scheda_carta(carta_id: int, db: Session = Depends(get_db)):
         versione=carta.versione,
         immagine_url=carta.immagine_url,
         set=SetRiassunto(codice=carta.set_carte.codice, nome=carta.set_carte.nome),
+        tipo=carta.tipo,
         gioco=carta.set_carte.gioco.nome,
         cardmarket_ids=carta.cardmarket_ids or [],
         tcgplayer_id=carta.tcgplayer_id,
@@ -281,5 +326,7 @@ def scheda_carta(carta_id: int, db: Session = Depends(get_db)):
             for p in ultimi
         ],
         storico_nm=storico,
-        vinted=dettaglio_vinted(db, carta) if carta.codice else None,
+        gradate=_prezzi_gradate(db, carta),
+        # Gli annunci Vinted si abbinano per codice carta: i sigillati non ne hanno.
+        vinted=dettaglio_vinted(db, carta) if carta.codice and carta.tipo == TIPO_CARTA else None,
     )

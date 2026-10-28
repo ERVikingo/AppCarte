@@ -11,7 +11,9 @@ il valore delle carte che hai oggi giorno per giorno, con i prezzi di quei giorn
 
 Le vendite (`/vendite`) scalano le copie dell'acquisto e danno il profitto realizzato.
 
-Mancano ancora i prodotti sigillati (card "Prodotti sigillati e carte gradate").
+Un acquisto può essere una carta (raw), una carta GRADATA (società e voto, con prezzi suoi) o un
+prodotto sigillato (bustina, box, case, tin, mazzo: sta in `carte` con un `tipo`, nuovo per
+definizione). Raw, gradate e sigillati si valutano separatamente.
 """
 
 from dataclasses import asdict
@@ -20,16 +22,18 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.accesso import utente_corrente
 from app.api.carte import get_db
 from app.db.modelli import (
+    TIPO_CARTA,
     Carta,
     PosizionePortafoglio,
     PrezzoGiornaliero,
+    PrezzoGradata,
     Ubicazione,
     Utente,
     Vendita,
@@ -46,10 +50,12 @@ from app.portafoglio.calcolo import (
     arrotonda,
     calcola_riepilogo,
     chiave_prezzo,
+    e_gradata,
     esito_vendita,
     percentuale,
     totale_realizzato,
 )
+from app.prezzi.gradate import SOCIETA_GRADING, etichetta_grading, normalizza_voto, voto_valido
 from app.prezzi.ricavo import ricavo_netto
 
 router = APIRouter(prefix="/api/portafoglio", tags=["portafoglio"])
@@ -67,6 +73,9 @@ class DatiAcquisto(BaseModel):
     quantita: int = Field(ge=1, le=MAX_QUANTITA)
     lingua: str = Field(max_length=10)
     condizione: str | None = Field(default=None, max_length=10)
+    # Solo per le carte gradate: società (PSA, BGS...) e voto (9, 9.5, 10)
+    societa_grading: str | None = Field(default=None, max_length=20)
+    voto: Decimal | None = Field(default=None, max_digits=3, decimal_places=1)
     costo_unitario: Decimal = Field(ge=0, le=MAX_COSTO, max_digits=12, decimal_places=2)
     spese: Decimal = Field(
         default=Decimal("0"), ge=0, le=MAX_COSTO, max_digits=12, decimal_places=2
@@ -74,6 +83,33 @@ class DatiAcquisto(BaseModel):
     data_acquisto: date | None = None
     ubicazione_id: int | None = None
     note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("societa_grading")
+    @classmethod
+    def _societa(cls, societa: str | None) -> str | None:
+        if societa is None or not societa.strip():
+            return None
+        societa = societa.strip().upper()
+        if societa not in SOCIETA_GRADING:
+            raise ValueError(f"Società di grading non riconosciuta: {societa}.")
+        return societa
+
+    @field_validator("voto")
+    @classmethod
+    def _voto(cls, voto: Decimal | None) -> Decimal | None:
+        if voto is None:
+            return None
+        if not voto_valido(voto):
+            raise ValueError("Il voto va da 1 a 10, a passi di mezzo punto (9, 9.5, 10).")
+        return normalizza_voto(voto)
+
+    @model_validator(mode="after")
+    def _grading_completo(self) -> "DatiAcquisto":
+        if (self.societa_grading is None) != (self.voto is None):
+            raise ValueError("Una carta gradata ha sia la società sia il voto.")
+        if self.societa_grading is not None and self.condizione is not None:
+            raise ValueError("Una carta gradata non ha condizione: conta il voto.")
+        return self
 
     @field_validator("lingua")
     @classmethod
@@ -97,14 +133,24 @@ class DatiAcquisto(BaseModel):
         return (note or "").strip() or None
 
 
+def _etichetta_grading(posizione: PosizionePortafoglio) -> str | None:
+    if posizione.societa_grading is None or posizione.voto is None:
+        return None
+    return etichetta_grading(posizione.societa_grading, posizione.voto)
+
+
 class Acquisto(BaseModel):
     id: int
     carta_id: int
     codice: str
     nome: str
+    tipo: str = TIPO_CARTA  # carta, oppure bustina, box, case, tin, mazzo
     quantita: int
     lingua: str
     condizione: str | None
+    societa_grading: str | None = None
+    voto: Decimal | None = None
+    grading: str | None = None  # "PSA 9", "BGS 9.5": società e voto insieme
     costo_unitario: Decimal
     spese: Decimal
     costo_totale: Decimal
@@ -121,9 +167,13 @@ class Acquisto(BaseModel):
             carta_id=posizione.carta_id,
             codice=posizione.carta.codice,
             nome=posizione.carta.nome,
+            tipo=posizione.carta.tipo,
             quantita=posizione.quantita,
             lingua=posizione.lingua,
             condizione=posizione.condizione,
+            societa_grading=posizione.societa_grading,
+            voto=posizione.voto,
+            grading=_etichetta_grading(posizione),
             costo_unitario=posizione.costo_unitario,
             spese=posizione.spese,
             costo_totale=posizione.costo_unitario * posizione.quantita + posizione.spese,
@@ -162,12 +212,26 @@ def controlla_lingua_della_carta(carta: Carta, lingua: str) -> None:
         raise ValueError(f"{gioco.nome} non esiste in {nome_lingua.lower()}.")
 
 
+def controlla_tipo_della_carta(carta: Carta, dati: DatiAcquisto) -> None:
+    """ValueError se un sigillato è indicato come gradato o con una condizione."""
+    if carta.tipo == TIPO_CARTA:
+        return
+    if dati.societa_grading is not None:
+        raise ValueError("Solo le carte singole si possono gradare, non i prodotti sigillati.")
+    if dati.condizione is not None:
+        raise ValueError("Un prodotto sigillato è nuovo: non ha una condizione.")
+
+
 def _controlla_riferimenti(db: Session, utente: Utente, dati: DatiAcquisto) -> None:
     carta = db.get(Carta, dati.carta_id)
     if carta is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Carta non trovata.")
     try:
         controlla_lingua_della_carta(carta, dati.lingua)
+    except ValueError as errore:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(errore)) from None
+    try:
+        controlla_tipo_della_carta(carta, dati)
     except ValueError as errore:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(errore)) from None
     if dati.ubicazione_id is not None:
@@ -181,6 +245,8 @@ def _applica(posizione: PosizionePortafoglio, dati: DatiAcquisto) -> None:
     posizione.quantita = dati.quantita
     posizione.lingua = dati.lingua
     posizione.condizione = dati.condizione
+    posizione.societa_grading = dati.societa_grading
+    posizione.voto = dati.voto
     posizione.costo_unitario = dati.costo_unitario
     posizione.spese = dati.spese
     posizione.data_acquisto = dati.data_acquisto
@@ -294,10 +360,14 @@ class RigaRiepilogo(BaseModel):
     ubicazione: str | None = None
     data_acquisto: date | None = None
     creato_il: datetime | None = None  # per riconoscere l'ultima carta aggiunta
+    tipo: str = TIPO_CARTA  # carta, oppure bustina, box, case, tin, mazzo
+    grading: str | None = None  # "PSA 9": carta gradata, valutata con i prezzi delle gradate
 
 
 def _dati_carta(posizione: PosizionePortafoglio) -> dict:
     return {
+        "tipo": posizione.carta.tipo,
+        "grading": _etichetta_grading(posizione),
         "immagine_url": posizione.carta.immagine_url,
         "rarita": posizione.carta.rarita,
         "set_nome": posizione.carta.set_carte.nome,
@@ -331,22 +401,60 @@ def _prezzi_di_riferimento(
     db: Session, chiavi: set[ChiavePrezzo]
 ) -> dict[ChiavePrezzo, PrezzoRiferimento]:
     """Per ogni (carta, lingua, condizione) il prezzo più recente, e a parità di giorno quello
-    calcolato su più offerte (ci possono essere due righe Near Mint: Mint e Near Mint)."""
+    calcolato su più offerte (ci possono essere due righe Near Mint: Mint e Near Mint).
+
+    Le chiavi delle carte gradate ((carta, lingua, "PSA 9")) si cercano tra i prezzi delle
+    gradate, mai tra quelli delle raw: il prezzo di una PSA 9 non è quello della stessa carta
+    non gradata."""
     ultimo = db.scalar(select(func.max(PrezzoGiornaliero.data)))
     if not chiavi or ultimo is None:
         return {}
-    righe = db.scalars(
-        select(PrezzoGiornaliero).where(
-            PrezzoGiornaliero.carta_id.in_({c for c, _, _ in chiavi}),
-            PrezzoGiornaliero.lingua.in_({lingua for _, lingua, _ in chiavi}),
-            PrezzoGiornaliero.condizione.in_({condizione for _, _, condizione in chiavi}),
-            PrezzoGiornaliero.data >= ultimo - timedelta(days=GIORNI_FINESTRA_PREZZI),
-            PrezzoGiornaliero.fonte == "cardtrader",
+    da_cercare = {c for c in chiavi if not e_gradata(c)}
+    righe = (
+        db.scalars(
+            select(PrezzoGiornaliero).where(
+                PrezzoGiornaliero.carta_id.in_({c for c, _, _ in da_cercare}),
+                PrezzoGiornaliero.lingua.in_({lingua for _, lingua, _ in da_cercare}),
+                PrezzoGiornaliero.condizione.in_({cond for _, _, cond in da_cercare}),
+                PrezzoGiornaliero.data >= ultimo - timedelta(days=GIORNI_FINESTRA_PREZZI),
+                PrezzoGiornaliero.fonte == "cardtrader",
+            )
         )
+        if da_cercare
+        else []
     )
     migliori: dict[ChiavePrezzo, PrezzoRiferimento] = {}
     for riga in righe:
         chiave = (riga.carta_id, riga.lingua, riga.condizione)
+        if chiave not in chiavi:
+            continue
+        attuale = migliori.get(chiave)
+        if attuale is None or (riga.data, riga.n_offerte) > (attuale.data, attuale.n_offerte):
+            migliori[chiave] = PrezzoRiferimento(
+                valore=riga.valore, n_offerte=riga.n_offerte, data=riga.data
+            )
+    migliori.update(_prezzi_gradate(db, {c for c in chiavi if e_gradata(c)}, ultimo))
+    return migliori
+
+
+def _prezzi_gradate(
+    db: Session, chiavi: set[ChiavePrezzo], ultimo: date
+) -> dict[ChiavePrezzo, PrezzoRiferimento]:
+    """Come _prezzi_di_riferimento, per le carte gradate."""
+    if not chiavi:
+        return {}
+    righe = db.scalars(
+        select(PrezzoGradata).where(
+            PrezzoGradata.carta_id.in_({c for c, _, _ in chiavi}),
+            PrezzoGradata.lingua.in_({lingua for _, lingua, _ in chiavi}),
+            PrezzoGradata.societa.in_({g.split(" ")[0] for _, _, g in chiavi}),
+            PrezzoGradata.data >= ultimo - timedelta(days=GIORNI_FINESTRA_PREZZI),
+            PrezzoGradata.fonte == "cardtrader",
+        )
+    )
+    migliori: dict[ChiavePrezzo, PrezzoRiferimento] = {}
+    for riga in righe:
+        chiave = (riga.carta_id, riga.lingua, etichetta_grading(riga.societa, riga.voto))
         if chiave not in chiavi:
             continue
         attuale = migliori.get(chiave)
@@ -402,6 +510,8 @@ def _aperta(p: PosizionePortafoglio) -> PosizioneAperta:
         condizione=p.condizione,
         costo_unitario=p.costo_unitario,
         spese=p.spese,
+        grading=_etichetta_grading(p),
+        sigillato=p.carta.tipo != TIPO_CARTA,
     )
 
 

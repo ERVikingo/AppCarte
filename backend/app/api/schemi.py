@@ -29,6 +29,7 @@ class CartaInLista(BaseModel):
     versione: str | None
     immagine_url: str | None
     set: SetRiassunto
+    tipo: str = "carta"  # carta, oppure un sigillato: bustina, box, case, tin, mazzo
     # Mediana delle offerte Near Mint dell'ultimo aggiornamento, per lingua (es. {"en": 1.08})
     prezzi_nm: dict[str, float]
     vinted: "RiassuntoVinted | None" = None
@@ -63,6 +64,21 @@ class PuntoStorico(BaseModel):
     n_offerte: int
 
 
+class PrezzoGradataRiga(BaseModel):
+    """Prezzo di una carta gradata (ultimo aggiornamento): separato da quello delle raw."""
+
+    data: date
+    lingua: str
+    societa: str  # PSA, BGS...
+    voto: float
+    grading: str  # "PSA 9": società e voto insieme
+    n_offerte: int
+    minimo: float
+    mediana: float
+    massimo: float
+    valore: float  # prezzo di mercato: mediana delle 3 offerte più basse
+
+
 class CartaDettaglio(BaseModel):
     id: int
     codice: str
@@ -71,12 +87,14 @@ class CartaDettaglio(BaseModel):
     versione: str | None
     immagine_url: str | None
     set: SetRiassunto
+    tipo: str = "carta"  # carta, oppure un sigillato: bustina, box, case, tin, mazzo
     gioco: str
     cardmarket_ids: list[int]
     tcgplayer_id: str | None
     cardtrader_id: int | None
     prezzi: list[PrezzoRiga]  # ultimo aggiornamento, tutte le lingue e condizioni
     storico_nm: list[PuntoStorico]  # un punto al giorno per lingua, solo Near Mint
+    gradate: list[PrezzoGradataRiga] = []  # prezzi per società e voto, vuoto per sigillati
     vinted: "DettaglioVinted | None" = None
 
 

@@ -23,7 +23,7 @@ from app.api.schemi import (
     RiassuntoVinted,
     VintedPerLingua,
 )
-from app.db.modelli import Annuncio, Carta
+from app.db.modelli import TIPO_CARTA, Annuncio, Carta
 from app.mercato.abbinamento import indizi_versione
 from app.mercato.nomi import ALTRO, GIUSTO, IndiceNomi
 from app.mercato.stampe import ESITI_INCERTI
@@ -145,7 +145,7 @@ def dettaglio_vinted(db: Session, carta: Carta) -> DettaglioVinted:
     ultima: datetime | None = db.scalar(
         select(func.max(Annuncio.ultima_vista)).where(Annuncio.piattaforma == PIATTAFORMA)
     )
-    indice = IndiceNomi(db.scalars(select(Carta.nome).distinct()))
+    indice = IndiceNomi(db.scalars(select(Carta.nome).where(Carta.tipo == TIPO_CARTA).distinct()))
     mostrati = _ordinati(list(righe), carta.nome, indice)
     return DettaglioVinted(
         codice=codice,

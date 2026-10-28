@@ -21,6 +21,7 @@ import {
   type ListaCarte,
   etichettaLingua,
   immagine,
+  type PrezzoGradata,
   type PrezzoRiga,
 } from "@/lib/api";
 import {
@@ -28,9 +29,14 @@ import {
   type DettaglioAcquisto,
   LINGUE_ACQUISTO,
   LINGUE_PRINCIPALI,
+  SOCIETA_GRADING,
+  TIPI_SIGILLATO,
   type Ubicazione,
+  VOTI,
   creaUbicazione,
+  eSigillato,
   eliminaAcquisto,
+  etichettaGrading,
   oggiIso,
   salvaAcquisto,
   useDatiUtente,
@@ -55,6 +61,19 @@ function prezzoDi(prezzi: PrezzoRiga[], lingua: string, condizione: string): Pre
     (p) => p.lingua === lingua && p.condizione === condizione && p.fonte === "cardtrader",
   );
   return adatte.sort((a, b) => b.n_offerte - a.n_offerte)[0] ?? null;
+}
+
+/** Prezzo di oggi di una carta gradata, per lingua, società e voto. */
+function prezzoGradataDi(
+  gradate: PrezzoGradata[],
+  lingua: string,
+  societa: string,
+  voto: string,
+): PrezzoGradata | null {
+  return (
+    gradate.find((g) => g.lingua === lingua && g.societa === societa && g.voto === Number(voto)) ??
+    null
+  );
 }
 
 function Titoletto({ children }: { children: ReactNode }) {
@@ -110,7 +129,7 @@ function SceltaCarta({ onScelta }: { onScelta: (id: number) => void }) {
     return () => clearTimeout(timer);
   }, [testo]);
   const { dati, errore, caricamento } = useDati<ListaCarte>(
-    q ? `/api/carte?q=${encodeURIComponent(q)}&limite=8` : null,
+    q ? `/api/carte?q=${encodeURIComponent(q)}&tipo=tutti&limite=8` : null,
   );
 
   return (
@@ -127,7 +146,11 @@ function SceltaCarta({ onScelta }: { onScelta: (id: number) => void }) {
         />
       </div>
       <div className="mt-3 space-y-1.5">
-        {!q && <Avviso>Scrivi il nome o il codice della carta che hai comprato.</Avviso>}
+        {!q && (
+          <Avviso>
+            Scrivi il nome o il codice della carta (o del prodotto sigillato) che hai comprato.
+          </Avviso>
+        )}
         {caricamento && [0, 1, 2].map((i) => <Segnaposto key={i} className="h-16" />)}
         {errore && <Avviso tono="errore">{errore}. Il backend è acceso?</Avviso>}
         {dati?.carte.length === 0 && <Avviso>Nessuna carta trovata per «{q}».</Avviso>}
@@ -146,7 +169,9 @@ function SceltaCarta({ onScelta }: { onScelta: (id: number) => void }) {
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-bold">{c.nome}</div>
               <div className="truncate font-mono text-[11px] text-tenue">
-                {c.codice} · {c.rarita ?? "—"}
+                {eSigillato(c.tipo)
+                  ? `${TIPI_SIGILLATO[c.tipo] ?? c.tipo} · ${c.set.nome}`
+                  : `${c.codice} · ${c.rarita ?? "—"}`}
                 {c.versione && c.versione !== c.rarita ? ` · ${c.versione}` : ""}
               </div>
             </div>
@@ -160,6 +185,9 @@ function SceltaCarta({ onScelta }: { onScelta: (id: number) => void }) {
 type Iniziale = {
   lingua: string;
   condizione: string;
+  gradata: boolean;
+  societa: string;
+  voto: string;
   prezzo: string;
   spese: string;
   quantita: number;
@@ -182,6 +210,9 @@ function Modulo({
   const soldi = useSoldi();
   const [lingua, setLingua] = useState(iniziale.lingua);
   const [condizione, setCondizione] = useState(iniziale.condizione);
+  const [gradata, setGradata] = useState(iniziale.gradata);
+  const [societa, setSocieta] = useState(iniziale.societa);
+  const [voto, setVoto] = useState(iniziale.voto);
   const [prezzo, setPrezzo] = useState(iniziale.prezzo);
   const [spese, setSpese] = useState(iniziale.spese);
   const [quantita, setQuantita] = useState(iniziale.quantita);
@@ -205,7 +236,14 @@ function Modulo({
     prezzoValido !== null && speseValide !== null
       ? Number(prezzoValido) * quantita + Number(speseValide)
       : null;
-  const oggi = prezzoDi(carta.prezzi, lingua, condizione);
+  const sigillato = eSigillato(carta.tipo);
+  const conGrading = gradata && !sigillato;
+  const etichettaOggi = conGrading ? etichettaGrading(societa, voto) : condizione;
+  // Una carta gradata si valuta con i prezzi delle gradate, mai con quelli delle raw;
+  // un sigillato è nuovo e ha i suoi prezzi "NM".
+  const oggi = conGrading
+    ? prezzoGradataDi(carta.gradate, lingua, societa, voto)
+    : prezzoDi(carta.prezzi, lingua, sigillato ? "NM" : condizione);
   const minimoCopie = modifica?.copie_vendute || 1;
 
   async function salva(evento: FormEvent) {
@@ -235,7 +273,10 @@ function Modulo({
           carta_id: carta.id,
           quantita,
           lingua,
-          condizione,
+          // Gradate e sigillati non hanno una condizione: conta il voto, oppure sono nuovi.
+          condizione: conGrading || sigillato ? null : condizione,
+          societa_grading: conGrading ? societa : null,
+          voto: conGrading ? voto : null,
           costo_unitario: prezzoValido,
           spese: speseValide,
           data_acquisto: data || null,
@@ -278,7 +319,9 @@ function Modulo({
         <div className="min-w-0 flex-1">
           <div className="truncate font-bold">{carta.nome}</div>
           <div className="truncate font-mono text-[11px] text-tenue">
-            {carta.codice} · {carta.rarita ?? carta.set.nome}
+            {sigillato
+              ? `${TIPI_SIGILLATO[carta.tipo] ?? carta.tipo} · ${carta.set.nome}`
+              : `${carta.codice} · ${carta.rarita ?? carta.set.nome}`}
           </div>
         </div>
         <button
@@ -306,24 +349,70 @@ function Modulo({
           </div>
         </div>
 
-        <div>
-          <Titoletto>Condizione</Titoletto>
-          <div className="flex flex-wrap gap-2">
-            {CONDIZIONI.map((c) => (
+        {sigillato ? (
+          <p className="rounded-2xl border border-dashed border-linea p-3 text-xs text-tenue">
+            Un prodotto sigillato è nuovo: non ha una condizione. Lo valutiamo con i prezzi dei
+            sigillati nella lingua scelta.
+          </p>
+        ) : (
+          <div>
+            <Titoletto>{conGrading ? "Gradata" : "Condizione"}</Titoletto>
+            <div className="flex flex-wrap gap-2">
+              {CONDIZIONI.map((c) => (
+                <Pillola
+                  key={c.codice}
+                  attiva={!conGrading && c.codice === condizione}
+                  onClick={() => {
+                    setGradata(false);
+                    setCondizione(c.codice);
+                  }}
+                  title={c.nome}
+                >
+                  {c.codice}
+                </Pillola>
+              ))}
               <Pillola
-                key={c.codice}
-                attiva={c.codice === condizione}
-                onClick={() => setCondizione(c.codice)}
-                title={c.nome}
+                attiva={conGrading}
+                onClick={() => setGradata(true)}
+                title="Carta gradata da una società (PSA, BGS...)"
               >
-                {c.codice}
+                Gradata
               </Pillola>
-            ))}
-            <Pillola attiva={false} disabled tratteggiata title="Le carte gradate arrivano presto">
-              Gradata
-            </Pillola>
+            </div>
+            {conGrading && (
+              <div className="mt-3 space-y-3 rounded-2xl border border-linea bg-superficie p-3">
+                <div>
+                  <Titoletto>Società</Titoletto>
+                  <div className="flex flex-wrap gap-2">
+                    {SOCIETA_GRADING.map((nome) => (
+                      <Pillola
+                        key={nome}
+                        attiva={nome === societa}
+                        onClick={() => setSocieta(nome)}
+                      >
+                        {nome}
+                      </Pillola>
+                    ))}
+                  </div>
+                </div>
+                <label className="block">
+                  <Titoletto>Voto</Titoletto>
+                  <Selettore
+                    value={voto}
+                    onChange={(e) => setVoto(e.target.value)}
+                    className="w-full font-bold"
+                  >
+                    {VOTI.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </Selettore>
+                </label>
+              </div>
+            )}
           </div>
-        </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <label>
@@ -447,8 +536,8 @@ function Modulo({
             </div>
             <div className="text-[11px] text-spento">
               {oggi
-                ? `${soldi(oggi.valore)} × ${quantita} · ${condizione} ${etichettaLingua(lingua)}`
-                : `nessun prezzo ${condizione} ${etichettaLingua(lingua)}`}
+                ? `${soldi(oggi.valore)} × ${quantita} · ${sigillato ? "nuovo" : etichettaOggi} ${etichettaLingua(lingua)}`
+                : `nessun prezzo ${sigillato ? "nuovo" : etichettaOggi} ${etichettaLingua(lingua)}`}
             </div>
           </div>
         </div>
@@ -556,6 +645,9 @@ function ContenutoNuovo() {
     ? {
         lingua: m.lingua,
         condizione: m.condizione ?? "NM",
+        gradata: m.grading !== null,
+        societa: m.societa_grading ?? "PSA",
+        voto: m.voto !== null ? String(Number(m.voto)) : "9",
         prezzo: m.costo_unitario.replace(".", ","),
         spese: m.spese === "0.00" ? "" : m.spese.replace(".", ","),
         quantita: m.quantita,
@@ -565,6 +657,9 @@ function ContenutoNuovo() {
     : {
         lingua: preferita ?? "en",
         condizione: "NM",
+        gradata: false,
+        societa: "PSA",
+        voto: "9",
         prezzo: "",
         spese: "",
         quantita: 1,

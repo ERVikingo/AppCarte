@@ -27,6 +27,10 @@ export type RigaPortafoglio = {
   lingua: string;
   condizione: string | null;
   condizione_usata: string;
+  /** "carta", oppure bustina, box, case, tin, mazzo. */
+  tipo: string;
+  /** "PSA 9": carta gradata, valutata con i prezzi delle gradate. */
+  grading: string | null;
   costo: Importo;
   prezzo_unitario: Importo | null;
   n_offerte: number | null;
@@ -73,9 +77,13 @@ export type Acquisto = {
   carta_id: number;
   codice: string;
   nome: string;
+  tipo: string;
   quantita: number;
   lingua: string;
   condizione: string | null;
+  societa_grading: string | null;
+  voto: Importo | null;
+  grading: string | null;
   costo_unitario: Importo;
   spese: Importo;
   costo_totale: Importo;
@@ -103,12 +111,40 @@ export type DatiAcquisto = {
   quantita: number;
   lingua: string;
   condizione: string | null;
+  /** Solo per le carte gradate: vanno insieme e senza condizione. */
+  societa_grading: string | null;
+  voto: string | null;
   costo_unitario: string;
   spese: string;
   data_acquisto: string | null;
   ubicazione_id: number | null;
   note: string | null;
 };
+
+/** Società di grading che il backend riconosce (backend/app/prezzi/gradate.py). */
+export const SOCIETA_GRADING = ["PSA", "BGS", "CGC", "SGC", "GRAAD", "AP"];
+
+/** I voti, dal più alto, a passi di mezzo punto. */
+export const VOTI = Array.from({ length: 19 }, (_, i) => String(10 - i / 2));
+
+/** Come si chiamano i prodotti sigillati (il `tipo` delle carte che non sono carte). */
+export const TIPI_SIGILLATO: Record<string, string> = {
+  bustina: "Bustina",
+  box: "Box",
+  case: "Case",
+  tin: "Tin",
+  mazzo: "Mazzo",
+};
+
+export function eSigillato(tipo: string): boolean {
+  return tipo !== "carta";
+}
+
+/** "PSA 9" / "BGS 9.5" da società e voto (il voto arriva come "9.0" o "9.5"). */
+export function etichettaGrading(societa: string, voto: string | number): string {
+  const numero = Number(voto);
+  return `${societa} ${Number.isInteger(numero) ? numero : numero.toFixed(1)}`;
+}
 
 export type Ubicazione = {
   id: number;

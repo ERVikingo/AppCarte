@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.orm import Session
 
 from app.cardtrader.client import ErroreCardTrader
-from app.db.modelli import Base, Carta, Gioco, PrezzoGiornaliero, SetCarte
+from app.db.modelli import Base, Carta, Gioco, PrezzoGiornaliero, PrezzoGradata, SetCarte
 from app.importazione.cardtrader import importa_gioco
 from app.prezzi.riepilogo import riepiloga_offerte
 
@@ -42,6 +42,7 @@ class ClientFinto:
         return [
             {"id": 192, "name": "One Piece Single Card"},
             {"id": 194, "name": "One Piece Boosters"},
+            {"id": 197, "name": "One Piece Sleeves"},
         ]
 
     def blueprint(self, expansion_id):
@@ -74,8 +75,8 @@ BLUEPRINT = [
         "version": "",
         "fixed_properties": {},
     },
-    # Una bustina: non è una carta singola e non va importata
-    {"id": 4, "category_id": 194, "name": "Booster OP-01", "version": None, "fixed_properties": {}},
+    # Una bustina di protezione: non è né una carta né un sigillato, non va importata
+    {"id": 4, "category_id": 197, "name": "Sleeves OP-01", "version": None, "fixed_properties": {}},
 ]
 
 OFFERTE = {
@@ -254,7 +255,7 @@ def test_riepilogo_ignora_valute_diverse_da_euro_e_offerte_senza_lingua():
     assert riepiloga_offerte([usd, senza_lingua]) == []
 
 
-def test_le_bustine_e_gli_accessori_non_diventano_carte(db):
+def test_gli_accessori_non_diventano_carte_ne_sigillati(db):
     risultato = importa_gioco(ClientFinto(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
     assert conta(db, Carta) == 3
     assert db.scalar(select(Carta).where(Carta.cardtrader_id == 4)) is None
@@ -393,3 +394,163 @@ def test_l_import_salva_il_prezzo_di_mercato(db):
     righe = db.scalars(select(PrezzoGiornaliero)).all()
     assert righe and all(r.prezzo_mercato is not None for r in righe)
     assert all(r.valore == r.prezzo_mercato for r in righe)
+
+
+# --- Prodotti sigillati e carte gradate --------------------------------------------------------
+
+
+def gradata(cent, descrizione, lingua="jp"):
+    return {**offerta(cent, lingua=lingua, graded=True), "description": descrizione}
+
+
+class ClientConSigillati(ClientFinto):
+    def categorie(self, game_id=None):
+        return [
+            {"id": 192, "name": "One Piece Single Card"},
+            {"id": 193, "name": "One Piece Booster Boxes"},
+            {"id": 194, "name": "One Piece Boosters"},
+            {"id": 197, "name": "One Piece Sleeves"},
+        ]
+
+
+def senza_condizione(cent, lingua="jp"):
+    """I sigillati non hanno una condizione: l'offerta porta solo la lingua."""
+    return {
+        "price": {"cents": cent, "currency": "EUR"},
+        "graded": False,
+        "bundle_size": 1,
+        "properties_hash": {"onepiece_language": lingua},
+    }
+
+
+BLUEPRINT_SIGILLATI = [
+    *BLUEPRINT,
+    {
+        "id": 5,
+        "category_id": 194,
+        "name": "Romance Dawn Booster",
+        "version": "",
+        "fixed_properties": {},
+    },
+    {
+        "id": 6,
+        "category_id": 193,
+        "name": "Romance Dawn Booster Box",
+        "version": "Asian",
+        "fixed_properties": {},
+    },
+]
+
+
+def importa_con_sigillati(db, offerte_extra=None):
+    offerte = {
+        **OFFERTE,
+        "5": [senza_condizione(805), senza_condizione(900), senza_condizione(1200)],
+        "6": [senza_condizione(7864, "zh-CN"), senza_condizione(8000, "zh-CN")],
+        **(offerte_extra or {}),
+    }
+    return importa_gioco(
+        ClientConSigillati(BLUEPRINT_SIGILLATI, offerte), db, "one piece", oggi=OGGI
+    )
+
+
+@pytest.mark.parametrize(
+    ("categoria", "tipo"),
+    [
+        ("One Piece Booster Boxes", "box"),
+        ("One Piece Boosters", "bustina"),
+        ("One Piece Starter Decks", "mazzo"),
+        ("One Piece Tins", "tin"),
+        ("One Piece Cases & Displays", "case"),
+        ("One Piece Bundles & Sets", "box"),
+        ("One Piece Extra - Box Sets", "box"),
+        ("One Piece Single Card", None),
+        ("One Piece Sleeves", None),
+        ("One Piece Playmats", None),
+        ("One Piece Storage & Deck Boxes", None),
+        ("One Piece Albums", None),
+        ("One Piece DON Token", None),
+    ],
+)
+def test_il_tipo_di_sigillato_dalla_categoria(categoria, tipo):
+    from app.importazione.cardtrader import tipo_sigillato
+
+    assert tipo_sigillato(categoria) == tipo
+
+
+def test_i_sigillati_si_importano_con_il_loro_tipo(db):
+    risultato = importa_con_sigillati(db)
+    bustina = db.scalar(select(Carta).where(Carta.cardtrader_id == 5))
+    box = db.scalar(select(Carta).where(Carta.cardtrader_id == 6))
+    assert (bustina.tipo, bustina.codice, bustina.nome) == ("bustina", "", "Romance Dawn Booster")
+    assert (box.tipo, box.versione) == ("box", "Asian")
+    assert db.scalar(select(Carta).where(Carta.cardtrader_id == 1)).tipo == "carta"
+    # Le sleeves restano fuori
+    assert db.scalar(select(Carta).where(Carta.cardtrader_id == 4)) is None
+    parziale = risultato.set_importati[0]
+    assert (parziale.carte_nuove, parziale.sigillati_nuovi, parziale.prodotti_saltati) == (3, 2, 1)
+
+
+def test_i_sigillati_hanno_il_prezzo_per_lingua_come_nuovi(db):
+    importa_con_sigillati(db)
+    riga = db.scalar(
+        select(PrezzoGiornaliero)
+        .join(Carta)
+        .where(Carta.cardtrader_id == 5, PrezzoGiornaliero.lingua == "ja")
+    )
+    assert (riga.condizione, riga.condizione_originale) == ("NM", "")
+    assert riga.n_offerte == 3
+    assert riga.valore == Decimal("9.00")  # mediana delle 3 più basse
+    cinese = db.scalar(select(PrezzoGiornaliero).join(Carta).where(Carta.cardtrader_id == 6))
+    assert cinese.lingua == "zh" and cinese.condizione == "NM"
+
+
+def test_rilanciare_l_importazione_non_duplica_sigillati_e_gradate(db):
+    extra = {"1": [*OFFERTE["1"], gradata(4564, "PSA 9"), gradata(5063, "PSA 9")]}
+    importa_con_sigillati(db, extra)
+    carte, prezzi, gradate = (
+        conta(db, Carta),
+        conta(db, PrezzoGiornaliero),
+        conta(db, PrezzoGradata),
+    )
+    importa_con_sigillati(db, extra)
+    assert (conta(db, Carta), conta(db, PrezzoGiornaliero), conta(db, PrezzoGradata)) == (
+        carte,
+        prezzi,
+        gradate,
+    )
+
+
+def test_le_gradate_hanno_prezzi_separati_per_societa_e_voto(db):
+    extra = {
+        "1": [
+            *OFFERTE["1"],
+            gradata(4564, "PSA 9"),
+            gradata(5063, "[PSA 9.0] ciao"),
+            gradata(9000, "PSA 10"),
+            gradata(4000, "BGS 9.5"),
+            gradata(1234, "[AiGrad 9.0]"),  # società sconosciuta: non entra
+        ]
+    }
+    risultato = importa_con_sigillati(db, extra)
+    righe = db.scalars(select(PrezzoGradata).join(Carta).where(Carta.cardtrader_id == 1)).all()
+    chiavi = {(r.lingua, r.societa, r.voto): r.n_offerte for r in righe}
+    assert chiavi == {
+        ("ja", "PSA", Decimal("9.0")): 2,
+        ("ja", "PSA", Decimal("10.0")): 1,
+        ("ja", "BGS", Decimal("9.5")): 1,
+    }
+    psa9 = next(r for r in righe if r.societa == "PSA" and r.voto == 9)
+    assert psa9.valore == Decimal("48.14")  # mediana delle 2 offerte più basse (45,64 e 50,63)
+    parziale = risultato.set_importati[0]
+    assert parziale.prezzi_gradate == 3
+    # La gradata senza descrizione già presente in OFFERTE e quella "AiGrad" non si capiscono
+    assert parziale.gradate_non_riconosciute == 2
+    # E non sporcano i prezzi delle raw
+    assert prezzo(db, "OP01-051", "en", "Near Mint").n_offerte == 4
+
+
+def test_i_sigillati_non_hanno_prezzi_gradati(db):
+    extra = {"5": [senza_condizione(805), gradata(9999, "PSA 10")]}
+    importa_con_sigillati(db, extra)
+    assert conta(db, PrezzoGradata) == 0

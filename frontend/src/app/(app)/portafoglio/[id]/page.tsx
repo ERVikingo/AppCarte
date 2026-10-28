@@ -19,7 +19,14 @@ import {
   classi,
 } from "@/components/ui";
 import { etichettaLingua, immagine } from "@/lib/api";
-import { type DettaglioAcquisto, dataBreve, numero, useDatiUtente } from "@/lib/portafoglio";
+import {
+  type DettaglioAcquisto,
+  TIPI_SIGILLATO,
+  dataBreve,
+  eSigillato,
+  numero,
+  useDatiUtente,
+} from "@/lib/portafoglio";
 import { useSoldi } from "@/lib/preferenze";
 
 const NOMI_CANALE: Record<string, string> = { vinted_it: "Vinted", ebay_it: "eBay" };
@@ -75,7 +82,12 @@ function Dettaglio({ acquisto }: { acquisto: DettaglioAcquisto }) {
             {acquisto.nome}
           </h1>
           <div className="mt-2 font-mono text-[11px] text-tenue">
-            {acquisto.codice} · {etichettaLingua(acquisto.lingua)} · {acquisto.condizione ?? "NM?"}
+            {eSigillato(acquisto.tipo)
+              ? (TIPI_SIGILLATO[acquisto.tipo] ?? acquisto.tipo)
+              : acquisto.codice}{" "}
+            · {etichettaLingua(acquisto.lingua)} ·{" "}
+            {acquisto.grading ??
+              (eSigillato(acquisto.tipo) ? "nuovo" : (acquisto.condizione ?? "NM?"))}
           </div>
           <div className="mt-1 truncate text-xs text-tenue">
             {acquisto.ubicazione ?? "Ubicazione non indicata"}

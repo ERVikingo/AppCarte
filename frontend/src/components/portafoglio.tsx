@@ -6,7 +6,7 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { etichettaLingua, immagine } from "@/lib/api";
-import { type RigaPortafoglio, numero } from "@/lib/portafoglio";
+import { type RigaPortafoglio, TIPI_SIGILLATO, eSigillato, numero } from "@/lib/portafoglio";
 import { useSoldi } from "@/lib/preferenze";
 import { useSessione } from "@/lib/sessione";
 import { IconaIndietro } from "./icone";
@@ -102,19 +102,28 @@ export function IllustrazioneCarte({ className }: { className?: string }) {
   );
 }
 
-/** "JP · NM · ×2" */
+/**
+ * "JP · NM · ×2". Per una carta gradata al posto della condizione c'è società e voto ("PSA 9"),
+ * per un prodotto sigillato il suo tipo ("Box").
+ */
 export function Specifiche({
   lingua,
   condizione,
   copie,
+  grading,
+  tipo = "carta",
 }: {
   lingua: string;
   condizione: string | null;
   copie?: number;
+  grading?: string | null;
+  tipo?: string;
 }) {
+  const cosa =
+    grading ?? (eSigillato(tipo) ? (TIPI_SIGILLATO[tipo] ?? tipo) : (condizione ?? "NM?"));
   return (
     <span className="font-mono text-[11px] text-tenue">
-      {etichettaLingua(lingua)} · {condizione ?? "NM?"}
+      {etichettaLingua(lingua)} · {cosa}
       {copie !== undefined && ` · ×${copie}`}
     </span>
   );
@@ -160,7 +169,13 @@ export function RigaPosizione({
             )}
           </div>
           <div className="mt-0.5 flex items-center gap-2">
-            <Specifiche lingua={riga.lingua} condizione={riga.condizione} copie={riga.copie} />
+            <Specifiche
+              lingua={riga.lingua}
+              condizione={riga.condizione}
+              copie={riga.copie}
+              grading={riga.grading}
+              tipo={riga.tipo}
+            />
             <span className="hidden truncate font-mono text-[11px] text-spento sm:inline">
               {riga.codice}
             </span>

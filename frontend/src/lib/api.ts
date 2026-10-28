@@ -24,6 +24,8 @@ export type CartaInLista = {
   versione: string | null;
   immagine_url: string | null;
   set: SetRiassunto;
+  /** "carta", oppure un prodotto sigillato: bustina, box, case, tin, mazzo. */
+  tipo: string;
   prezzi_nm: Record<string, number>;
   vinted: RiassuntoVinted | null;
 };
@@ -88,6 +90,21 @@ export type DettaglioVinted = {
   ultima_passata: string | null;
 };
 
+/** Prezzo di una carta gradata (società e voto): a parte da quelli delle carte raw. */
+export type PrezzoGradata = {
+  data: string;
+  lingua: string;
+  societa: string;
+  voto: number;
+  /** "PSA 9", "BGS 9.5" */
+  grading: string;
+  n_offerte: number;
+  minimo: number;
+  mediana: number;
+  massimo: number;
+  valore: number;
+};
+
 export type CartaDettaglio = Omit<CartaInLista, "prezzi_nm" | "vinted"> & {
   gioco: string;
   cardmarket_ids: number[];
@@ -95,6 +112,7 @@ export type CartaDettaglio = Omit<CartaInLista, "prezzi_nm" | "vinted"> & {
   cardtrader_id: number | null;
   prezzi: PrezzoRiga[];
   storico_nm: PuntoStorico[];
+  gradate: PrezzoGradata[];
   vinted: DettaglioVinted | null;
 };
 

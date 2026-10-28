@@ -18,8 +18,12 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.accesso import utente_corrente
 from app.api.carte import get_db
-from app.api.portafoglio import DatiAcquisto, controlla_lingua_della_carta
-from app.db.modelli import Carta, PosizionePortafoglio, Ubicazione, Utente
+from app.api.portafoglio import (
+    DatiAcquisto,
+    controlla_lingua_della_carta,
+    controlla_tipo_della_carta,
+)
+from app.db.modelli import TIPO_CARTA, Carta, PosizionePortafoglio, Ubicazione, Utente
 from app.portafoglio import csv_acquisti
 from app.portafoglio.csv_acquisti import ErroreCsv, ErroreRiga, RigaLetta
 
@@ -63,6 +67,8 @@ def esporta_csv(
             "versione": p.carta.versione,
             "lingua": p.lingua,
             "condizione": p.condizione,
+            "societa_grading": p.societa_grading,
+            "voto": p.voto,
             "quantita": p.quantita,
             "costo_unitario": p.costo_unitario,
             "spese": p.spese,
@@ -90,7 +96,7 @@ def _trova_carta(db: Session, riga: RigaLetta) -> Carta:
     candidate = db.scalars(
         select(Carta)
         .join(Carta.set_carte)
-        .where(Carta.codice == (riga.codice or "").upper())
+        .where(Carta.codice == (riga.codice or "").upper(), Carta.tipo == TIPO_CARTA)
         .options(joinedload(Carta.set_carte))
         .order_by(Carta.id)
     ).all()
@@ -162,11 +168,14 @@ async def importa_csv(
                 quantita=riga.quantita,
                 lingua=riga.lingua,
                 condizione=riga.condizione,
+                societa_grading=riga.societa_grading,
+                voto=riga.voto,
                 costo_unitario=riga.costo_unitario,
                 spese=riga.spese,
                 data_acquisto=riga.data_acquisto,
                 note=riga.note,
             )
+            controlla_tipo_della_carta(carta, dati)
         except ValidationError as errore:
             errori.append(ErroreRiga(riga.numero, _messaggio(errore)))
             continue

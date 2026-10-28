@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.api.accesso import utente_corrente
 from app.api.carte import get_db
-from app.api.portafoglio import _posizioni_dell_utente, _prezzi_di_riferimento
+from app.api.portafoglio import _etichetta_grading, _posizioni_dell_utente, _prezzi_di_riferimento
 from app.api.wishlist import _carica, _con_prezzi
 from app.db.modelli import CondivisioneFiera, PrezzoGiornaliero, Utente
 from app.domain.regole import regole
@@ -44,7 +44,8 @@ class CartaFiera(BaseModel):
     rarita: str | None
     versione: str | None
     lingua: str | None  # None = qualsiasi (solo nei cercati)
-    condizione: str  # quella del prezzo
+    condizione: str  # quella del prezzo (per le gradate la società e il voto, es. "PSA 9")
+    tipo: str = "carta"  # carta, oppure bustina, box, case, tin, mazzo
     prezzo: Decimal | None  # prezzo di oggi per carta, lingua e condizione
     lingua_prezzo: str | None  # da quale lingua viene il prezzo (con "qualsiasi")
 
@@ -52,6 +53,7 @@ class CartaFiera(BaseModel):
 class Doppione(CartaFiera):
     copie: int  # copie da scambiare
     copie_totali: int
+    grading: str | None = None  # "PSA 9": una gradata non è doppione della stessa carta raw
 
 
 class Cercato(CartaFiera):
@@ -103,32 +105,39 @@ def _dati_carta(carta) -> dict:
         "immagine_url": carta.immagine_url,
         "rarita": carta.rarita,
         "versione": carta.versione,
+        "tipo": carta.tipo,
     }
 
 
 def _doppioni(db: Session, utente: Utente) -> list[Doppione]:
     ordine = _ordine_condizioni()
-    gruppi: dict[tuple[int, str], list] = defaultdict(list)
+    # Le gradate stanno a parte: una PSA 9 e la stessa carta raw non sono doppioni l'una dell'altra,
+    # e due voti diversi nemmeno.
+    gruppi: dict[tuple[int, str, str | None], list] = defaultdict(list)
     for posizione in _posizioni_dell_utente(db, utente):
         rimaste = posizione.quantita - sum(v.quantita for v in posizione.vendite)
         if rimaste > 0:
-            gruppi[(posizione.carta_id, posizione.lingua)].append((posizione, rimaste))
+            chiave = (posizione.carta_id, posizione.lingua, _etichetta_grading(posizione))
+            gruppi[chiave].append((posizione, rimaste))
 
     scelti = []
-    for (_, lingua), posizioni in gruppi.items():
+    for (_, lingua, grading), posizioni in gruppi.items():
         totali = sum(n for _, n in posizioni)
         if totali <= COPIE_DA_TENERE:
             continue
-        # Si tiene la copia migliore: il doppione ha la condizione peggiore del gruppo.
-        peggiore = max(
-            (p.condizione or CONDIZIONE_IPOTIZZATA for p, _ in posizioni),
-            key=lambda c: ordine.get(c, -1),
-        )
-        scelti.append((posizioni[0][0].carta, lingua, peggiore, totali))
+        if grading:
+            peggiore = grading
+        else:
+            # Si tiene la copia migliore: il doppione ha la condizione peggiore del gruppo.
+            peggiore = max(
+                (p.condizione or CONDIZIONE_IPOTIZZATA for p, _ in posizioni),
+                key=lambda c: ordine.get(c, -1),
+            )
+        scelti.append((posizioni[0][0].carta, lingua, peggiore, totali, grading))
 
-    prezzi = _prezzi_di_riferimento(db, {(c.id, lingua, cond) for c, lingua, cond, _ in scelti})
+    prezzi = _prezzi_di_riferimento(db, {(c.id, lingua, cond) for c, lingua, cond, *_ in scelti})
     risultato = []
-    for carta, lingua, condizione, totali in scelti:
+    for carta, lingua, condizione, totali, grading in scelti:
         prezzo = prezzi.get((carta.id, lingua, condizione))
         risultato.append(
             Doppione(
@@ -139,6 +148,7 @@ def _doppioni(db: Session, utente: Utente) -> list[Doppione]:
                 lingua_prezzo=lingua if prezzo else None,
                 copie=totali - COPIE_DA_TENERE,
                 copie_totali=totali,
+                grading=grading,
             )
         )
     # I più preziosi in alto: in fiera sono quelli che contano.

@@ -16,7 +16,21 @@ PostgreSQL, gestito con SQLAlchemy (modelli in [`modelli.py`](modelli.py)) e Ale
 Utenti e portafoglio: `utenti`, `impostazioni_privacy` (tutto privato di default), `ubicazioni`
 (raccoglitore, scatola, cassaforte), `posizioni_portafoglio` (gli acquisti) e `vendite`.
 
-Mancano ancora: prodotti sigillati.
+### Prodotti sigillati e carte gradate
+
+- **Sigillati** (bustine, box, case, tin, mazzi) stanno nella tabella `carte` con `tipo` diverso da
+  `carta`: hanno set, nome, immagine e prezzi per lingua come le carte, sono nuovi per definizione
+  (condizione NM, il codice carta è vuoto). Il catalogo e i conteggi mostrano solo le carte,
+  a meno di chiedere `tipo=sigillati` (o un tipo preciso, o `tutti`). Li importa lo stesso lavoro
+  giornaliero, dalle categorie di CardTrader (Booster Boxes, Boosters, Starter Decks, Tins, Cases &
+  Displays, Bundles & Sets, Box Sets); gli accessori (sleeves, playmat, album...) restano fuori.
+- **Gradate**: un acquisto con `societa_grading` (PSA, BGS, CGC, SGC, GRAAD, AP) e `voto` (1-10, a
+  mezzo punto). I prezzi stanno a parte, in `prezzi_gradate` (per carta, lingua, società e voto):
+  non si mescolano mai con quelli delle carte raw. Su CardTrader società e voto non sono un campo
+  dell'offerta ma stanno nella descrizione del venditore, e si leggono da lì
+  (`app/prezzi/gradate.py`): se non è chiaro l'offerta non entra nei prezzi.
+- Una gradata si valuta con i prezzi delle gradate: se non c'è nessun prezzo per quella società e
+  quel voto, il valore manca (non si ripiega sul prezzo della raw).
 
 ## Scelte da conoscere
 
