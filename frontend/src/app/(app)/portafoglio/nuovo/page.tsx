@@ -443,11 +443,11 @@ function Modulo({
           <div className="text-right">
             <div className="text-xs text-tenue">Vale oggi</div>
             <div className="cifre titolo mt-1 text-2xl text-brand-testo">
-              {oggi ? soldi(oggi.mediana * quantita) : "—"}
+              {oggi ? soldi(oggi.valore * quantita) : "—"}
             </div>
             <div className="text-[11px] text-spento">
               {oggi
-                ? `${soldi(oggi.mediana)} × ${quantita} · ${condizione} ${etichettaLingua(lingua)}`
+                ? `${soldi(oggi.valore)} × ${quantita} · ${condizione} ${etichettaLingua(lingua)}`
                 : `nessun prezzo ${condizione} ${etichettaLingua(lingua)}`}
             </div>
           </div>

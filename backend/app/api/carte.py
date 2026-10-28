@@ -134,7 +134,7 @@ def cerca_carte(
     if rarita:
         filtro = filtro.where(Carta.rarita == rarita)
 
-    # Prezzo di riferimento di ogni carta: la mediana NM più bassa dell'ultimo giorno ("da"),
+    # Prezzo di riferimento di ogni carta: il valore NM più basso dell'ultimo giorno ("da"),
     # oppure quella della lingua scelta. Serve per filtrare e ordinare per prezzo.
     serve_prezzo = lingua or prezzo_min is not None or prezzo_max is not None
     serve_prezzo = serve_prezzo or ordina in ("prezzo_alto", "prezzo_basso")
@@ -142,7 +142,7 @@ def cerca_carte(
     if serve_prezzo:
         sotto = select(
             PrezzoGiornaliero.carta_id,
-            func.min(PrezzoGiornaliero.prezzo_mediana).label("valore"),
+            func.min(PrezzoGiornaliero.valore).label("valore"),
         ).where(
             PrezzoGiornaliero.data == ultimo,
             PrezzoGiornaliero.condizione == CONDIZIONE_BASE,
@@ -201,7 +201,7 @@ def cerca_carte(
                 immagine_url=c.immagine_url,
                 set=SetRiassunto(codice=c.set_carte.codice, nome=c.set_carte.nome),
                 prezzi_nm={
-                    lingua: float(r.prezzo_mediana)
+                    lingua: float(r.valore)
                     for lingua, r in sorted(_migliori_nm(prezzi_per_carta.get(c.id, [])).items())
                 },
                 vinted=riassunti.get(c.id),
@@ -246,7 +246,7 @@ def scheda_carta(carta_id: int, db: Session = Depends(get_db)):
         PuntoStorico(
             data=giorno,
             lingua=lingua,
-            mediana=float(migliore.prezzo_mediana),
+            valore=float(migliore.valore),
             n_offerte=migliore.n_offerte,
         )
         for (giorno, lingua), righe in sorted(nm_per_giorno.items())
@@ -275,6 +275,7 @@ def scheda_carta(carta_id: int, db: Session = Depends(get_db)):
                 n_offerte=p.n_offerte,
                 minimo=float(p.prezzo_min),
                 mediana=float(p.prezzo_mediana),
+                valore=float(p.valore),
                 massimo=float(p.prezzo_max),
             )
             for p in ultimi

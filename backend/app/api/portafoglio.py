@@ -352,7 +352,7 @@ def _prezzi_di_riferimento(
         attuale = migliori.get(chiave)
         if attuale is None or (riga.data, riga.n_offerte) > (attuale.data, attuale.n_offerte):
             migliori[chiave] = PrezzoRiferimento(
-                mediana=riga.prezzo_mediana, n_offerte=riga.n_offerte, data=riga.data
+                valore=riga.valore, n_offerte=riga.n_offerte, data=riga.data
             )
     return migliori
 
@@ -513,7 +513,7 @@ def andamento_portafoglio(
             continue
         giorni_chiave = storico.setdefault(chiave, {})
         if riga.data not in giorni_chiave or riga.n_offerte > giorni_chiave[riga.data][0]:
-            giorni_chiave[riga.data] = (riga.n_offerte, riga.prezzo_mediana)
+            giorni_chiave[riga.data] = (riga.n_offerte, riga.valore)
 
     date_punti = sorted({d for g in storico.values() for d in g if inizio <= d <= ultimo})
     if not date_punti:

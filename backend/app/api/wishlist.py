@@ -141,8 +141,8 @@ def _chiavi(voce: DesiderioWishlist) -> list[ChiavePrezzo]:
 def _desiderio(voce: DesiderioWishlist, prezzi: dict[ChiavePrezzo, PrezzoRiferimento]) -> Desiderio:
     trovati = [(chiave[1], prezzi[chiave]) for chiave in _chiavi(voce) if chiave in prezzi]
     # Con "qualsiasi lingua" conta la più economica.
-    lingua_prezzo, prezzo = min(trovati, key=lambda t: t[1].mediana) if trovati else (None, None)
-    attuale = prezzo.mediana if prezzo else None
+    lingua_prezzo, prezzo = min(trovati, key=lambda t: t[1].valore) if trovati else (None, None)
+    attuale = prezzo.valore if prezzo else None
     target = voce.prezzo_target
     distanza = None
     if attuale is not None and target:
