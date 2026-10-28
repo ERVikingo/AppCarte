@@ -5,7 +5,9 @@ l'hai pagata") e le spese accessorie totali. Tutte le API richiedono l'accesso e
 solo sugli acquisti dell'utente che ha fatto la richiesta.
 
 Il riepilogo (`/riepilogo`) dà valore, costo e profitto/perdita latente: le regole del calcolo
-sono in app/portafoglio/calcolo.py.
+sono in app/portafoglio/calcolo.py. Il dettaglio di un acquisto (`/acquisti/{id}/dettaglio`)
+aggiunge la carta, il valore di oggi e il ricavo netto se lo vendi. L'andamento (`/andamento`) dà
+il valore delle carte che hai oggi giorno per giorno, con i prezzi di quei giorni.
 
 Le vendite (`/vendite`) scalano le copie dell'acquisto e danno il profitto realizzato.
 
@@ -13,7 +15,7 @@ Mancano ancora i prodotti sigillati (card "Prodotti sigillati e carte gradate").
 """
 
 from dataclasses import asdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated
 
@@ -41,11 +43,14 @@ from app.portafoglio.calcolo import (
     PrezzoRiferimento,
     TotaleRealizzato,
     VenditaFatta,
+    arrotonda,
     calcola_riepilogo,
     chiave_prezzo,
     esito_vendita,
+    percentuale,
     totale_realizzato,
 )
+from app.prezzi.ricavo import ricavo_netto
 
 router = APIRouter(prefix="/api/portafoglio", tags=["portafoglio"])
 
@@ -129,11 +134,20 @@ class Acquisto(BaseModel):
         )
 
 
+def _con_carta():
+    """Carta (con il set), ubicazione e vendite di una posizione, in una sola query."""
+    return (
+        joinedload(PosizionePortafoglio.carta).joinedload(Carta.set_carte),
+        joinedload(PosizionePortafoglio.ubicazione),
+        joinedload(PosizionePortafoglio.vendite),
+    )
+
+
 def _posizione_dell_utente(db: Session, utente: Utente, acquisto_id: int) -> PosizionePortafoglio:
     posizione = db.scalar(
         select(PosizionePortafoglio)
         .where(PosizionePortafoglio.id == acquisto_id, PosizionePortafoglio.utente_id == utente.id)
-        .options(joinedload(PosizionePortafoglio.carta), joinedload(PosizionePortafoglio.vendite))
+        .options(*_con_carta())
     )
     if posizione is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Acquisto non trovato.")
@@ -260,6 +274,24 @@ class RigaRiepilogo(BaseModel):
     profitto: Decimal | None
     profitto_percentuale: Decimal | None
     avvisi: list[str]  # senza_prezzo, condizione_ipotizzata, poche_offerte, prezzo_datato
+    # Per disegnare la riga senza altre chiamate
+    immagine_url: str | None = None
+    rarita: str | None = None
+    set_nome: str | None = None
+    ubicazione: str | None = None
+    data_acquisto: date | None = None
+    creato_il: datetime | None = None  # per riconoscere l'ultima carta aggiunta
+
+
+def _dati_carta(posizione: PosizionePortafoglio) -> dict:
+    return {
+        "immagine_url": posizione.carta.immagine_url,
+        "rarita": posizione.carta.rarita,
+        "set_nome": posizione.carta.set_carte.nome,
+        "ubicazione": posizione.ubicazione.nome if posizione.ubicazione else None,
+        "data_acquisto": posizione.data_acquisto,
+        "creato_il": posizione.creato_il,
+    }
 
 
 class RiepilogoPortafoglio(BaseModel):
@@ -326,28 +358,196 @@ def riepilogo_portafoglio(
     db: Session = Depends(get_db),
 ):
     """Valore, costo e profitto/perdita latente del portafoglio dell'utente."""
-    posizioni = db.scalars(
-        select(PosizionePortafoglio)
-        .where(PosizionePortafoglio.utente_id == utente.id)
-        .options(joinedload(PosizionePortafoglio.carta), joinedload(PosizionePortafoglio.vendite))
-    ).unique()
-    aperte = [
-        PosizioneAperta(
-            id=p.id,
-            carta_id=p.carta_id,
-            codice=p.carta.codice,
-            nome=p.carta.nome,
-            quantita=p.quantita,
-            vendute=sum(vendita.quantita for vendita in p.vendite),
-            lingua=p.lingua,
-            condizione=p.condizione,
-            costo_unitario=p.costo_unitario,
-            spese=p.spese,
-        )
-        for p in posizioni
-    ]
+    posizioni = _posizioni_dell_utente(db, utente)
+    aperte = [_aperta(p) for p in posizioni]
     prezzi = _prezzi_di_riferimento(db, {chiave_prezzo(p) for p in aperte if p.copie > 0})
-    return RiepilogoPortafoglio(**asdict(calcola_riepilogo(aperte, prezzi, commissione)))
+    dati = asdict(calcola_riepilogo(aperte, prezzi, commissione))
+    per_id = {p.id: p for p in posizioni}
+    dati["righe"] = [riga | _dati_carta(per_id[riga["posizione_id"]]) for riga in dati["righe"]]
+    return RiepilogoPortafoglio(**dati)
+
+
+def _posizioni_dell_utente(db: Session, utente: Utente) -> list[PosizionePortafoglio]:
+    return list(
+        db.scalars(
+            select(PosizionePortafoglio)
+            .where(PosizionePortafoglio.utente_id == utente.id)
+            .options(*_con_carta())
+        ).unique()
+    )
+
+
+def _aperta(p: PosizionePortafoglio) -> PosizioneAperta:
+    return PosizioneAperta(
+        id=p.id,
+        carta_id=p.carta_id,
+        codice=p.carta.codice,
+        nome=p.carta.nome,
+        quantita=p.quantita,
+        vendute=sum(vendita.quantita for vendita in p.vendite),
+        lingua=p.lingua,
+        condizione=p.condizione,
+        costo_unitario=p.costo_unitario,
+        spese=p.spese,
+    )
+
+
+# ---- Dettaglio di un acquisto ----
+
+# "Netto se vendi su Vinted": chi vende su Vinted non paga commissioni e la spedizione la paga
+# chi compra (vedi app/prezzi/ricavo.py), quindi oggi il netto coincide con il valore.
+CANALE_DETTAGLIO = "vinted_it"
+
+
+class DettaglioAcquisto(Acquisto):
+    rarita: str | None
+    versione: str | None
+    immagine_url: str | None
+    set_nome: str
+    ubicazione: str | None
+    copie: int  # rimaste, tolte quelle vendute
+    valutazione: RigaRiepilogo | None  # None se le copie sono state vendute tutte
+    canale_netto: str
+    netto: Decimal | None  # quanto incassi vendendo le copie rimaste su quel canale
+    tariffe_verificate: bool
+
+
+@router.get("/acquisti/{acquisto_id}/dettaglio", response_model=DettaglioAcquisto)
+def dettaglio_acquisto(
+    acquisto_id: int,
+    utente: Annotated[Utente, Depends(utente_corrente)],
+    db: Session = Depends(get_db),
+):
+    """Un acquisto con la carta, il valore di oggi e il ricavo netto se lo vendi."""
+    posizione = _posizione_dell_utente(db, utente, acquisto_id)
+    aperta = _aperta(posizione)
+    prezzi = _prezzi_di_riferimento(db, {chiave_prezzo(aperta)} if aperta.copie else set())
+    righe = asdict(calcola_riepilogo([aperta], prezzi))["righe"]
+    valutazione = RigaRiepilogo(**(righe[0] | _dati_carta(posizione))) if righe else None
+    ricavo = (
+        ricavo_netto(valutazione.valore, canale=CANALE_DETTAGLIO)
+        if valutazione and valutazione.valore is not None
+        else None
+    )
+    carta = posizione.carta
+    return DettaglioAcquisto(
+        **Acquisto.da_posizione(posizione).model_dump(),
+        rarita=carta.rarita,
+        versione=carta.versione,
+        immagine_url=carta.immagine_url,
+        set_nome=carta.set_carte.nome,
+        ubicazione=posizione.ubicazione.nome if posizione.ubicazione else None,
+        copie=aperta.copie,
+        valutazione=valutazione,
+        canale_netto=CANALE_DETTAGLIO,
+        netto=ricavo.netto if ricavo else None,
+        tariffe_verificate=ricavo.tariffe_verificate if ricavo else False,
+    )
+
+
+# ---- Andamento del valore ----
+
+GIORNI_ANDAMENTO_MASSIMI = 400
+
+
+class PuntoAndamento(BaseModel):
+    data: date
+    valore: Decimal  # copie di oggi x prezzi di quel giorno, solo le carte con un prezzo
+    n_valutate: int  # quante posizioni avevano un prezzo quel giorno
+
+
+class AndamentoPortafoglio(BaseModel):
+    valuta: str = "EUR"
+    giorni: int
+    punti: list[PuntoAndamento]  # un punto per ogni giorno con un aggiornamento dei prezzi
+    # Primo punto contro l'ultimo, contando solo le posizioni che hanno un prezzo in entrambi:
+    # così una carta senza prezzo all'inizio non sembra un guadagno.
+    variazione: Decimal | None
+    variazione_percentuale: Decimal | None
+
+
+@router.get("/andamento", response_model=AndamentoPortafoglio)
+def andamento_portafoglio(
+    utente: Annotated[Utente, Depends(utente_corrente)],
+    giorni: Annotated[int, Query(ge=1, le=GIORNI_ANDAMENTO_MASSIMI)] = 30,
+    db: Session = Depends(get_db),
+):
+    """Quanto valevano, giorno per giorno, le carte che hai oggi. Non tiene conto di quando le
+    hai comprate: dice come si è mosso il mercato delle tue carte."""
+    aperte = [p for p in map(_aperta, _posizioni_dell_utente(db, utente)) if p.copie > 0]
+    ultimo = db.scalar(select(func.max(PrezzoGiornaliero.data)))
+    vuoto = AndamentoPortafoglio(
+        giorni=giorni, punti=[], variazione=None, variazione_percentuale=None
+    )
+    if not aperte or ultimo is None:
+        return vuoto
+
+    inizio = ultimo - timedelta(days=giorni)
+    chiavi = {chiave_prezzo(p) for p in aperte}
+    righe = db.scalars(
+        select(PrezzoGiornaliero).where(
+            PrezzoGiornaliero.carta_id.in_({c for c, _, _ in chiavi}),
+            PrezzoGiornaliero.data >= inizio - timedelta(days=GIORNI_FINESTRA_PREZZI),
+            PrezzoGiornaliero.data <= ultimo,
+            PrezzoGiornaliero.fonte == "cardtrader",
+        )
+    )
+    # Per ogni chiave i prezzi giorno per giorno; a parità di giorno quello con più offerte
+    storico: dict[ChiavePrezzo, dict[date, tuple[int, Decimal]]] = {}
+    for riga in righe:
+        chiave = (riga.carta_id, riga.lingua, riga.condizione)
+        if chiave not in chiavi:
+            continue
+        giorni_chiave = storico.setdefault(chiave, {})
+        if riga.data not in giorni_chiave or riga.n_offerte > giorni_chiave[riga.data][0]:
+            giorni_chiave[riga.data] = (riga.n_offerte, riga.prezzo_mediana)
+
+    date_punti = sorted({d for g in storico.values() for d in g if inizio <= d <= ultimo})
+    if not date_punti:
+        return vuoto
+
+    def prezzo_al(chiave: ChiavePrezzo, quando: date) -> Decimal | None:
+        """L'ultimo prezzo noto fino a quel giorno, se non è più vecchio della finestra."""
+        validi = [
+            d
+            for d in storico.get(chiave, {})
+            if quando - timedelta(days=GIORNI_FINESTRA_PREZZI) <= d <= quando
+        ]
+        return storico[chiave][max(validi)][1] if validi else None
+
+    punti = []
+    for quando in date_punti:
+        valutate = [
+            (p, prezzo)
+            for p in aperte
+            if (prezzo := prezzo_al(chiave_prezzo(p), quando)) is not None
+        ]
+        punti.append(
+            PuntoAndamento(
+                data=quando,
+                valore=arrotonda(sum((prezzo * p.copie for p, prezzo in valutate), Decimal(0))),
+                n_valutate=len(valutate),
+            )
+        )
+
+    variazione = variazione_percentuale = None
+    if len(date_punti) > 1:
+        prima = dopo = Decimal(0)
+        for p in aperte:
+            a = prezzo_al(chiave_prezzo(p), date_punti[0])
+            b = prezzo_al(chiave_prezzo(p), date_punti[-1])
+            if a is not None and b is not None:
+                prima += a * p.copie
+                dopo += b * p.copie
+        if prima > 0:
+            variazione = arrotonda(dopo - prima)
+            variazione_percentuale = percentuale(dopo - prima, prima)
+    return AndamentoPortafoglio(
+        giorni=giorni,
+        punti=punti,
+        variazione=variazione,
+        variazione_percentuale=variazione_percentuale,
+    )
 
 
 # ---- Vendite e profitto realizzato ----

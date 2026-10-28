@@ -1,0 +1,214 @@
+"use client";
+
+// Portafoglio dell'utente: tipi delle risposte e chiamate alle API protette dal login
+// (backend/app/api/portafoglio.py e ubicazioni.py). Gli importi arrivano come testo ("6.36"),
+// perché il backend li calcola con i decimali esatti: si convertono con numero().
+
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { ErroreAccesso, chiama, useSessione } from "./sessione";
+
+/** Importo in euro come lo manda il backend, es. "6.36". */
+export type Importo = string;
+
+export function numero(importo: Importo): number;
+export function numero(importo: Importo | null): number | null;
+export function numero(importo: Importo | null): number | null {
+  return importo === null ? null : Number(importo);
+}
+
+export type Affidabilita = "alta" | "media" | "bassa";
+
+export type RigaPortafoglio = {
+  posizione_id: number;
+  carta_id: number;
+  codice: string;
+  nome: string;
+  copie: number;
+  lingua: string;
+  condizione: string | null;
+  condizione_usata: string;
+  costo: Importo;
+  prezzo_unitario: Importo | null;
+  n_offerte: number | null;
+  data_prezzo: string | null;
+  affidabilita: Affidabilita | null;
+  valore: Importo | null;
+  profitto: Importo | null;
+  profitto_percentuale: Importo | null;
+  avvisi: string[];
+  immagine_url: string | null;
+  rarita: string | null;
+  set_nome: string | null;
+  ubicazione: string | null;
+  data_acquisto: string | null;
+  creato_il: string | null;
+};
+
+export type Riepilogo = {
+  valuta: string;
+  data_prezzo_piu_recente: string | null;
+  n_posizioni: number;
+  n_copie: number;
+  n_senza_prezzo: number;
+  costo_totale: Importo;
+  costo_valutato: Importo;
+  costo_senza_prezzo: Importo;
+  valore_totale: Importo;
+  profitto_latente: Importo;
+  profitto_latente_percentuale: Importo | null;
+  valore_netto: Importo;
+  commissione: Importo;
+  righe: RigaPortafoglio[];
+};
+
+export type Andamento = {
+  giorni: number;
+  punti: { data: string; valore: Importo; n_valutate: number }[];
+  variazione: Importo | null;
+  variazione_percentuale: Importo | null;
+};
+
+export type Acquisto = {
+  id: number;
+  carta_id: number;
+  codice: string;
+  nome: string;
+  quantita: number;
+  lingua: string;
+  condizione: string | null;
+  costo_unitario: Importo;
+  spese: Importo;
+  costo_totale: Importo;
+  data_acquisto: string | null;
+  ubicazione_id: number | null;
+  note: string | null;
+  copie_vendute: number;
+};
+
+export type DettaglioAcquisto = Acquisto & {
+  rarita: string | null;
+  versione: string | null;
+  immagine_url: string | null;
+  set_nome: string;
+  ubicazione: string | null;
+  copie: number;
+  valutazione: RigaPortafoglio | null;
+  canale_netto: string;
+  netto: Importo | null;
+  tariffe_verificate: boolean;
+};
+
+export type DatiAcquisto = {
+  carta_id: number;
+  quantita: number;
+  lingua: string;
+  condizione: string | null;
+  costo_unitario: string;
+  spese: string;
+  data_acquisto: string | null;
+  ubicazione_id: number | null;
+  note: string | null;
+};
+
+export type Ubicazione = {
+  id: number;
+  nome: string;
+  tipo: string;
+  note: string | null;
+  n_acquisti: number;
+  n_copie: number;
+};
+
+type Stato<T> = { chiave: string; percorso: string; dati: T | null; errore: string | null };
+
+/**
+ * Legge un percorso protetto dal login (come useDati, ma con il token). Finché la sessione si
+ * verifica resta in caricamento; per gli ospiti non chiama nulla. `ricarica()` rilegge i dati
+ * tenendo quelli vecchi a schermo, così la pagina non lampeggia.
+ */
+export function useDatiUtente<T>(percorso: string | null) {
+  const { fase } = useSessione();
+  const [versione, setVersione] = useState(0);
+  const [stato, setStato] = useState<Stato<T> | null>(null);
+  const chiave = percorso !== null && fase === "utente" ? `${percorso}#${versione}` : null;
+
+  useEffect(() => {
+    if (chiave === null || percorso === null) return;
+    let annullata = false;
+    chiama<T>(percorso)
+      .then((dati) => !annullata && setStato({ chiave, percorso, dati, errore: null }))
+      .catch((errore: unknown) => {
+        if (annullata) return;
+        const messaggio = errore instanceof ErroreAccesso ? errore.message : "Errore sconosciuto";
+        setStato({ chiave, percorso, dati: null, errore: messaggio });
+      });
+    return () => {
+      annullata = true;
+    };
+  }, [chiave, percorso]);
+
+  const aggiornato = stato !== null && stato.chiave === chiave;
+  const stessoPercorso = stato !== null && stato.percorso === percorso;
+  return {
+    fase,
+    dati: aggiornato || stessoPercorso ? (stato?.dati ?? null) : null,
+    errore: aggiornato ? stato.errore : null,
+    caricamento: fase === "verifica" || (chiave !== null && !aggiornato),
+    ricarica: () => setVersione((v) => v + 1),
+  };
+}
+
+export function salvaAcquisto(dati: DatiAcquisto, id?: number): Promise<Acquisto> {
+  return chiama<Acquisto>(id ? `/api/portafoglio/acquisti/${id}` : "/api/portafoglio/acquisti", {
+    method: id ? "PUT" : "POST",
+    body: JSON.stringify(dati),
+  });
+}
+
+export function eliminaAcquisto(id: number): Promise<null> {
+  return chiama<null>(`/api/portafoglio/acquisti/${id}`, { method: "DELETE" });
+}
+
+export function creaUbicazione(nome: string): Promise<Ubicazione> {
+  return chiama<Ubicazione>("/api/portafoglio/ubicazioni", {
+    method: "POST",
+    body: JSON.stringify({ nome }),
+  });
+}
+
+/** Lingue e condizioni che il backend accetta (backend/app/domain/dati). */
+export const LINGUE_ACQUISTO = ["ja", "en", "it", "fr", "de", "es"];
+export const LINGUE_PRINCIPALI = ["ja", "en", "it"];
+export const CONDIZIONI = [
+  { codice: "NM", nome: "Near Mint" },
+  { codice: "EX", nome: "Excellent" },
+  { codice: "GD", nome: "Good" },
+  { codice: "LP", nome: "Light Played" },
+  { codice: "PL", nome: "Played" },
+  { codice: "PO", nome: "Poor" },
+];
+
+/** "2026-10-27" -> "27/10/2026". */
+export function dataBreve(iso: string | null): string {
+  if (!iso) return "—";
+  const [anno, mese, giorno] = iso.slice(0, 10).split("-");
+  return `${giorno}/${mese}/${anno}`;
+}
+
+/** Oggi nel formato dei campi data ("2026-10-28"), nel fuso del browser. */
+export function oggiIso(): string {
+  const adesso = new Date();
+  adesso.setMinutes(adesso.getMinutes() - adesso.getTimezoneOffset());
+  return adesso.toISOString().slice(0, 10);
+}
+
+// L'ora si legge solo nel browser: durante il prerender resterebbe quella della build.
+const nessunaIscrizione = () => () => {};
+let adessoAlCaricamento: number | null = null;
+const adessoNelBrowser = () => (adessoAlCaricamento ??= Date.now());
+const adessoSulServer = () => null;
+
+/** Millisecondi di quando la pagina è stata aperta (null durante il prerender). */
+export function useAdesso(): number | null {
+  return useSyncExternalStore(nessunaIscrizione, adessoNelBrowser, adessoSulServer);
+}

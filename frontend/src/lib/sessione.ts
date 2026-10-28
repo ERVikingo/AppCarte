@@ -81,7 +81,8 @@ function messaggioDa(corpo: unknown, stato: number): string {
   return stato >= 500 ? "Il server ha un problema, riprova tra poco." : "Richiesta non valida.";
 }
 
-async function chiama<T>(percorso: string, opzioni: RequestInit = {}): Promise<T> {
+/** Chiama il backend con il token dell'utente, se c'è. Gli errori arrivano come ErroreAccesso. */
+export async function chiama<T>(percorso: string, opzioni: RequestInit = {}): Promise<T> {
   const token = leggiToken();
   let risposta: Response;
   try {
@@ -96,7 +97,8 @@ async function chiama<T>(percorso: string, opzioni: RequestInit = {}): Promise<T
   } catch {
     throw new ErroreAccesso("Il server non risponde. Il backend è acceso?", 0);
   }
-  const corpo = await risposta.json().catch(() => null);
+  // 204 (eliminazioni): nessun corpo da leggere.
+  const corpo = risposta.status === 204 ? null : await risposta.json().catch(() => null);
   if (!risposta.ok) throw new ErroreAccesso(messaggioDa(corpo, risposta.status), risposta.status);
   return corpo as T;
 }
@@ -169,6 +171,16 @@ export async function completaPrimoAvvio(dati: {
   const utente = await chiama<Profilo>("/api/accesso/io/primo-avvio", {
     method: "PUT",
     body: JSON.stringify(dati),
+  });
+  imposta({ fase: "utente", utente });
+  return utente;
+}
+
+/** Cosa del portafoglio possono vedere gli altri. */
+export async function aggiornaPrivacy(privacy: Privacy): Promise<Profilo> {
+  const utente = await chiama<Profilo>("/api/accesso/io/privacy", {
+    method: "PUT",
+    body: JSON.stringify(privacy),
   });
   imposta({ fase: "utente", utente });
   return utente;

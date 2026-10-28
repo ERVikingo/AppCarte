@@ -1,0 +1,220 @@
+"use client";
+
+// Pezzi comuni alle pagine del portafoglio: testata con la freccia indietro, invito all'accesso,
+// illustrazione dello stato vuoto e riga di una posizione.
+
+import Link from "next/link";
+import type { CSSProperties, ReactNode } from "react";
+import { etichettaLingua, immagine } from "@/lib/api";
+import { type RigaPortafoglio, numero } from "@/lib/portafoglio";
+import { useSoldi } from "@/lib/preferenze";
+import { useSessione } from "@/lib/sessione";
+import { IconaIndietro } from "./icone";
+import { Avviso, Etichetta, ImmagineCarta, Pannello, Segnaposto, classi } from "./ui";
+
+/** Ritardo dell'animazione d'ingresso (vedi .entra in globals.css). */
+export const ordine = (n: number) => ({ "--ordine": n }) as CSSProperties;
+
+/** "+790 €" o "−3,84 €": il segno sempre visibile, il meno tipografico. */
+export function useSoldiConSegno(): (valore: number) => string {
+  const soldi = useSoldi();
+  return (valore) => `${valore >= 0 ? "+" : "−"}${soldi(Math.abs(valore))}`;
+}
+
+/** Freccia indietro e titolo piccolo, come nelle schermate del telefono. */
+export function TestaPagina({
+  indietro,
+  titolo,
+  azione,
+}: {
+  indietro: string;
+  titolo: string;
+  azione?: ReactNode;
+}) {
+  return (
+    <div className="mb-5 flex items-center gap-3">
+      <Link
+        href={indietro}
+        aria-label="Indietro"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-linea text-tenue transition hover:-rotate-6 hover:border-brand hover:text-testo"
+      >
+        <IconaIndietro className="h-4 w-4" />
+      </Link>
+      <span className="min-w-0 flex-1 truncate text-center text-sm text-tenue">{titolo}</span>
+      <span className="flex w-10 shrink-0 justify-end">{azione}</span>
+    </div>
+  );
+}
+
+/**
+ * Le pagine del portafoglio servono solo a chi ha fatto l'accesso: agli ospiti si mostra un
+ * invito, mentre la sessione si verifica un segnaposto.
+ */
+export function SoloConAccesso({ prossima, children }: { prossima: string; children: ReactNode }) {
+  const { fase } = useSessione();
+  if (fase === "verifica") return <Segnaposto className="h-96" />;
+  if (fase === "ospite") {
+    return (
+      <Pannello className="quadretti mx-auto max-w-xl text-center">
+        <IllustrazioneCarte />
+        <h2 className="font-pennarello mt-4 text-xl text-cielo">Serve un account</h2>
+        <p className="mx-auto mt-2 max-w-sm text-sm text-tenue">
+          Il portafoglio è tuo e resta privato: accedi per vedere quanto valgono le tue carte.
+        </p>
+        <div className="mt-6 flex justify-center gap-2">
+          <Link
+            href={`/accedi?prossima=${encodeURIComponent(prossima)}`}
+            className="rounded-full border border-linea bg-superficie-2 px-5 py-2.5 text-sm font-bold transition hover:bg-superficie-3"
+          >
+            Accedi
+          </Link>
+          <Link
+            href="/registrati"
+            className="rounded-full border-2 border-ombra bg-brand px-5 py-2.5 text-sm font-bold text-su-brand shadow-[3px_3px_0_0_var(--ombra)]"
+          >
+            Crea l&apos;account
+          </Link>
+        </div>
+      </Pannello>
+    );
+  }
+  return <>{children}</>;
+}
+
+/** Due carte una sull'altra, storte: viola dietro, lime davanti. */
+export function IllustrazioneCarte({ className }: { className?: string }) {
+  return (
+    <div className={classi("relative mx-auto h-36 w-32", className)} aria-hidden>
+      {/* .grana mette position: relative: la posizione la dà il contenitore esterno. */}
+      <div className="absolute left-0 top-3 -rotate-12">
+        <div className="grana h-32 w-24 rounded-2xl border-2 border-ombra bg-viola shadow-[4px_4px_0_0_var(--ombra)]" />
+      </div>
+      <div className="absolute right-0 top-0 rotate-6 transition duration-500 hover:rotate-12">
+        <div className="grana h-32 w-24 rounded-2xl border-2 border-ombra bg-brand shadow-[4px_4px_0_0_var(--ombra)]" />
+      </div>
+    </div>
+  );
+}
+
+/** "JP · NM · ×2" */
+export function Specifiche({
+  lingua,
+  condizione,
+  copie,
+}: {
+  lingua: string;
+  condizione: string | null;
+  copie?: number;
+}) {
+  return (
+    <span className="font-mono text-[11px] text-tenue">
+      {etichettaLingua(lingua)} · {condizione ?? "NM?"}
+      {copie !== undefined && ` · ×${copie}`}
+    </span>
+  );
+}
+
+/** Una posizione dell'elenco: immagine, nome, specifiche, valore e profitto/perdita. */
+export function RigaPosizione({
+  riga,
+  nuova = false,
+  posizione = 0,
+}: {
+  riga: RigaPortafoglio;
+  nuova?: boolean;
+  posizione?: number;
+}) {
+  const soldi = useSoldi();
+  const segnato = useSoldiConSegno();
+  const valore = numero(riga.valore);
+  const profitto = numero(riga.profitto);
+  return (
+    <li className="entra" style={ordine(Math.min(posizione, 10) + 3)}>
+      <Link
+        href={`/portafoglio/${riga.posizione_id}`}
+        className={classi(
+          "group flex items-center gap-3 rounded-2xl border p-2.5 pr-4 transition hover:-translate-y-0.5",
+          nuova
+            ? "border-2 border-brand bg-brand-tenue"
+            : "border-linea bg-superficie hover:border-tenue",
+        )}
+      >
+        <ImmagineCarta
+          src={immagine(riga.immagine_url, "media")}
+          alt={riga.nome}
+          className="h-16 w-[2.9rem] shrink-0 shadow-[0_6px_14px_-6px_rgb(0_0_0/0.7)] transition duration-300 group-hover:-rotate-6 group-hover:scale-110"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-bold">{riga.nome}</span>
+            {nuova && (
+              <Etichetta tono="brand" className="shrink-0 text-[10px] uppercase">
+                Nuova
+              </Etichetta>
+            )}
+          </div>
+          <div className="mt-0.5 flex items-center gap-2">
+            <Specifiche lingua={riga.lingua} condizione={riga.condizione} copie={riga.copie} />
+            <span className="hidden truncate font-mono text-[11px] text-spento sm:inline">
+              {riga.codice}
+            </span>
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="cifre titolo text-xl">{valore === null ? "—" : soldi(valore)}</div>
+          {profitto === null ? (
+            <div className="text-[11px] text-spento">senza prezzo</div>
+          ) : (
+            <div
+              className={classi("cifre text-xs font-bold", profitto >= 0 ? "text-su" : "text-giu")}
+            >
+              {profitto >= 0 ? "↗" : "↘"} {segnato(profitto)}
+            </div>
+          )}
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+/** Messaggio d'errore con il bottone per riprovare. */
+export function ErroreConRiprova({ errore, onRiprova }: { errore: string; onRiprova: () => void }) {
+  return (
+    <Avviso tono="errore">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span>{errore}</span>
+        <button
+          type="button"
+          onClick={onRiprova}
+          className="rounded-full border border-linea px-3 py-1 text-xs font-bold transition hover:bg-superficie-2"
+        >
+          Riprova
+        </button>
+      </div>
+    </Avviso>
+  );
+}
+
+/**
+ * "+ Aggiungi al portafoglio" della scheda carta. Su telefono resta fisso sopra la barra in
+ * basso; a chi non ha fatto l'accesso chiede prima di accedere.
+ */
+export function AggiungiAlPortafoglio({ cartaId }: { cartaId: number }) {
+  const { fase } = useSessione();
+  const destinazione = `/portafoglio/nuovo?carta=${cartaId}`;
+  const href =
+    fase === "ospite" ? `/accedi?prossima=${encodeURIComponent(destinazione)}` : destinazione;
+  return (
+    <>
+      <div className="h-16 lg:hidden" aria-hidden />
+      <div className="fixed inset-x-3 bottom-24 z-20 lg:static">
+        <Link
+          href={href}
+          className="flex items-center justify-center gap-2 rounded-2xl border-2 border-ombra bg-brand py-3.5 text-base font-extrabold text-su-brand shadow-[4px_4px_0_0_var(--ombra)] transition hover:-translate-y-0.5 lg:inline-flex lg:rounded-full lg:px-7"
+        >
+          + Aggiungi al portafoglio
+        </Link>
+      </div>
+    </>
+  );
+}

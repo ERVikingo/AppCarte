@@ -88,6 +88,14 @@ export function MenuProfilo() {
               </div>
               <div className="px-2 pb-2">
                 <Link
+                  href="/profilo"
+                  onClick={() => setAperto(false)}
+                  className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-bold transition hover:bg-superficie-2"
+                >
+                  Profilo e impostazioni
+                  <span aria-hidden>→</span>
+                </Link>
+                <Link
                   href="/benvenuto"
                   onClick={() => setAperto(false)}
                   className="flex items-center justify-between rounded-xl px-3 py-2 text-sm transition hover:bg-superficie-2"

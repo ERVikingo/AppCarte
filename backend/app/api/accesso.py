@@ -1,4 +1,4 @@
-"""API di accesso: registrazione, accesso, profilo e primo avvio (onboarding).
+"""API di accesso: registrazione, accesso, profilo, primo avvio (onboarding) e privacy.
 
 Mancano ancora (card "Autenticazione utenti"): recupero password, protezione delle altre API,
 limite ai tentativi di accesso.
@@ -203,6 +203,22 @@ def primo_avvio(
         setattr(utente.privacy, campo, valore)
     if utente.onboarding_completato_il is None:
         utente.onboarding_completato_il = datetime.now(UTC)
+    db.commit()
+    db.refresh(utente)
+    return _profilo(utente)
+
+
+@router.put("/io/privacy", response_model=Profilo)
+def aggiorna_privacy(
+    dati: Privacy,
+    utente: Utente = Depends(utente_corrente),
+    db: Session = Depends(get_db),
+):
+    """Cosa del portafoglio possono vedere gli altri. Tutto privato finché l'utente non sceglie."""
+    if utente.privacy is None:
+        utente.privacy = ImpostazioniPrivacy()
+    for campo, valore in dati.model_dump().items():
+        setattr(utente.privacy, campo, valore)
     db.commit()
     db.refresh(utente)
     return _profilo(utente)
