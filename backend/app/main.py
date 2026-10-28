@@ -6,6 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.accesso import router as router_accesso
 from app.api.carte import router as router_carte
 from app.api.portafoglio import router as router_portafoglio
+from app.api.portafoglio_csv import router as router_portafoglio_csv
+from app.api.ubicazioni import router as router_ubicazioni
 
 app = FastAPI(title="TCG Portfolio Tracker")
 
@@ -25,6 +27,8 @@ app.add_middleware(
 app.include_router(router_carte)
 app.include_router(router_accesso)
 app.include_router(router_portafoglio)
+app.include_router(router_portafoglio_csv)
+app.include_router(router_ubicazioni)
 
 
 @app.get("/health")
