@@ -1,0 +1,50 @@
+# Blueprint di Render: descrive il backend (FastAPI) online. Si importa da Render con
+# New > Blueprint, scegliendo questo repository. Vedi docs/messa-online.md.
+#
+# I valori con "sync: false" sono segreti: Render li chiede a mano al primo collegamento e non
+# stanno mai nel repository.
+services:
+  - type: web
+    name: appcarte-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    # Niente deploy automatico a ogni commit: il codice nuovo va online dopo aver applicato
+    # le migration al database di produzione (vedi docs/ambienti.md), con un deploy a mano.
+    autoDeploy: false
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: ENVIRONMENT
+        value: production
+      # Database di produzione (Session pooler, porta 5432).
+      - key: DATABASE_URL
+        sync: false
+      # Una chiave nuova, diversa da quella di sviluppo.
+      - key: SECRET_KEY
+        sync: false
+      # Indirizzo del sito su Vercel, senza barra finale. Si imposta dopo aver messo online il frontend.
+      - key: CORS_ORIGINS
+        sync: false
+      - key: APP_URL
+        sync: false
+      # Posta in uscita: su Render gratis le porte 25, 465 e 587 sono bloccate, si usa la 2525.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: 2525
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      # Notifiche push (facoltative).
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
