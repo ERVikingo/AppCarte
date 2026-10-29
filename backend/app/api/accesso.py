@@ -16,18 +16,22 @@ from fastapi import (
     Depends,
     Header,
     HTTPException,
+    Query,
     Request,
     Response,
     status,
 )
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.carte import get_db
 from app.db.modelli import FotoProfilo, Gioco, ImpostazioniPrivacy, Utente
 from app.foto_profilo import MAX_BYTE, TIPO_USCITA, FotoNonValida, prepara
 from app.limite import Contatori, get_contatori, limite_utente, secondi_di_attesa
+from app.nome_utente import NomeUtenteNonValido
+from app.nome_utente import controlla as controlla_nome_utente
 from app.posta import InviaReset, get_invia_reset
 from app.sicurezza import (
     MAX_BYTE_PASSWORD,
@@ -141,6 +145,8 @@ class Profilo(BaseModel):
     id: int
     email: str
     nome: str | None
+    # Il nome unico (senza @), None finché non l'ha scelto.
+    username: str | None = None
     giochi: list[str]
     lingue: list[str]
     privacy: Privacy
@@ -167,6 +173,17 @@ class DatiNome(BaseModel):
         return nome
 
 
+class DatiNomeUtente(BaseModel):
+    username: str
+
+
+class DisponibilitaNomeUtente(BaseModel):
+    username: str
+    disponibile: bool
+    # Perché non va bene (forma, riservato, già preso...), pronto da mostrare.
+    motivo: str | None = None
+
+
 class RispostaAccesso(BaseModel):
     token: str
     utente: Profilo
@@ -178,6 +195,7 @@ def _profilo(utente: Utente) -> Profilo:
         id=utente.id,
         email=utente.email,
         nome=utente.nome,
+        username=utente.username,
         giochi=utente.giochi or [],
         lingue=utente.lingue_preferite or [],
         privacy=Privacy(
@@ -405,6 +423,51 @@ def aggiorna_privacy(
     for campo, valore in dati.model_dump().items():
         setattr(utente.privacy, campo, valore)
     db.commit()
+    db.refresh(utente)
+    return _profilo(utente)
+
+
+def _verifica_nome_utente(db: Session, nome: str, utente: Utente) -> str:
+    """Il nome normalizzato se è valido e libero (o già mio), altrimenti NomeUtenteNonValido."""
+    nome = controlla_nome_utente(nome)
+    occupato = db.scalar(select(Utente.id).where(Utente.username == nome, Utente.id != utente.id))
+    if occupato is not None:
+        raise NomeUtenteNonValido("Questo nome utente è già preso.")
+    return nome
+
+
+@router.get("/nome-utente/disponibile", response_model=DisponibilitaNomeUtente)
+def nome_utente_disponibile(
+    nome: str = Query(max_length=60),
+    utente: Utente = Depends(utente_corrente),
+    db: Session = Depends(get_db),
+):
+    """Per il "è libero?" mentre si scrive. Serve l'accesso (e conta nel limite di richieste)
+    perché non diventi un modo per elencare i nomi degli altri."""
+    try:
+        valido = _verifica_nome_utente(db, nome, utente)
+    except NomeUtenteNonValido as errore:
+        return DisponibilitaNomeUtente(username=nome, disponibile=False, motivo=str(errore))
+    return DisponibilitaNomeUtente(username=valido, disponibile=True)
+
+
+@router.put("/io/nome-utente", response_model=Profilo)
+def imposta_nome_utente(
+    dati: DatiNomeUtente,
+    utente: Utente = Depends(utente_corrente),
+    db: Session = Depends(get_db),
+):
+    try:
+        utente.username = _verifica_nome_utente(db, dati.username, utente)
+    except NomeUtenteNonValido as errore:
+        preso = "già preso" in str(errore)
+        codice = status.HTTP_409_CONFLICT if preso else status.HTTP_422_UNPROCESSABLE_CONTENT
+        raise HTTPException(codice, str(errore)) from errore
+    try:
+        db.commit()
+    except IntegrityError as errore:  # qualcuno l'ha preso un attimo prima
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Questo nome utente è già preso.") from errore
     db.refresh(utente)
     return _profilo(utente)
 

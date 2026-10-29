@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { Avatar } from "@/components/Avatar";
+import { CampoNomeUtente, type Esito, pulisciNomeUtente } from "@/components/CampoNomeUtente";
 import { IconaCampanella } from "@/components/icone";
 import { SoloConAccesso, TestaPagina, ordine } from "@/components/portafoglio";
 import { Avviso, classi } from "@/components/ui";
@@ -34,6 +35,7 @@ import {
   cambiaNome,
   caricaFoto,
   esci,
+  impostaNomeUtente,
   nomeVisibile,
   togliFoto,
   useSessione,
@@ -119,6 +121,10 @@ function Identita({ utente }: { utente: Profilo }) {
   const [nomeInCorso, setNomeInCorso] = useState(false);
   const [salvato, setSalvato] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
+  const [username, setUsername] = useState(utente.username ?? "");
+  const [esitoNome, setEsitoNome] = useState<Esito>("vuoto");
+  const [usernameInCorso, setUsernameInCorso] = useState(false);
+  const [usernameSalvato, setUsernameSalvato] = useState(false);
 
   const pulito = nome.trim().replace(/\s+/g, " ");
   const cambiato = pulito !== nomeVisibile(utente);
@@ -148,6 +154,28 @@ function Identita({ utente }: { utente: Profilo }) {
       setErrore(e instanceof ErroreAccesso ? e.message : "Non sono riuscito a togliere la foto.");
     } finally {
       setFotoInCorso(false);
+    }
+  }
+
+  const usernamePulito = pulisciNomeUtente(username);
+  const usernameCambiato = usernamePulito !== (utente.username ?? "");
+
+  async function salvaUsername(evento: FormEvent) {
+    evento.preventDefault();
+    if (!usernameCambiato || esitoNome !== "libero") return;
+    setUsernameInCorso(true);
+    setErrore(null);
+    try {
+      const profilo = await impostaNomeUtente(usernamePulito);
+      setUsername(profilo.username ?? "");
+      setUsernameSalvato(true);
+      setTimeout(() => setUsernameSalvato(false), 2500);
+    } catch (e) {
+      setErrore(
+        e instanceof ErroreAccesso ? e.message : "Non sono riuscito a salvare il nome utente.",
+      );
+    } finally {
+      setUsernameInCorso(false);
     }
   }
 
@@ -261,6 +289,44 @@ function Identita({ utente }: { utente: Profilo }) {
             ? `${utente.email} · il nickname è quello che vedono gli altri`
             : `Da ${MIN_NOME} a ${MAX_NOME} caratteri.`}
         </p>
+      </form>
+
+      <form onSubmit={salvaUsername} className="sm:basis-full">
+        <label
+          htmlFor="nome-utente"
+          className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue"
+        >
+          Nome utente
+        </label>
+        <div className="flex gap-2">
+          <div className="min-w-0 flex-1">
+            <CampoNomeUtente
+              id="nome-utente"
+              valore={username}
+              attuale={utente.username}
+              onCambio={(v) => {
+                setUsername(v);
+                setUsernameSalvato(false);
+              }}
+              onEsito={setEsitoNome}
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={!usernameCambiato || esitoNome !== "libero" || usernameInCorso}
+            className="h-fit rounded-full border-2 border-ombra bg-brand px-4 py-2 text-sm font-bold text-su-brand shadow-[2px_2px_0_0_var(--ombra)] transition disabled:border-linea disabled:bg-superficie-2 disabled:text-spento disabled:shadow-none"
+          >
+            {usernameInCorso ? "…" : usernameSalvato ? "Salvato ✓" : "Salva"}
+          </button>
+        </div>
+        {utente.username && (
+          <Link
+            href={`/u/${utente.username}`}
+            className="mt-1 inline-block px-4 text-xs font-semibold text-tenue underline-offset-4 hover:text-testo hover:underline"
+          >
+            Vedi il tuo profilo pubblico →
+          </Link>
+        )}
       </form>
 
       {errore && (
@@ -573,7 +639,8 @@ function Impostazioni() {
             ))}
           </div>
           <p className="mt-2 text-[11px] text-spento">
-            Tutto è privato finché non lo accendi. I profili pubblici arrivano più avanti.
+            Tutto è privato finché non lo accendi. Il tuo profilo pubblico mostra foto, nickname,
+            giochi e da quando collezioni; l&apos;email non si vede mai.
           </p>
           {errore && (
             <div className="mt-2">

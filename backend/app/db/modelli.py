@@ -282,6 +282,9 @@ class Utente(Base):
     # Ogni token porta questo numero: uscire o cambiare password lo aumenta e butta tutti i token
     # emessi prima (altrimenti un JWT resterebbe valido fino alla scadenza).
     versione_token: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Nome unico (sempre minuscolo, es. "redeipirati") per trovarsi e per i link /u/nome.
+    # Vuoto finché l'utente non lo sceglie.
+    username: Mapped[str | None] = mapped_column(String(20), unique=True)
 
     privacy: Mapped["ImpostazioniPrivacy"] = relationship(
         back_populates="utente", cascade="all, delete-orphan", uselist=False
@@ -294,6 +297,86 @@ class Utente(Base):
     )
     foto: Mapped["FotoProfilo | None"] = relationship(
         back_populates="utente", cascade="all, delete-orphan", uselist=False
+    )
+    # Cancellando l'account spariscono richieste, amicizie e blocchi, fatti e ricevuti.
+    amicizie_chieste: Mapped[list["Amicizia"]] = relationship(
+        back_populates="richiedente",
+        foreign_keys="Amicizia.richiedente_id",
+        cascade="all, delete-orphan",
+    )
+    amicizie_ricevute: Mapped[list["Amicizia"]] = relationship(
+        back_populates="destinatario",
+        foreign_keys="Amicizia.destinatario_id",
+        cascade="all, delete-orphan",
+    )
+    blocchi_fatti: Mapped[list["Blocco"]] = relationship(
+        back_populates="bloccante",
+        foreign_keys="Blocco.bloccante_id",
+        cascade="all, delete-orphan",
+    )
+    blocchi_ricevuti: Mapped[list["Blocco"]] = relationship(
+        back_populates="bloccato",
+        foreign_keys="Blocco.bloccato_id",
+        cascade="all, delete-orphan",
+    )
+
+
+STATI_AMICIZIA = ("in_attesa", "accettata", "rifiutata")
+
+
+class Amicizia(Base):
+    """Una richiesta di amicizia e, se accettata, l'amicizia. Una sola riga per coppia.
+
+    Annullare una richiesta o togliere un amico cancella la riga; una richiesta rifiutata resta
+    (stato "rifiutata") per ricordare che chi l'ha fatta non può rifarla subito.
+    """
+
+    __tablename__ = "amicizie"
+    __table_args__ = (
+        CheckConstraint("richiedente_id <> destinatario_id", name="no_se_stessi"),
+        CheckConstraint("stato IN ('in_attesa', 'accettata', 'rifiutata')", name="stato"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    richiedente_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), index=True
+    )
+    destinatario_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), index=True
+    )
+    stato: Mapped[str] = mapped_column(String(10), default="in_attesa", server_default="in_attesa")
+    creata_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    aggiornata_il: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    richiedente: Mapped[Utente] = relationship(
+        back_populates="amicizie_chieste", foreign_keys=[richiedente_id]
+    )
+    destinatario: Mapped[Utente] = relationship(
+        back_populates="amicizie_ricevute", foreign_keys=[destinatario_id]
+    )
+
+
+class Blocco(Base):
+    """`bloccante` ha bloccato `bloccato`: nessuna richiesta, nessun profilo, nessuna amicizia."""
+
+    __tablename__ = "blocchi"
+    __table_args__ = (CheckConstraint("bloccante_id <> bloccato_id", name="no_se_stessi"),)
+
+    bloccante_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), primary_key=True
+    )
+    bloccato_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    bloccante: Mapped[Utente] = relationship(
+        back_populates="blocchi_fatti", foreign_keys=[bloccante_id]
+    )
+    bloccato: Mapped[Utente] = relationship(
+        back_populates="blocchi_ricevuti", foreign_keys=[bloccato_id]
     )
 
 

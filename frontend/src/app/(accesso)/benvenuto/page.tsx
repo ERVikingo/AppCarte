@@ -5,6 +5,7 @@
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { ColonnaModulo, PulsanteModulo } from "@/components/accesso";
+import { CampoNomeUtente, type Esito, pulisciNomeUtente } from "@/components/CampoNomeUtente";
 import { Avviso, Segnaposto, classi } from "@/components/ui";
 import { type GiocoConConteggio } from "@/lib/api";
 import {
@@ -12,6 +13,7 @@ import {
   type Privacy,
   type Profilo,
   completaPrimoAvvio,
+  impostaNomeUtente,
   useSessione,
 } from "@/lib/sessione";
 import { useDati } from "@/lib/useDati";
@@ -46,7 +48,7 @@ const VOCI_PRIVACY: { chiave: keyof Privacy; titolo: string; spiegazione: string
   },
 ];
 
-const PASSI = ["Gioco", "Lingue", "Privacy"];
+const PASSI = ["Nome", "Gioco", "Lingue", "Privacy"];
 
 function Interruttore({
   acceso,
@@ -140,6 +142,8 @@ function Passi({ utente }: { utente: Profilo }) {
   );
   const [lingue, setLingue] = useState<string[]>(utente.lingue.length > 0 ? utente.lingue : ["ja"]);
   const [privacy, setPrivacy] = useState<Privacy>(utente.privacy);
+  const [username, setUsername] = useState(utente.username ?? "");
+  const [esitoNome, setEsitoNome] = useState<Esito>("vuoto");
   const [inCorso, setInCorso] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
 
@@ -154,6 +158,8 @@ function Passi({ utente }: { utente: Profilo }) {
     setInCorso(true);
     setErrore(null);
     try {
+      const nomeScelto = pulisciNomeUtente(username);
+      if (nomeScelto !== utente.username) await impostaNomeUtente(nomeScelto);
       await completaPrimoAvvio({ giochi: giochiScelti, lingue, privacy });
       router.replace("/");
     } catch (e) {
@@ -163,7 +169,8 @@ function Passi({ utente }: { utente: Profilo }) {
   }
 
   const nome = utente.nome ?? utente.email.split("@")[0];
-  const puoiAndareAvanti = passo !== 0 || giochiScelti.length > 0;
+  const puoiAndareAvanti =
+    passo === 0 ? esitoNome === "libero" : passo !== 1 || giochiScelti.length > 0;
 
   return (
     <ColonnaModulo
@@ -190,9 +197,12 @@ function Passi({ utente }: { utente: Profilo }) {
           </ol>
         </div>
       }
-      titolo={["Cosa collezioni?", "Che lingue compri?", "Chi può vedere cosa?"][passo]}
+      titolo={
+        ["Come ti chiami?", "Cosa collezioni?", "Che lingue compri?", "Chi può vedere cosa?"][passo]
+      }
       sotto={
         [
+          "Scegli il tuo nome utente: serve per trovarti e per il link al tuo profilo.",
           "Ti mostriamo prima le carte di questi giochi.",
           "Le usiamo per mettere in cima i prezzi giusti. Puoi sceglierne più di una.",
           "Di partenza è tutto privato. Puoi cambiare idea quando vuoi dal profilo.",
@@ -202,6 +212,21 @@ function Passi({ utente }: { utente: Profilo }) {
       {/* La chiave fa ripartire l'animazione d'ingresso a ogni passo. */}
       <div key={passo} className="entra">
         {passo === 0 && (
+          <div>
+            <label htmlFor="nome-utente" className="sr-only">
+              Nome utente
+            </label>
+            <CampoNomeUtente
+              id="nome-utente"
+              valore={username}
+              attuale={utente.username}
+              onCambio={setUsername}
+              onEsito={setEsitoNome}
+            />
+          </div>
+        )}
+
+        {passo === 1 && (
           <div className="grid grid-cols-2 gap-3">
             {giochi.caricamento && [0, 1].map((i) => <Segnaposto key={i} className="h-28" />)}
             {giochi.errore && (
@@ -230,7 +255,7 @@ function Passi({ utente }: { utente: Profilo }) {
           </div>
         )}
 
-        {passo === 1 && (
+        {passo === 2 && (
           <div className="flex flex-wrap gap-2">
             {LINGUE.map((l) => {
               const scelta = lingue.includes(l.codice);
@@ -255,7 +280,7 @@ function Passi({ utente }: { utente: Profilo }) {
           </div>
         )}
 
-        {passo === 2 && (
+        {passo === 3 && (
           <div className="divide-y divide-linea rounded-pannello border border-linea bg-superficie">
             {VOCI_PRIVACY.map((v) => (
               <div key={v.chiave} className="flex items-center justify-between gap-4 p-4">
@@ -312,7 +337,7 @@ function Passi({ utente }: { utente: Profilo }) {
           )}
         </div>
       </div>
-      {passo === 0 && !puoiAndareAvanti && !giochi.caricamento && (
+      {passo === 1 && !puoiAndareAvanti && !giochi.caricamento && (
         <p className="mt-3 text-center text-xs text-spento">Scegli almeno un gioco.</p>
       )}
     </ColonnaModulo>
