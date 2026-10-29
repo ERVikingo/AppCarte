@@ -369,8 +369,16 @@ def _riferimenti(stampa: Stampa, lingua: str | None) -> list[float]:
     return list(stampa.prezzi.values())
 
 
-def _prezzo_vicino(prezzo: float, stampa: Stampa, lingua: str | None) -> bool:
-    """Margine stretto (un terzo, tre volte), usato solo per dedurre la stampa."""
+def _prezzo_vicino(
+    prezzo: float, stampa: Stampa, lingua: str | None, solo_lingua: bool = False
+) -> bool:
+    """Margine stretto (un terzo, tre volte), usato solo per dedurre la stampa.
+
+    Con `solo_lingua`, se la lingua dell'annuncio è nota e la stampa non ha un prezzo in quella
+    lingua, la stampa non è vicina: i prezzi delle altre lingue non dicono nulla sul prezzo in
+    quella."""
+    if solo_lingua and lingua and stampa.prezzi and lingua not in stampa.prezzi:
+        return False
     riferimenti = _riferimenti(stampa, lingua)
     return bool(riferimenti) and min(riferimenti) / 3 <= prezzo <= max(riferimenti) * 3
 
@@ -386,7 +394,19 @@ def _dedurre(
     altre = [s for s in stampe if s.id != base.id]
     if any(not s.prezzi and PROMO not in s.tratti(origine) for s in altre):
         return None
-    vicine = _togli_doppioni([s for s in altre if _prezzo_vicino(prezzo, s, lingua)])
+    # Una promo o una stampa di un altro set blocca la deduzione solo se ha un prezzo nella
+    # lingua dell'annuncio: la 3rd Anniversary con i soli prezzi EN e ZH non è un'alternativa a
+    # un'Alternate Art giapponese. Per le stampe del set di origine il confronto resta largo
+    # (per esempio un annuncio francese che si confronta con i prezzi delle altre lingue)
+    vicine = _togli_doppioni(
+        [
+            s
+            for s in altre
+            if _prezzo_vicino(
+                prezzo, s, lingua, solo_lingua=bool(s.tratti(origine) & {ALTRO_SET, PROMO})
+            )
+        ]
+    )
     if len(vicine) != 1 or vicine[0].tratti(origine) & {ALTRO_SET, PROMO}:
         return None
     return vicine[0]

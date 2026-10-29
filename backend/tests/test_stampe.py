@@ -360,3 +360,50 @@ def test_promo_generico_con_una_sola_promo_basta():
         Stampa(181, "OP13-057", "promo", "Treasure Campaign Pack", "Promo", {"fr": 4.0}),
     ]
     assert scegli("Je ne suis pas né homme op13-057 fr promo", 5.0, stampe).carta_id == 181
+
+
+# ---- OP13-118 (29/10/2026): una promo con prezzi solo in altre lingue non blocca la deduzione ----
+
+LUFFY_OP13 = [
+    Stampa(
+        57, "OP13-118", "op13", "3rd Anniversary Set", "Promo", prezzi={"zh": 88.64, "en": 195.64}
+    ),
+    Stampa(1117, "OP13-118", "op-chp", "Championship 25-26", "Promo"),
+    Stampa(
+        4419,
+        "OP13-118a",
+        "op13",
+        "Secret Rare | Alternate Art",
+        "Secret Rare",
+        prezzi={"zh": 107.73, "fr": 100.64, "ja": 56.26, "en": 80.64},
+    ),
+    Stampa(
+        4428,
+        "OP13-118",
+        "op13",
+        "Secret Rare",
+        "Secret Rare",
+        prezzi={"zh": 18.37, "ja": 10.12, "en": 25.56},
+    ),
+]
+
+
+def test_alternate_art_giapponese_senza_indizi_non_e_bloccata_da_una_promo_senza_prezzo_ja():
+    # "sec Jap" a 69,99 €: la base JP costa 10 €, l'Alternate Art JP 56 €. La 3rd Anniversary ha
+    # solo prezzi EN e ZH e non è un'alternativa per un annuncio giapponese
+    s = scegli_stampa("Monkey D Luffy Op13-118 sec Jap", "OP13-118", 69.99, "ja", LUFFY_OP13)
+
+    assert (s.esito, s.carta_id) == (DEDOTTA, 4419)
+
+
+def test_la_base_a_un_prezzo_da_base_resta_presunta():
+    s = scegli_stampa("Monkey D Luffy Op13-118 sec Jap", "OP13-118", 12.0, "ja", LUFFY_OP13)
+
+    assert (s.esito, s.carta_id) == (PRESUNTA, 4428)
+
+
+def test_senza_lingua_la_promo_con_prezzi_vicini_blocca_ancora():
+    # Senza lingua si confrontano tutte le lingue: la promo a 88 € resta una candidata
+    s = scegli_stampa("Monkey D Luffy Op13-118 sec", "OP13-118", 85.0, None, LUFFY_OP13)
+
+    assert s.esito == PREZZO_ANOMALO
