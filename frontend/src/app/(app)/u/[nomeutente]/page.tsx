@@ -11,6 +11,12 @@ import { useParams, useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense, useEffect, useState } from "react";
 import { BottoneAggiungiAmico, FotoPersona } from "@/components/amici";
 import { ImmagineArticolo } from "@/components/articolo";
+import {
+  CollezioneAmico,
+  type RigaCollezione,
+  SegniCarta,
+  SezionePrivata,
+} from "@/components/collezione-amico";
 import { TestaPagina, ordine } from "@/components/portafoglio";
 import { Adesivo, Avviso, Pannello, Segnaposto, classi } from "@/components/ui";
 import {
@@ -20,6 +26,7 @@ import {
   bloccaUtente,
   rifiutaRichiesta,
   togliAmico,
+  useIncroci,
 } from "@/lib/amici";
 import { type GiocoConConteggio, etichettaLingua } from "@/lib/api";
 import { useSoldi } from "@/lib/preferenze";
@@ -49,18 +56,11 @@ type ProfiloPubblico = {
   come: Occhio;
 };
 
-type RigaPortafoglio = {
-  codice: string;
-  nome: string;
-  immagine_url: string | null;
-  tipo: string;
-  lingua: string;
-  condizione: string | null;
-  grading: string | null;
-  copie: number;
-  costo_unitario: string | null;
+type Portafoglio = {
+  righe: RigaCollezione[];
+  prezzi_visibili: boolean;
+  valori_visibili: boolean;
 };
-type Portafoglio = { righe: RigaPortafoglio[]; prezzi_visibili: boolean };
 type CartaLista = {
   carta_id: number;
   codice: string;
@@ -145,7 +145,7 @@ function Miniatura({
   );
 }
 
-function Voce({ riga, extra }: { riga: CartaLista; extra?: ReactNode }) {
+function Voce({ riga, extra, segni }: { riga: CartaLista; extra?: ReactNode; segni?: ReactNode }) {
   const dettaglio =
     riga.grading ?? (riga.tipo && riga.tipo !== "carta" ? riga.tipo : riga.condizione);
   return (
@@ -158,6 +158,7 @@ function Voce({ riga, extra }: { riga: CartaLista; extra?: ReactNode }) {
           {riga.lingua && ` · ${etichettaLingua(riga.lingua)}`}
           {dettaglio && ` · ${dettaglio}`}
         </div>
+        {segni && <div className="mt-1">{segni}</div>}
       </div>
       {extra}
     </li>
@@ -302,9 +303,20 @@ function Contenuto() {
   const nomiGiochi = new Map((giochi.dati ?? []).map((g) => [g.codice, g.nome]));
   const sez = profilo?.sezioni;
   const sezione = (cosa: string) => `${base}/${cosa}${query}`;
+  const portafoglio = useRisorsa<Portafoglio>(
+    sez?.portafoglio ? sezione("portafoglio") : null,
+    chiave,
+  );
+  const doppioni = useRisorsa<CartaLista[]>(sez?.doppioni ? sezione("doppioni") : null, chiave);
+  // I segni ("ce l'hai anche tu", "la cerchi") hanno senso solo guardando un altro.
+  const mieCarte = useIncroci();
+  const segni = profilo && !profilo.e_il_mio ? mieCarte : null;
+  const suoiDoppioni = doppioni.dati ? new Set(doppioni.dati.map((d) => d.carta_id)) : null;
+  const chi = profilo ? (profilo.nome ?? profilo.username) : "";
+  const privatoPerAltri = profilo !== null && !(profilo.e_il_mio && anteprima === "io");
 
   return (
-    <main className="mx-auto w-full max-w-xl">
+    <main className="mx-auto w-full max-w-3xl">
       <TestaPagina indietro={utente ? "/amici" : "/"} titolo="Profilo collezionista" />
       {(caricamento || inVerifica) && <Segnaposto className="h-72" />}
       {errore && <Avviso tono="errore">{errore}</Avviso>}
@@ -349,7 +361,7 @@ function Contenuto() {
               <h1 className="titolo truncate text-3xl">{profilo.nome ?? profilo.username}</h1>
               <div className="truncate font-mono text-sm text-tenue">@{profilo.username}</div>
               <div className="mt-2 text-xs text-tenue">
-                Colleziona dal {dal(profilo.collezionista_dal)}
+                Colleziona da {dal(profilo.collezionista_dal)}
               </div>
               {profilo.e_il_mio && (
                 <div className="mt-2">
@@ -418,49 +430,40 @@ function Contenuto() {
           )}
 
           {sez?.portafoglio && (
-            <Pannello titolo="Portafoglio" className="entra">
-              <ElencoCaricato<Portafoglio>
-                percorso={sezione("portafoglio")}
-                chiave={chiave}
-                vuoto="Nessuna carta per ora."
-                render={(p) =>
-                  p.righe.map((r) => (
-                    <Voce
-                      key={`${r.codice}-${r.lingua}-${r.condizione}-${r.grading}`}
-                      riga={{ ...r, carta_id: 0 }}
-                      extra={
-                        <div className="text-right text-xs">
-                          <div className="font-bold">×{r.copie}</div>
-                          {p.prezzi_visibili && r.costo_unitario !== null && (
-                            <div className="cifre text-tenue">
-                              pagata {soldi(Number(r.costo_unitario))}
-                            </div>
-                          )}
-                        </div>
-                      }
-                    />
-                  ))
-                }
-              />
+            <Pannello titolo="Collezione" className="entra">
+              {portafoglio.caricamento && <Segnaposto className="h-64" />}
+              {portafoglio.errore && <Avviso tono="errore">{portafoglio.errore}</Avviso>}
+              {portafoglio.dati && (
+                <CollezioneAmico
+                  righe={portafoglio.dati.righe}
+                  valoriVisibili={portafoglio.dati.valori_visibili}
+                  prezziVisibili={portafoglio.dati.prezzi_visibili}
+                  segni={segni}
+                  suoiDoppioni={suoiDoppioni}
+                />
+              )}
             </Pannello>
           )}
 
           {sez?.doppioni && (
             <Pannello titolo="Doppioni da scambiare" className="entra">
-              <ElencoCaricato<CartaLista[]>
-                percorso={sezione("doppioni")}
-                chiave={chiave}
-                vuoto="Nessun doppione per ora."
-                render={(l) =>
-                  l.map((d) => (
-                    <Voce
-                      key={`${d.carta_id}-${d.lingua}-${d.grading}`}
-                      riga={d}
-                      extra={<span className="text-xs font-bold">×{d.copie}</span>}
-                    />
-                  ))
-                }
-              />
+              {doppioni.caricamento && <Segnaposto className="h-20" />}
+              {doppioni.errore && <Avviso tono="errore">{doppioni.errore}</Avviso>}
+              {doppioni.dati &&
+                (doppioni.dati.length === 0 ? (
+                  <p className="text-sm text-tenue">Nessun doppione per ora.</p>
+                ) : (
+                  <ul className="divide-y divide-linea">
+                    {doppioni.dati.map((d) => (
+                      <Voce
+                        key={`${d.carta_id}-${d.lingua}-${d.grading}`}
+                        riga={d}
+                        segni={<SegniCarta cartaId={d.carta_id} segni={segni} />}
+                        extra={<span className="text-xs font-bold">×{d.copie}</span>}
+                      />
+                    ))}
+                  </ul>
+                ))}
             </Pannello>
           )}
 
@@ -470,7 +473,15 @@ function Contenuto() {
                 percorso={sezione("wishlist")}
                 chiave={chiave}
                 vuoto="Nessuna carta cercata per ora."
-                render={(l) => l.map((c) => <Voce key={`${c.carta_id}-${c.lingua}`} riga={c} />)}
+                render={(l) =>
+                  l.map((c) => (
+                    <Voce
+                      key={`${c.carta_id}-${c.lingua}`}
+                      riga={c}
+                      segni={<SegniCarta cartaId={c.carta_id} segni={segni} doppioneTuo />}
+                    />
+                  ))
+                }
               />
             </Pannello>
           )}
@@ -501,18 +512,38 @@ function Contenuto() {
             </Pannello>
           )}
 
-          {sez &&
-            !sez.portafoglio &&
-            !sez.doppioni &&
-            !sez.wishlist &&
-            !sez.attivita &&
-            profilo.valore_totale === null && (
-              <p className="entra px-1 text-xs text-spento" style={ordine(3)}>
-                {profilo.e_il_mio
-                  ? "Visto così, il tuo profilo non mostra altro: decidi chi vede cosa dalla privacy."
-                  : "Il resto della collezione è privato."}
-              </p>
-            )}
+          {sez && privatoPerAltri && (
+            <div className="entra space-y-2" style={ordine(3)}>
+              {!sez.portafoglio && (
+                <SezionePrivata nome={profilo.e_il_mio ? "Così non si vede" : chi}>
+                  {profilo.e_il_mio ? "la tua collezione." : "tiene privata la collezione."}
+                </SezionePrivata>
+              )}
+              {!sez.valore_totale && sez.portafoglio && (
+                <SezionePrivata nome={profilo.e_il_mio ? "Così non si vede" : chi}>
+                  {profilo.e_il_mio ? "quanto vale la tua collezione." : "non mostra quanto vale."}
+                </SezionePrivata>
+              )}
+              {!sez.doppioni && (
+                <SezionePrivata nome={profilo.e_il_mio ? "Così non si vedono" : chi}>
+                  {profilo.e_il_mio ? "i tuoi doppioni." : "tiene privati i doppioni."}
+                </SezionePrivata>
+              )}
+              {!sez.wishlist && (
+                <SezionePrivata nome={profilo.e_il_mio ? "Così non si vede" : chi}>
+                  {profilo.e_il_mio ? "la tua wishlist." : "tiene privata la wishlist."}
+                </SezionePrivata>
+              )}
+              {profilo.e_il_mio && (
+                <Link
+                  href="/profilo#privacy"
+                  className="inline-block px-1 text-xs font-semibold underline underline-offset-4"
+                >
+                  Decidi chi vede cosa
+                </Link>
+              )}
+            </div>
+          )}
         </div>
       )}
     </main>
@@ -521,7 +552,7 @@ function Contenuto() {
 
 export default function PaginaProfiloPubblico() {
   return (
-    <Suspense fallback={<Segnaposto className="mx-auto h-72 w-full max-w-xl" />}>
+    <Suspense fallback={<Segnaposto className="mx-auto h-72 w-full max-w-3xl" />}>
       <Contenuto />
     </Suspense>
   );
