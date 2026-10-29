@@ -8,15 +8,19 @@ Per l'MVP il sito sta online a costo zero:
 | Backend (FastAPI) | Render, servizio web gratuito, descritto da `render.yaml` | 0 € |
 | Frontend (Next.js) | Vercel Hobby, cartella `frontend` | 0 € |
 | Aggiornamento notturno dei prezzi | GitHub Actions, `.github/workflows/aggiorna-prezzi.yml` | 0 € |
-| Tenere sveglio il backend | Un servizio esterno che chiama `/health` ogni 5 minuti | 0 € |
+| Tenere sveglio il backend | Il backend si chiama da solo (`backend/app/mantieni_sveglio.py`) | 0 € |
 
 ## Limiti da conoscere
 
 - **Render gratuito si addormenta** dopo 15 minuti senza richieste e ci mette circa un minuto a svegliarsi. Per
-  evitarlo un servizio esterno (UptimeRobot, cron-job.org o simili) chiama `https://<indirizzo-render>/health`
-  ogni 5 minuti. Funziona perché Render conta le richieste in arrivo, ma **non è un'esenzione prevista da
-  Render**: se un giorno cambiano le regole il backend torna a dormire. Non va usato un secondo servizio
-  gratuito nello stesso workspace: le 750 ore al mese bastano per un solo servizio sempre acceso (744 ore).
+  evitarlo il backend, quando gira su Render (c'è `RENDER_EXTERNAL_URL`), chiama il proprio `/health` con
+  l'indirizzo pubblico ogni 10 minuti: così la richiesta passa dal proxy di Render e conta come traffico.
+  Non può però svegliare un servizio già spento: se Render lo riavvia e nessuno lo chiama, resta fermo fino
+  alla prima visita. Per coprire anche quel caso si può aggiungere un controllo esterno (UptimeRobot,
+  cron-job.org o simili) su `https://<indirizzo-render>/health` ogni 5 minuti. Niente di questo è
+  un'esenzione prevista da Render: se un giorno cambiano le regole il backend torna a dormire. Non va usato un
+  secondo servizio gratuito nello stesso workspace: le 750 ore al mese bastano per un solo servizio sempre
+  acceso (744 ore).
 - **Il disco di Render non si salva.** Ogni riavvio o deploy cancella i file. Per ora non è un problema: foto
   profilo e dati stanno nel database.
 - **La posta in uscita è bloccata** sulle porte 25, 465 e 587. Per l'email di recupero password serve un
@@ -42,8 +46,8 @@ Per l'MVP il sito sta online a costo zero:
    se cambia, serve un nuovo deploy.
 3. **Torna su Render** e imposta `CORS_ORIGINS` e `APP_URL` con l'indirizzo di Vercel (senza barra finale),
    poi fai ripartire il servizio.
-4. **Tenere sveglio il backend.** Crea il controllo sul servizio esterno: indirizzo `https://<indirizzo-render>/health`,
-   ogni 5 minuti.
+4. **Tenere sveglio il backend.** Fa tutto da solo il backend (vedi sopra). Facoltativo: un controllo esterno su
+   `https://<indirizzo-render>/health`, ogni 5 minuti.
 5. **GitHub → Settings → Secrets and variables → Actions → New repository secret.** Per l'aggiornamento notturno:
    `DATABASE_URL` (produzione), `CARDTRADER_TOKEN`. Facoltativi per gli avvisi di prezzo: `APP_URL`, `SMTP_HOST`,
    `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. Poi
