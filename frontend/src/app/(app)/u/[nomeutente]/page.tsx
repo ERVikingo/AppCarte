@@ -17,6 +17,8 @@ import {
   SegniCarta,
   SezionePrivata,
 } from "@/components/collezione-amico";
+import { ConfrontoAmico } from "@/components/confronti";
+import { SezioneScambio } from "@/components/scambi";
 import { TestaPagina, ordine } from "@/components/portafoglio";
 import { Adesivo, Avviso, Pannello, Segnaposto, classi } from "@/components/ui";
 import {
@@ -378,6 +380,11 @@ function Contenuto() {
               <Azioni profilo={profilo} onCambio={() => setGiro((g) => g + 1)} />
             </div>
           )}
+          {fase === "utente" && !profilo.e_il_mio && profilo.amicizia.stato === "amici" && (
+            <div className="entra" style={ordine(1)}>
+              <SezioneScambio username={profilo.username} nome={chi} />
+            </div>
+          )}
           {fase === "ospite" && (
             <div
               className="entra flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-linea bg-superficie p-4"
@@ -427,6 +434,12 @@ function Contenuto() {
                 </Pannello>
               )}
             </div>
+          )}
+
+          {fase === "utente" && !profilo.e_il_mio && sez?.portafoglio && (
+            <Pannello titolo={`Tu e ${chi}`} className="entra">
+              <ConfrontoAmico username={profilo.username} nome={chi} />
+            </Pannello>
           )}
 
           {sez?.portafoglio && (

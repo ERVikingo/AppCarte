@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { BottoneAggiungiAmico, FotoPersona } from "@/components/amici";
+import { ClassificaAmici } from "@/components/confronti";
 import { CodiceQr } from "@/components/fiera";
 import { IllustrazioneCarte, SoloConAccesso, ordine } from "@/components/portafoglio";
 import { Adesivo, Avviso, Pannello, Segnaposto, classi } from "@/components/ui";
@@ -32,6 +33,7 @@ import {
   useRichiesteInAttesa,
 } from "@/lib/amici";
 import { useSoldi } from "@/lib/preferenze";
+import { useScambi } from "@/lib/scambi";
 import { ErroreAccesso } from "@/lib/sessione";
 
 const BOTTONE =
@@ -565,6 +567,13 @@ function Contenuto() {
         </div>
       )}
 
+      {dati && dati.amici.length > 0 && (
+        <div className="entra grid gap-6 md:grid-cols-[1fr_16rem] [&>*]:min-w-0" style={ordine(3)}>
+          <ClassificaAmici />
+          <LinkScambi />
+        </div>
+      )}
+
       <div
         id="invito"
         className="entra grid scroll-mt-24 gap-6 md:grid-cols-2 [&>*]:min-w-0"
@@ -623,6 +632,35 @@ function Contenuto() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Il riquadro che porta agli scambi, con quanti aspettano una tua risposta. */
+function LinkScambi() {
+  const { dati } = useScambi();
+  const n = dati?.da_rispondere ?? 0;
+  const aperti = dati?.in_corso.length ?? 0;
+  return (
+    <Link
+      href="/scambi"
+      className="grana group relative flex flex-col justify-between rounded-pannello border-2 border-ombra bg-viola p-4 text-white shadow-[4px_4px_0_0_var(--ombra)] transition hover:-translate-y-0.5 hover:rotate-[0.5deg]"
+    >
+      {n > 0 && (
+        <div className="absolute -top-3 right-4">
+          <Adesivo tono="brand" inclinazione={5}>
+            {n === 1 ? "1 aspetta te!" : `${n} aspettano te!`}
+          </Adesivo>
+        </div>
+      )}
+      <div className="font-pennarello text-xl">Scambi</div>
+      <div className="mt-6">
+        <div className="titolo cifre text-5xl leading-none">{aperti}</div>
+        <div className="text-xs opacity-80">
+          {aperti === 1 ? "scambio in corso" : "scambi in corso"}
+        </div>
+      </div>
+      <div className="mt-4 text-sm font-bold">Proposte e storico →</div>
+    </Link>
   );
 }
 
