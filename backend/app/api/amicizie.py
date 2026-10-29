@@ -11,22 +11,37 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.accesso import utente_corrente
 from app.api.carte import get_db
 from app.db.modelli import Amicizia, Blocco, Utente
+from app.inviti import (
+    ci_sono_blocchi,
+    codice_invito_di,
+    collega_come_amici,
+    coppia,
+    nuovo_codice_invito,
+    rapporto,
+    utente_da_codice,
+)
 from app.limite import Contatori, get_contatori
 from app.nome_utente import normalizza
 
 router = APIRouter(prefix="/api/amici", tags=["amici"])
+# Il link d'invito si apre anche senza account: chi lo apre vede solo chi l'ha mandato.
+router_inviti = APIRouter(prefix="/api/inviti", tags=["amici"])
 
 # Contro lo spam: richieste che si possono fare in un giorno e richieste in attesa contemporanee.
 MAX_RICHIESTE_AL_GIORNO = 20
 MAX_RICHIESTE_IN_ATTESA = 30
 FINESTRA_GIORNO = 24 * 60 * 60
 MAX_BLOCCHI = 200
+# Ricerca per nome esatto: pochi tentativi al minuto, contro chi prova nomi a raffica.
+MAX_RICERCHE_AL_MINUTO = 20
+FINESTRA_MINUTO = 60
+MAX_INVITI_ACCETTATI_AL_GIORNO = 20
 
 NON_TROVATO = "Utente non trovato."
 RICHIESTA_NON_TROVATA = "Richiesta non trovata."
@@ -70,37 +85,6 @@ def _persona(u: Utente) -> PersonaAmica:
         nome=u.nome,
         foto_url=f"/api/foto/{u.foto.chiave}" if u.foto else None,
     )
-
-
-def _coppia(tabella, a: int, b: int, primo: str, secondo: str):
-    """Condizione "la riga è tra a e b", in qualunque direzione."""
-    return or_(
-        and_(getattr(tabella, primo) == a, getattr(tabella, secondo) == b),
-        and_(getattr(tabella, primo) == b, getattr(tabella, secondo) == a),
-    )
-
-
-def ci_sono_blocchi(db: Session, a: int, b: int) -> bool:
-    """Uno dei due ha bloccato l'altro."""
-    return (
-        db.scalar(
-            select(func.count())
-            .select_from(Blocco)
-            .where(_coppia(Blocco, a, b, "bloccante_id", "bloccato_id"))
-        )
-        > 0
-    )
-
-
-def rapporto(db: Session, a: int, b: int) -> Amicizia | None:
-    return db.scalar(
-        select(Amicizia).where(_coppia(Amicizia, a, b, "richiedente_id", "destinatario_id"))
-    )
-
-
-def sono_amici(db: Session, a: int, b: int) -> bool:
-    r = rapporto(db, a, b)
-    return r is not None and r.stato == "accettata"
 
 
 def stato_con(db: Session, io: int, altro: int) -> StatoAmicizia:
@@ -311,7 +295,7 @@ def blocca(
                 status.HTTP_409_CONFLICT, f"Puoi bloccare al massimo {MAX_BLOCCHI} utenti."
             )
         db.add(Blocco(bloccante_id=io.id, bloccato_id=altro.id))
-    tra_noi = _coppia(Amicizia, io.id, altro.id, "richiedente_id", "destinatario_id")
+    tra_noi = coppia(Amicizia, io.id, altro.id, "richiedente_id", "destinatario_id")
     db.execute(delete(Amicizia).where(tra_noi))
     db.commit()
     return _persona(altro)
@@ -329,3 +313,95 @@ def sblocca(
     db.delete(blocco)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------- ricerca per nome utente esatto ----------
+
+
+class RisultatoRicerca(BaseModel):
+    persona: PersonaAmica
+    amicizia: StatoAmicizia
+
+
+@router.get("/cerca", response_model=RisultatoRicerca)
+def cerca(
+    username: str,
+    io: Annotated[Utente, Depends(utente_corrente)],
+    contatori: Contatori = Depends(get_contatori),
+    db: Session = Depends(get_db),
+):
+    """Trova una persona dal nome utente ESATTO. Non esiste un elenco né una ricerca parziale:
+    non si possono scoprire gli utenti a tentativi se non uno alla volta, e con un limite."""
+    chiave = f"amici:cerca:{io.id}"
+    fatte, attesa = contatori.conta(chiave)
+    if fatte >= MAX_RICERCHE_AL_MINUTO:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Troppe ricerche: riprova tra un minuto.",
+            headers={"Retry-After": str(attesa)},
+        )
+    contatori.aggiungi(chiave, FINESTRA_MINUTO)
+    altro = _per_username(db, username, io)
+    return RisultatoRicerca(persona=_persona(altro), amicizia=stato_con(db, io.id, altro.id))
+
+
+# ---------- link d'invito ----------
+
+
+class Invito(BaseModel):
+    codice: str
+
+
+class Invitante(BaseModel):
+    """Chi ha mandato l'invito: quanto basta per dire "X ti invita", mai l'email."""
+
+    nome: str | None
+    username: str | None
+    foto_url: str | None
+
+
+@router.get("/invito", response_model=Invito)
+def il_mio_invito(io: Annotated[Utente, Depends(utente_corrente)], db: Session = Depends(get_db)):
+    return Invito(codice=codice_invito_di(db, io))
+
+
+@router.post("/invito/rigenera", response_model=Invito)
+def rigenera_invito(io: Annotated[Utente, Depends(utente_corrente)], db: Session = Depends(get_db)):
+    """Un nuovo codice: i link mandati prima smettono subito di funzionare."""
+    io.codice_invito = nuovo_codice_invito()
+    db.commit()
+    return Invito(codice=io.codice_invito)
+
+
+@router_inviti.get("/{codice}", response_model=Invitante)
+def chi_ha_invitato(codice: str, db: Session = Depends(get_db)):
+    invitante = utente_da_codice(db, codice)
+    if invitante is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Questo invito non è valido o è scaduto.")
+    return Invitante(
+        nome=invitante.nome,
+        username=invitante.username,
+        foto_url=f"/api/foto/{invitante.foto.chiave}" if invitante.foto else None,
+    )
+
+
+@router.post("/inviti/{codice}/accetta", response_model=PersonaAmica)
+def accetta_invito(
+    codice: str,
+    io: Annotated[Utente, Depends(utente_corrente)],
+    contatori: Contatori = Depends(get_contatori),
+    db: Session = Depends(get_db),
+):
+    """Chi ha già l'account apre il link e diventa subito amico di chi l'ha mandato."""
+    chiave = f"amici:inviti:{io.id}"
+    if contatori.conta(chiave)[0] >= MAX_INVITI_ACCETTATI_AL_GIORNO:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Troppi inviti accettati oggi.")
+    invitante = utente_da_codice(db, codice)
+    if invitante is None or ci_sono_blocchi(db, io.id, invitante.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Questo invito non è valido o è scaduto.")
+    if invitante.id == io.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Questo è il tuo invito.")
+    collega_come_amici(db, invitante.id, io.id)
+    db.commit()
+    contatori.aggiungi(chiave, FINESTRA_GIORNO)
+    return _persona(invitante)

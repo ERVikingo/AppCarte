@@ -322,7 +322,7 @@ def test_profilo_pubblico_mostra_solo_cio_che_e_scelto(client, ada):
     ada.chiama(
         "PUT",
         "/api/accesso/io/privacy",
-        json={"valore_totale_visibile": True, "portafoglio_visibile": True},
+        json={"valore_totale": "tutti", "portafoglio": "tutti"},
     )
     corpo = client.get("/api/profili/ada").json()
     assert corpo["valore_totale"] == "0.00" or float(corpo["valore_totale"]) == 0

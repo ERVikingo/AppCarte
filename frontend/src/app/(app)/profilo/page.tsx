@@ -13,6 +13,7 @@ import {
 import { Avatar } from "@/components/Avatar";
 import { CampoNomeUtente, type Esito, pulisciNomeUtente } from "@/components/CampoNomeUtente";
 import { IconaCampanella } from "@/components/icone";
+import { ElencoPrivacy } from "@/components/privacy";
 import { SoloConAccesso, TestaPagina, ordine } from "@/components/portafoglio";
 import { Avviso, classi } from "@/components/ui";
 import {
@@ -29,6 +30,7 @@ import {
 import { type Tema, VALUTE, usePreferenze } from "@/lib/preferenze";
 import {
   ErroreAccesso,
+  type Livello,
   type Privacy,
   type Profilo,
   aggiornaPrivacy,
@@ -48,24 +50,6 @@ const TEMI: { valore: Tema; testo: string }[] = [
   { valore: "dark", testo: "Scuro" },
   { valore: "light", testo: "Chiaro" },
   { valore: "system", testo: "Sistema" },
-];
-
-const VOCI_PRIVACY: { campo: keyof Privacy; testo: string; spiegazione: string }[] = [
-  {
-    campo: "valore_totale_visibile",
-    testo: "Valore totale visibile",
-    spiegazione: "Gli altri vedono quanto vale la tua collezione.",
-  },
-  {
-    campo: "acquisti_visibili",
-    testo: "Acquisti visibili",
-    spiegazione: "Gli altri vedono quanto hai pagato le carte.",
-  },
-  {
-    campo: "portafoglio_visibile",
-    testo: "Portafoglio visibile",
-    spiegazione: "Gli altri vedono quali carte hai.",
-  },
 ];
 
 function Sezione({ titolo, children }: { titolo: string; children: ReactNode }) {
@@ -547,7 +531,7 @@ function Impostazioni() {
   const [errore, setErrore] = useState<string | null>(null);
   if (!utente) return null;
 
-  async function cambiaPrivacy(campo: keyof Privacy, valore: boolean) {
+  async function cambiaPrivacy(campo: keyof Privacy, valore: Livello) {
     if (!utente) return;
     setInCorso(campo);
     setErrore(null);
@@ -622,26 +606,31 @@ function Impostazioni() {
 
       <div className="entra" style={ordine(4)}>
         <Sezione titolo="Privacy">
-          <div className="divide-y divide-linea rounded-pannello border border-linea bg-superficie">
-            {VOCI_PRIVACY.map((voce) => (
-              <div key={voce.campo} className="flex items-center gap-4 px-4 py-3.5">
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold">{voce.testo}</div>
-                  <div className="text-[11px] text-spento">{voce.spiegazione}</div>
-                </div>
-                <Interruttore
-                  etichetta={voce.testo}
-                  acceso={utente.privacy[voce.campo]}
-                  disabled={inCorso !== null}
-                  onCambio={(valore) => cambiaPrivacy(voce.campo, valore)}
-                />
-              </div>
-            ))}
-          </div>
+          <ElencoPrivacy
+            privacy={utente.privacy}
+            disabled={inCorso !== null}
+            onCambio={cambiaPrivacy}
+          />
           <p className="mt-2 text-[11px] text-spento">
-            Tutto è privato finché non lo accendi. Il tuo profilo pubblico mostra foto, nickname,
-            giochi e da quando collezioni; l&apos;email non si vede mai.
+            Tutto è &quot;solo io&quot; finché non lo cambi, anche per i tuoi amici. L&apos;email
+            non si vede mai.
           </p>
+          {utente.username && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link
+                href={`/u/${utente.username}?come=amici`}
+                className="rounded-full border border-linea px-3.5 py-1.5 text-xs font-bold text-tenue transition hover:bg-superficie-2 hover:text-testo"
+              >
+                Come ti vedono gli amici
+              </Link>
+              <Link
+                href={`/u/${utente.username}?come=tutti`}
+                className="rounded-full border border-linea px-3.5 py-1.5 text-xs font-bold text-tenue transition hover:bg-superficie-2 hover:text-testo"
+              >
+                Come ti vedono tutti
+              </Link>
+            </div>
+          )}
           {errore && (
             <div className="mt-2">
               <Avviso tono="errore">{errore}</Avviso>

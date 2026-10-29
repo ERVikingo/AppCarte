@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useMemo } from "react";
+import { BottoneAggiungiAmico } from "@/components/amici";
 import { ListaFieraVista } from "@/components/fiera";
 import { ordine } from "@/components/portafoglio";
 import { Adesivo, Avviso, Segnaposto, classi } from "@/components/ui";
@@ -138,6 +139,12 @@ function Contenuto() {
             </Link>
           </div>
         )
+      )}
+
+      {fase === "utente" && !tua && dati.username && (
+        <div className="entra" style={ordine(2)}>
+          <BottoneAggiungiAmico username={dati.username} />
+        </div>
       )}
 
       <div className="entra" style={ordine(2)}>

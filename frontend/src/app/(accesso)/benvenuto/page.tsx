@@ -5,6 +5,7 @@
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { ColonnaModulo, PulsanteModulo } from "@/components/accesso";
+import { ElencoPrivacy } from "@/components/privacy";
 import { CampoNomeUtente, type Esito, pulisciNomeUtente } from "@/components/CampoNomeUtente";
 import { Avviso, Segnaposto, classi } from "@/components/ui";
 import { type GiocoConConteggio } from "@/lib/api";
@@ -30,53 +31,7 @@ const LINGUE = [
   { codice: "ko", nome: "Coreano" },
 ];
 
-const VOCI_PRIVACY: { chiave: keyof Privacy; titolo: string; spiegazione: string }[] = [
-  {
-    chiave: "valore_totale_visibile",
-    titolo: "Valore totale visibile",
-    spiegazione: "Gli altri vedono quanto vale la tua collezione.",
-  },
-  {
-    chiave: "portafoglio_visibile",
-    titolo: "Carte visibili",
-    spiegazione: "Gli altri vedono quali carte hai (utile in fiera per gli scambi).",
-  },
-  {
-    chiave: "acquisti_visibili",
-    titolo: "Prezzi d'acquisto visibili",
-    spiegazione: "Gli altri vedono quanto hai pagato ogni carta.",
-  },
-];
-
 const PASSI = ["Nome", "Gioco", "Lingue", "Privacy"];
-
-function Interruttore({
-  acceso,
-  onCambio,
-  etichetta,
-}: {
-  acceso: boolean;
-  onCambio: (v: boolean) => void;
-  etichetta: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={acceso}
-      aria-label={etichetta}
-      onClick={() => onCambio(!acceso)}
-      className={classi(
-        "flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition-colors",
-        acceso ? "justify-end bg-brand" : "justify-start bg-superficie-3",
-      )}
-    >
-      <span
-        className={classi("h-5 w-5 rounded-full transition", acceso ? "bg-su-brand" : "bg-spento")}
-      />
-    </button>
-  );
-}
 
 function Scelta({
   scelta,
@@ -205,7 +160,7 @@ function Passi({ utente }: { utente: Profilo }) {
           "Scegli il tuo nome utente: serve per trovarti e per il link al tuo profilo.",
           "Ti mostriamo prima le carte di questi giochi.",
           "Le usiamo per mettere in cima i prezzi giusti. Puoi sceglierne più di una.",
-          "Di partenza è tutto privato. Puoi cambiare idea quando vuoi dal profilo.",
+          "Di partenza è tutto privato, anche per gli amici. Per ogni cosa scegli chi la vede: puoi cambiare idea quando vuoi dal profilo.",
         ][passo]
       }
     >
@@ -281,21 +236,10 @@ function Passi({ utente }: { utente: Profilo }) {
         )}
 
         {passo === 3 && (
-          <div className="divide-y divide-linea rounded-pannello border border-linea bg-superficie">
-            {VOCI_PRIVACY.map((v) => (
-              <div key={v.chiave} className="flex items-center justify-between gap-4 p-4">
-                <div>
-                  <div className="text-sm font-bold">{v.titolo}</div>
-                  <div className="mt-0.5 text-xs text-tenue">{v.spiegazione}</div>
-                </div>
-                <Interruttore
-                  acceso={privacy[v.chiave]}
-                  etichetta={v.titolo}
-                  onCambio={(acceso) => setPrivacy((p) => ({ ...p, [v.chiave]: acceso }))}
-                />
-              </div>
-            ))}
-          </div>
+          <ElencoPrivacy
+            privacy={privacy}
+            onCambio={(campo, livello) => setPrivacy((p) => ({ ...p, [campo]: livello }))}
+          />
         )}
       </div>
 

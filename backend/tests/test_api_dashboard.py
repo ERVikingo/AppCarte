@@ -270,26 +270,41 @@ def test_privacy_parte_privata_e_si_cambia(client, db):
     utente = _utente(db)
     intestazione = _intestazione(utente)
     assert client.get("/api/accesso/io", headers=intestazione).json()["privacy"] == {
-        "valore_totale_visibile": False,
-        "acquisti_visibili": False,
-        "portafoglio_visibile": False,
+        "valore_totale": "io",
+        "portafoglio": "io",
+        "acquisti": "io",
+        "wishlist": "io",
+        "doppioni": "io",
+        "attivita": "io",
     }
 
     risposta = client.put(
         "/api/accesso/io/privacy",
-        json={"valore_totale_visibile": True, "acquisti_visibili": False},
+        json={"valore_totale": "tutti", "acquisti": "io"},
         headers=intestazione,
     )
 
     assert risposta.status_code == 200
     assert risposta.json()["privacy"] == {
-        "valore_totale_visibile": True,
-        "acquisti_visibili": False,
-        "portafoglio_visibile": False,
+        "valore_totale": "tutti",
+        "portafoglio": "io",
+        "acquisti": "io",
+        "wishlist": "io",
+        "doppioni": "io",
+        "attivita": "io",
     }
-    assert client.get("/api/accesso/io", headers=intestazione).json()["privacy"][
-        "valore_totale_visibile"
-    ]
+    assert (
+        client.get("/api/accesso/io", headers=intestazione).json()["privacy"]["valore_totale"]
+        == "tutti"
+    )
+
+
+def test_privacy_rifiuta_livelli_sconosciuti(client, db):
+    intestazione = _intestazione(_utente(db))
+    risposta = client.put(
+        "/api/accesso/io/privacy", json={"valore_totale": "forse"}, headers=intestazione
+    )
+    assert risposta.status_code == 422
 
 
 def test_privacy_richiede_l_accesso(client):

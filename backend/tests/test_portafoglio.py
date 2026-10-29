@@ -87,9 +87,8 @@ def test_i_dati_sono_privati_di_default(db):
     utente = nuovo_utente(db)
     db.commit()
     privacy = db.get(ImpostazioniPrivacy, utente.id)
-    assert not privacy.valore_totale_visibile
-    assert not privacy.acquisti_visibili
-    assert not privacy.portafoglio_visibile
+    assert privacy.valore_totale == privacy.acquisti == privacy.portafoglio == "io"
+    assert privacy.wishlist == privacy.doppioni == privacy.attivita == "io"
 
 
 def test_email_unica(db):

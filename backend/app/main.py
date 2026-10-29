@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.accesso import router as router_accesso
 from app.api.accesso import router_foto
 from app.api.amicizie import router as router_amicizie
+from app.api.amicizie import router_inviti
 from app.api.carte import router as router_carte
 from app.api.fiera import router as router_fiera
 from app.api.notifiche import router as router_notifiche
@@ -40,6 +41,7 @@ app.include_router(router_wishlist)
 app.include_router(router_notifiche)
 app.include_router(router_fiera)
 app.include_router(router_amicizie)
+app.include_router(router_inviti)
 app.include_router(router_profili)
 
 

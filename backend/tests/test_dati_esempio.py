@@ -40,7 +40,7 @@ def test_carica_carte_prezzi_annunci_e_portafoglio(db):
     assert conta(db, Vendita) == 1
     utente = db.scalar(select(Utente))
     assert utente.email == EMAIL_UTENTE_ESEMPIO
-    assert not utente.privacy.portafoglio_visibile
+    assert utente.privacy.portafoglio == "io"
 
 
 def test_stesso_codice_in_piu_stampe_come_nei_dati_veri(db):

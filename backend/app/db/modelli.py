@@ -285,6 +285,9 @@ class Utente(Base):
     # Nome unico (sempre minuscolo, es. "redeipirati") per trovarsi e per i link /u/nome.
     # Vuoto finché l'utente non lo sceglie.
     username: Mapped[str | None] = mapped_column(String(20), unique=True)
+    # Codice casuale del link d'invito personale; si rigenera per far smettere di funzionare
+    # i link vecchi. Si crea la prima volta che serve.
+    codice_invito: Mapped[str | None] = mapped_column(String(32), unique=True)
 
     privacy: Mapped["ImpostazioniPrivacy"] = relationship(
         back_populates="utente", cascade="all, delete-orphan", uselist=False
@@ -403,17 +406,33 @@ class FotoProfilo(Base):
     utente: Mapped[Utente] = relationship(back_populates="foto")
 
 
+# Chi può vedere un dato: solo il proprietario, i suoi amici, o chiunque (anche senza account).
+LIVELLI_PRIVACY = ("io", "amici", "tutti")
+VOCI_PRIVACY = ("valore_totale", "portafoglio", "acquisti", "wishlist", "doppioni", "attivita")
+
+
 class ImpostazioniPrivacy(Base):
-    """Cosa dell'utente è visibile ad altri. Tutto privato finché l'utente non cambia idea."""
+    """Chi vede cosa dell'utente. Tutto "io" (solo lui) finché non cambia idea, voce per voce.
+
+    `acquisti` (quanto ha pagato) si vede solo insieme al portafoglio: senza le carte non c'è
+    niente a cui attaccare i prezzi.
+    """
 
     __tablename__ = "impostazioni_privacy"
+    __table_args__ = tuple(
+        CheckConstraint(f"{voce} IN ('io', 'amici', 'tutti')", name=f"{voce}_livello")
+        for voce in VOCI_PRIVACY
+    )
 
     utente_id: Mapped[int] = mapped_column(
         ForeignKey("utenti.id", ondelete="CASCADE"), primary_key=True
     )
-    valore_totale_visibile: Mapped[bool] = mapped_column(default=False, server_default="false")
-    acquisti_visibili: Mapped[bool] = mapped_column(default=False, server_default="false")
-    portafoglio_visibile: Mapped[bool] = mapped_column(default=False, server_default="false")
+    valore_totale: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
+    portafoglio: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
+    acquisti: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
+    wishlist: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
+    doppioni: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
+    attivita: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
 
     utente: Mapped[Utente] = relationship(back_populates="privacy")
 

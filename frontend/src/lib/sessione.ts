@@ -10,10 +10,17 @@
 import { useSyncExternalStore } from "react";
 import { API_URL } from "./api";
 
+/** Chi vede un dato: solo il proprietario, i suoi amici, o chiunque. */
+export type Livello = "io" | "amici" | "tutti";
+
 export type Privacy = {
-  valore_totale_visibile: boolean;
-  acquisti_visibili: boolean;
-  portafoglio_visibile: boolean;
+  valore_totale: Livello;
+  portafoglio: Livello;
+  /** Quanto ho pagato: si vede solo insieme al portafoglio. */
+  acquisti: Livello;
+  wishlist: Livello;
+  doppioni: Livello;
+  attivita: Livello;
 };
 
 export type Profilo = {
@@ -149,6 +156,8 @@ export async function registrati(dati: {
   email: string;
   password: string;
   nome: string;
+  /** Codice del link d'invito di un amico: dopo la registrazione siete subito amici. */
+  invito?: string;
 }): Promise<Profilo> {
   return entra(
     await chiama<RispostaAccesso>("/api/accesso/registrati", {

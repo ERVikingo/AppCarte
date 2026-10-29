@@ -8,7 +8,7 @@ Il catalogo e i prezzi sono pubblici di proposito: sono gli stessi per tutti.
 import re
 import secrets
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -27,8 +27,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.carte import get_db
-from app.db.modelli import FotoProfilo, Gioco, ImpostazioniPrivacy, Utente
+from app.db.modelli import VOCI_PRIVACY, FotoProfilo, Gioco, ImpostazioniPrivacy, Utente
 from app.foto_profilo import MAX_BYTE, TIPO_USCITA, FotoNonValida, prepara
+from app.inviti import ci_sono_blocchi, collega_come_amici, utente_da_codice
 from app.limite import Contatori, get_contatori, limite_utente, secondi_di_attesa
 from app.nome_utente import NomeUtenteNonValido
 from app.nome_utente import controlla as controlla_nome_utente
@@ -94,6 +95,8 @@ class DatiRegistrazione(BaseModel):
     email: str = Field(max_length=254)
     password: str
     nome: str | None = Field(default=None, max_length=100)
+    # Codice del link d'invito di un amico: chi si registra da lì ne diventa subito amico.
+    invito: str | None = Field(default=None, max_length=64)
 
     @field_validator("email")
     @classmethod
@@ -121,10 +124,18 @@ class DatiAccesso(BaseModel):
         return email.strip().lower()
 
 
+Livello = Literal["io", "amici", "tutti"]
+
+
 class Privacy(BaseModel):
-    valore_totale_visibile: bool = False
-    acquisti_visibili: bool = False
-    portafoglio_visibile: bool = False
+    """Per ogni dato, chi lo vede: solo io, i miei amici, tutti. Di partenza tutto "io"."""
+
+    valore_totale: Livello = "io"
+    portafoglio: Livello = "io"
+    acquisti: Livello = "io"
+    wishlist: Livello = "io"
+    doppioni: Livello = "io"
+    attivita: Livello = "io"
 
 
 class DatiPrimoAvvio(BaseModel):
@@ -198,11 +209,7 @@ def _profilo(utente: Utente) -> Profilo:
         username=utente.username,
         giochi=utente.giochi or [],
         lingue=utente.lingue_preferite or [],
-        privacy=Privacy(
-            valore_totale_visibile=p.valore_totale_visibile if p else False,
-            acquisti_visibili=p.acquisti_visibili if p else False,
-            portafoglio_visibile=p.portafoglio_visibile if p else False,
-        ),
+        privacy=Privacy(**{voce: getattr(p, voce) for voce in VOCI_PRIVACY}) if p else Privacy(),
         onboarding_completato=utente.onboarding_completato_il is not None,
         foto_url=f"/api/foto/{utente.foto.chiave}" if utente.foto else None,
     )
@@ -245,6 +252,12 @@ def registrati(dati: DatiRegistrazione, db: Session = Depends(get_db)):
         privacy=ImpostazioniPrivacy(),  # tutto privato di partenza
     )
     db.add(utente)
+    db.flush()
+    if dati.invito:
+        # Un invito sbagliato o vecchio non deve impedire di registrarsi: si ignora.
+        invitante = utente_da_codice(db, dati.invito)
+        if invitante is not None and not ci_sono_blocchi(db, utente.id, invitante.id):
+            collega_come_amici(db, invitante.id, utente.id)
     db.commit()
     db.refresh(utente)
     return RispostaAccesso(
