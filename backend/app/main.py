@@ -1,4 +1,6 @@
+import asyncio
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,8 +19,22 @@ from app.api.profili import router as router_profili
 from app.api.scambi import router as router_scambi
 from app.api.ubicazioni import router as router_ubicazioni
 from app.api.wishlist import router as router_wishlist
+from app.mantieni_sveglio import ripeti_chiamata, url_da_chiamare
 
-app = FastAPI(title="TCG Portfolio Tracker")
+
+@asynccontextmanager
+async def ciclo_di_vita(_: FastAPI):
+    # Su Render (piano gratuito) il servizio si richiama da solo per non addormentarsi.
+    url = url_da_chiamare()
+    compito = asyncio.create_task(ripeti_chiamata(url)) if url else None
+    try:
+        yield
+    finally:
+        if compito:
+            compito.cancel()
+
+
+app = FastAPI(title="TCG Portfolio Tracker", lifespan=ciclo_di_vita)
 
 # Indirizzi da cui il frontend può chiamare le API (separati da virgola).
 origini = [
