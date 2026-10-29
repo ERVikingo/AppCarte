@@ -285,9 +285,19 @@ def aggiungi_acquisto(
     db: Session = Depends(get_db),
 ):
     _controlla_riferimenti(db, utente, dati)
+    # Qui e non in cima: le notifiche importano la wishlist, che importa questo file.
+    from app.api.fiera import _doppioni
+    from app.notifiche.amici import avvisa_doppioni, ha_amici
+
+    prima = {d.carta_id for d in _doppioni(db, utente)} if ha_amici(db, utente.id) else None
     posizione = PosizionePortafoglio(utente_id=utente.id)
     _applica(posizione, dati)
     db.add(posizione)
+    db.flush()
+    if prima is not None:
+        # Doppioni nuovi: carte che prima non lo erano. Gli amici che le cercano vengono avvisati.
+        ora = {d.carta_id for d in _doppioni(db, utente)}
+        avvisa_doppioni(db, utente, ora - prima)
     return _ricarica(db, posizione)
 
 

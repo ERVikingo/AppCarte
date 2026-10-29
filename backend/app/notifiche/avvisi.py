@@ -71,7 +71,14 @@ def preferenze_di(db: Session, utente_id: int) -> PreferenzeNotifiche:
     preferenze = db.get(PreferenzeNotifiche, utente_id)
     if preferenze is None:
         preferenze = PreferenzeNotifiche(
-            utente_id=utente_id, avvisi_prezzo=True, nuovi_ribassi=True, push=True, email=False
+            utente_id=utente_id,
+            avvisi_prezzo=True,
+            nuovi_ribassi=True,
+            push=True,
+            email=False,
+            amicizie=True,
+            scambi=True,
+            doppioni_amici=True,
         )
     return preferenze
 

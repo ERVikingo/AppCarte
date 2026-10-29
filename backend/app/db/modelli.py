@@ -579,6 +579,10 @@ class PreferenzeNotifiche(Base):
     # Canali: notifica sul telefono/browser e email
     push: Mapped[bool] = mapped_column(default=True, server_default="true")
     email: Mapped[bool] = mapped_column(default=False, server_default="false")
+    # Avvisi tra amici, un interruttore per tipo
+    amicizie: Mapped[bool] = mapped_column(default=True, server_default="true")
+    scambi: Mapped[bool] = mapped_column(default=True, server_default="true")
+    doppioni_amici: Mapped[bool] = mapped_column(default=True, server_default="true")
 
 
 class IscrizionePush(Base):
@@ -615,6 +619,10 @@ class Notifica(Base):
     carta_id: Mapped[int | None] = mapped_column(ForeignKey("carte.id", ondelete="SET NULL"))
     letta_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     creata_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Gli avvisi di uno stesso amico e tipo, finché non letti, restano una notifica sola:
+    # `gruppo` li lega (es. "doppioni:12") e `n` conta quanti eventi contiene.
+    gruppo: Mapped[str | None] = mapped_column(String(80))
+    n: Mapped[int] = mapped_column(default=1, server_default="1")
 
     carta: Mapped[Carta | None] = relationship()
 

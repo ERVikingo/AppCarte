@@ -6,18 +6,18 @@ smette di esserlo. Per non rivelare chi ha bloccato chi, in tutti questi casi ch
 riceve lo stesso errore di un utente che non esiste.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy import delete, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.api.accesso import utente_corrente
 from app.api.carte import get_db
-from app.db.modelli import Amicizia, Blocco, Utente
+from app.db.modelli import Amicizia, Blocco, Notifica, PosizionePortafoglio, Utente
 from app.inviti import (
     ci_sono_blocchi,
     codice_invito_di,
@@ -29,6 +29,8 @@ from app.inviti import (
 )
 from app.limite import Contatori, get_contatori
 from app.nome_utente import normalizza
+from app.notifiche.amici import avvisa, nome_di
+from app.notifiche.push import InviaPush, get_invia_push
 
 router = APIRouter(prefix="/api/amici", tags=["amici"])
 # Il link d'invito si apre anche senza account: chi lo apre vede solo chi l'ha mandato.
@@ -119,6 +121,27 @@ def _richiesta_in_attesa(db: Session, richiesta_id: int, io: Utente, *, ricevuta
     return r
 
 
+def _avvisa_accettata(db: Session, io: Utente, altro: Utente, invia: InviaPush) -> None:
+    """`io` ha accettato: lo dice a `altro`, che aveva chiesto per primo."""
+    # La richiesta in attesa di `altro` non serve più: se non l'ha letta si toglie.
+    db.execute(
+        delete(Notifica).where(
+            Notifica.utente_id == io.id,
+            Notifica.gruppo == f"amicizia:{altro.id}",
+            Notifica.letta_il.is_(None),
+        )
+    )
+    avvisa(
+        db,
+        altro.id,
+        "amicizia_accettata",
+        f"{nome_di(io)} ha accettato la tua richiesta",
+        "Adesso siete amici.",
+        f"/u/{io.username}" if io.username else "/amici",
+        invia=invia,
+    )
+
+
 class NumeriAmico(BaseModel):
     """I numeri di un amico nell'elenco Amici: None = non li mostra agli amici."""
 
@@ -149,6 +172,54 @@ def elenco_amici(io: Annotated[Utente, Depends(utente_corrente)], db: Session = 
     from app.api.profili import numeri_amico
 
     return [Amico(**_persona(u).model_dump(), numeri=numeri_amico(db, io, u)) for u in amici]
+
+
+MAX_ATTIVITA_AMICI = 40
+GIORNI_ATTIVITA = 30
+
+
+class AttivitaAmico(BaseModel):
+    """Una carta che un amico ha aggiunto: solo cosa e quando, mai prezzi né quantità."""
+
+    persona: PersonaAmica
+    carta_id: int
+    codice: str
+    nome: str
+    immagine_url: str | None
+    quando: datetime
+
+
+@router.get("/attivita", response_model=list[AttivitaAmico])
+def attivita_amici(io: Annotated[Utente, Depends(utente_corrente)], db: Session = Depends(get_db)):
+    """Le ultime carte aggiunte dagli amici, solo di chi mostra l'attività agli amici o a tutti."""
+    from app.notifiche.amici import amici_di
+
+    visibili = {
+        a.id: a
+        for a in amici_di(db, io.id)
+        if a.privacy is not None and a.privacy.attivita in ("amici", "tutti")
+    }
+    if not visibili:
+        return []
+    da = datetime.now(UTC) - timedelta(days=GIORNI_ATTIVITA)
+    posizioni = db.scalars(
+        select(PosizionePortafoglio)
+        .where(PosizionePortafoglio.utente_id.in_(visibili), PosizionePortafoglio.creato_il >= da)
+        .options(joinedload(PosizionePortafoglio.carta))
+        .order_by(PosizionePortafoglio.creato_il.desc(), PosizionePortafoglio.id.desc())
+        .limit(MAX_ATTIVITA_AMICI)
+    ).all()
+    return [
+        AttivitaAmico(
+            persona=_persona(visibili[p.utente_id]),
+            carta_id=p.carta_id,
+            codice=p.carta.codice,
+            nome=p.carta.nome,
+            immagine_url=p.carta.immagine_url,
+            quando=p.creato_il,
+        )
+        for p in posizioni
+    ]
 
 
 @router.get("/richieste", response_model=Richieste)
@@ -184,6 +255,7 @@ def chiedi_amicizia(
     io: Annotated[Utente, Depends(utente_corrente)],
     contatori: Contatori = Depends(get_contatori),
     db: Session = Depends(get_db),
+    invia: InviaPush = Depends(get_invia_push),
 ):
     altro = _per_username(db, dati.username, io)
     esistente = rapporto(db, io.id, altro.id)
@@ -196,6 +268,7 @@ def chiedi_amicizia(
                 raise HTTPException(status.HTTP_409_CONFLICT, "Hai già chiesto l'amicizia.")
             # Richieste incrociate: l'altro l'aveva già chiesta a me, quindi ci si accetta.
             esistente.stato = "accettata"
+            _avvisa_accettata(db, io, altro, invia)
             db.commit()
             return StatoAmicizia(stato="amici", richiesta_id=esistente.id)
         # Rifiutata: chi l'aveva fatta non può insistere; chi l'ha rifiutata può ripensarci.
@@ -229,6 +302,16 @@ def chiedi_amicizia(
 
     richiesta = Amicizia(richiedente_id=io.id, destinatario_id=altro.id, stato="in_attesa")
     db.add(richiesta)
+    avvisa(
+        db,
+        altro.id,
+        "amicizia",
+        f"{nome_di(io)} vuole essere tuo amico",
+        "Apri Amici per accettare o rifiutare.",
+        "/amici",
+        gruppo=f"amicizia:{io.id}",
+        invia=invia,
+    )
     db.commit()
     contatori.aggiungi(chiave, FINESTRA_GIORNO)
     return StatoAmicizia(stato="richiesta_inviata", richiesta_id=richiesta.id)
@@ -239,9 +322,11 @@ def accetta(
     richiesta_id: int,
     io: Annotated[Utente, Depends(utente_corrente)],
     db: Session = Depends(get_db),
+    invia: InviaPush = Depends(get_invia_push),
 ):
     r = _richiesta_in_attesa(db, richiesta_id, io, ricevuta=True)
     r.stato = "accettata"
+    _avvisa_accettata(db, io, r.richiedente, invia)
     db.commit()
     return _persona(r.richiedente)
 
@@ -266,6 +351,13 @@ def annulla(
 ):
     """Chi l'ha fatta ritira la richiesta ancora in attesa."""
     r = _richiesta_in_attesa(db, richiesta_id, io, ricevuta=False)
+    db.execute(
+        delete(Notifica).where(
+            Notifica.utente_id == r.destinatario_id,
+            Notifica.gruppo == f"amicizia:{io.id}",
+            Notifica.letta_il.is_(None),
+        )
+    )
     db.delete(r)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -41,7 +41,6 @@ from app.db.modelli import (
     Carta,
     CartaScambio,
     EventoScambio,
-    Notifica,
     PosizionePortafoglio,
     Scambio,
     Utente,
@@ -50,6 +49,7 @@ from app.db.modelli import (
 from app.domain.regole import regole
 from app.inviti import ci_sono_blocchi, sono_amici
 from app.nome_utente import normalizza
+from app.notifiche.amici import avvisa, nome_di
 from app.portafoglio.calcolo import CONDIZIONE_IPOTIZZATA
 
 router = APIRouter(prefix="/api/scambi", tags=["scambi"])
@@ -325,15 +325,13 @@ def _evento(scambio: Scambio, utente: Utente, azione: str) -> None:
 
 
 def _avvisa(db: Session, destinatario: Utente, mittente: Utente, titolo: str, scambio: Scambio):
-    nome = mittente.nome or mittente.username or "Un amico"
-    db.add(
-        Notifica(
-            utente_id=destinatario.id,
-            tipo="scambio",
-            titolo=titolo.format(nome=nome),
-            testo="Apri lo scambio per vedere carte e conguaglio.",
-            url=f"/scambi#scambio-{scambio.id}",
-        )
+    avvisa(
+        db,
+        destinatario.id,
+        "scambio",
+        titolo.format(nome=nome_di(mittente)),
+        "Apri lo scambio per vedere carte e conguaglio.",
+        f"/scambi#scambio-{scambio.id}",
     )
 
 
