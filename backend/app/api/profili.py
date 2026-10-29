@@ -25,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.accesso import utente_corrente
-from app.api.amicizie import StatoAmicizia, stato_con
+from app.api.amicizie import NumeriAmico, StatoAmicizia, stato_con
 from app.api.carte import get_db
 from app.api.fiera import CercatoPubblico, Doppione, _cercati, _doppioni
 from app.api.portafoglio import (
@@ -75,15 +75,19 @@ class ProfiloPubblico(BaseModel):
 
 
 class RigaPortafoglio(BaseModel):
+    carta_id: int
     codice: str
     nome: str
     set_nome: str | None
+    rarita: str | None
     immagine_url: str | None
     tipo: str
     lingua: str
     condizione: str | None
     grading: str | None
     copie: int
+    # Prezzo di oggi per copia: solo se il proprietario mostra il valore della collezione.
+    valore_unitario: Decimal | None = None
     # Solo se il proprietario mostra anche "quanto ho pagato" a chi guarda.
     costo_unitario: Decimal | None = None
     data_acquisto: date | None = None
@@ -92,6 +96,7 @@ class RigaPortafoglio(BaseModel):
 class Portafoglio(BaseModel):
     righe: list[RigaPortafoglio]
     prezzi_visibili: bool
+    valori_visibili: bool
 
 
 class Attivita(BaseModel):
@@ -215,29 +220,65 @@ def portafoglio_pubblico(
 ):
     _richiede(ctx, "portafoglio")
     prezzi_visibili = ctx.vede("acquisti")
+    valori_visibili = ctx.vede("valore_totale")
+    posizioni = _posizioni_dell_utente(db, ctx.utente)
+    valori = {}
+    if valori_visibili:
+        aperte = [_aperta(p) for p in posizioni]
+        prezzi = _prezzi_di_riferimento(db, {chiave_prezzo(p) for p in aperte if p.copie > 0})
+        valori = {
+            r.posizione_id: r.prezzo_unitario for r in calcola_riepilogo(aperte, prezzi).righe
+        }
     righe = []
-    for p in _posizioni_dell_utente(db, ctx.utente):
+    for p in posizioni:
         aperta = _aperta(p)
         if aperta.copie <= 0:
             continue
         dati = _dati_carta(p)
         righe.append(
             RigaPortafoglio(
+                carta_id=p.carta_id,
                 codice=aperta.codice,
                 nome=aperta.nome,
                 set_nome=dati["set_nome"],
+                rarita=dati["rarita"],
                 immagine_url=dati["immagine_url"],
                 tipo=dati["tipo"],
                 lingua=aperta.lingua,
                 condizione=aperta.condizione,
                 grading=aperta.grading,
                 copie=aperta.copie,
+                valore_unitario=valori.get(p.id),
                 costo_unitario=aperta.costo_unitario if prezzi_visibili else None,
                 data_acquisto=dati["data_acquisto"] if prezzi_visibili else None,
             )
         )
     righe.sort(key=lambda r: (r.nome, r.codice, r.lingua))
-    return Portafoglio(righe=righe, prezzi_visibili=prezzi_visibili)
+    return Portafoglio(
+        righe=righe, prezzi_visibili=prezzi_visibili, valori_visibili=valori_visibili
+    )
+
+
+def numeri_amico(db: Session, io: Utente, amico: Utente) -> NumeriAmico:
+    """Cosa vede `io` dei numeri di `amico`: le stesse regole del profilo con l'occhio "amici"."""
+    ctx = Contesto(amico, "amici", e_il_mio=False, chi_guarda=io)
+    numeri = NumeriAmico()
+    if ctx.vede("valore_totale") or ctx.vede("portafoglio"):
+        aperte = [_aperta(p) for p in _posizioni_dell_utente(db, amico)]
+        prezzi = _prezzi_di_riferimento(db, {chiave_prezzo(p) for p in aperte if p.copie > 0})
+        riepilogo = calcola_riepilogo(aperte, prezzi)
+        if ctx.vede("valore_totale"):
+            numeri.valore_totale = riepilogo.valore_totale
+        if ctx.vede("portafoglio"):
+            numeri.n_carte = riepilogo.n_copie
+    if ctx.vede("doppioni"):
+        doppioni = _doppioni(db, amico)
+        numeri.n_doppioni = sum(d.copie for d in doppioni)
+        cerco = {(c.carta_id, c.lingua) for c in _cercati(db, io)}
+        numeri.n_che_cerchi = sum(
+            1 for d in doppioni if (d.carta_id, d.lingua) in cerco or (d.carta_id, None) in cerco
+        )
+    return numeri
 
 
 @router.get("/{username}/wishlist", response_model=list[CercatoPubblico])

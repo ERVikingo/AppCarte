@@ -2,8 +2,10 @@
 
 // Amici, richieste, blocchi e inviti (backend/app/api/amicizie.py).
 
+import { useEffect, useSyncExternalStore } from "react";
 import { API_URL } from "./api";
-import { chiama } from "./sessione";
+import { type Importo, useDatiUtente } from "./portafoglio";
+import { chiama, useSessione } from "./sessione";
 
 export type Persona = {
   id: number;
@@ -11,6 +13,20 @@ export type Persona = {
   nome: string | null;
   foto_url: string | null;
 };
+
+/** I numeri che un amico mostra agli amici: null = li tiene per sé. */
+export type NumeriAmico = {
+  valore_totale: Importo | null;
+  n_carte: number | null;
+  n_doppioni: number | null;
+  /** Suoi doppioni che sono nella tua wishlist. */
+  n_che_cerchi: number | null;
+};
+
+export type Amico = Persona & { numeri: NumeriAmico };
+
+/** Le tue carte, per segnare gli incroci sulle liste di un amico (backend: /api/fiera/incroci). */
+export type Incroci = { possedute: number[]; doppie: number[]; cercate: number[] };
 
 export type Richiesta = { id: number; persona: Persona; creata_il: string };
 export type Richieste = { ricevute: Richiesta[]; inviate: Richiesta[] };
@@ -29,7 +45,7 @@ const invia = (metodo: string, corpo?: unknown): RequestInit => ({
   ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
 });
 
-export const leggiAmici = () => chiama<Persona[]>("/api/amici");
+export const leggiAmici = () => chiama<Amico[]>("/api/amici");
 export const leggiRichieste = () => chiama<Richieste>("/api/amici/richieste");
 export const leggiBlocchi = () => chiama<Persona[]>("/api/amici/blocchi");
 
@@ -69,4 +85,63 @@ export function linkInvito(codice: string): string {
 
 export function urlFotoPersona(foto_url: string | null): string | null {
   return foto_url ? `${API_URL}${foto_url}` : null;
+}
+
+// --- Richieste in attesa per il menu (badge "Amici") ---
+
+// Ogni quanto si ricontrolla (le richieste non sono urgenti; si rilegge anche tornando sulla
+// scheda e dopo ogni azione nella pagina Amici).
+const OGNI_MS = 3 * 60 * 1000;
+
+let giro = 0;
+const ascoltatori = new Set<() => void>();
+
+/** Da chiamare dopo un'azione su amici o richieste: menu e pagine rileggono i dati. */
+export function aggiornaAmici() {
+  giro += 1;
+  for (const a of ascoltatori) a();
+}
+
+function iscrivi(ascoltatore: () => void) {
+  ascoltatori.add(ascoltatore);
+  return () => ascoltatori.delete(ascoltatore);
+}
+
+export function useGiroAmici(): number {
+  return useSyncExternalStore(
+    iscrivi,
+    () => giro,
+    () => 0,
+  );
+}
+
+/** Quante richieste d'amicizia aspettano una tua risposta (0 per chi non ha fatto l'accesso). */
+export function useRichiesteInAttesa(): number {
+  const g = useGiroAmici();
+  const { fase } = useSessione();
+  useEffect(() => {
+    if (fase !== "utente") return;
+    const timer = setInterval(aggiornaAmici, OGNI_MS);
+    const visibile = () => document.visibilityState === "visible" && aggiornaAmici();
+    document.addEventListener("visibilitychange", visibile);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", visibile);
+    };
+  }, [fase]);
+  // Il parametro "g" il backend lo ignora: serve solo a far rileggere i dati.
+  const { dati } = useDatiUtente<Richieste>(`/api/amici/richieste?g=${g}`);
+  return dati?.ricevute.length ?? 0;
+}
+
+/** Le tue carte possedute, doppie e cercate; null finché non arrivano o senza accesso. */
+export function useIncroci() {
+  const g = useGiroAmici();
+  const { dati } = useDatiUtente<Incroci>(`/api/fiera/incroci?g=${g}`);
+  if (!dati) return null;
+  return {
+    possedute: new Set(dati.possedute),
+    doppie: new Set(dati.doppie),
+    cercate: new Set(dati.cercate),
+  };
 }

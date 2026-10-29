@@ -7,6 +7,7 @@ riceve lo stesso errore di un utente che non esiste.
 """
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -118,7 +119,23 @@ def _richiesta_in_attesa(db: Session, richiesta_id: int, io: Utente, *, ricevuta
     return r
 
 
-@router.get("", response_model=list[PersonaAmica])
+class NumeriAmico(BaseModel):
+    """I numeri di un amico nell'elenco Amici: None = non li mostra agli amici."""
+
+    valore_totale: Decimal | None = None
+    n_carte: int | None = None
+    n_doppioni: int | None = None
+    # Suoi doppioni che sono nella mia wishlist (serve vedere i suoi doppioni).
+    n_che_cerchi: int | None = None
+
+
+class Amico(PersonaAmica):
+    """Un amico nell'elenco, con i numeri che mostra agli amici (vedi app/api/profili.py)."""
+
+    numeri: NumeriAmico
+
+
+@router.get("", response_model=list[Amico])
 def elenco_amici(io: Annotated[Utente, Depends(utente_corrente)], db: Session = Depends(get_db)):
     amicizie = db.scalars(
         select(Amicizia).where(
@@ -128,7 +145,10 @@ def elenco_amici(io: Annotated[Utente, Depends(utente_corrente)], db: Session = 
     ).all()
     amici = [a.destinatario if a.richiedente_id == io.id else a.richiedente for a in amicizie]
     amici.sort(key=lambda u: (u.username or "", u.id))
-    return [_persona(u) for u in amici]
+    # Qui e non in cima: profili.py importa da questo file.
+    from app.api.profili import numeri_amico
+
+    return [Amico(**_persona(u).model_dump(), numeri=numeri_amico(db, io, u)) for u in amici]
 
 
 @router.get("/richieste", response_model=Richieste)

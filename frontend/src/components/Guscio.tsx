@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, Suspense, useEffect } from "react";
 import {
+  IconaAmici,
   IconaCarte,
   IconaDashboard,
   IconaFiera,
@@ -14,6 +15,7 @@ import {
   IconaStella,
 } from "./icone";
 import { MarchioLogo } from "./Logo";
+import { useRichiesteInAttesa } from "@/lib/amici";
 import { registraServiceWorker } from "@/lib/notifiche";
 import { useSessione } from "@/lib/sessione";
 import { Campanella } from "./Campanella";
@@ -27,6 +29,8 @@ type Voce = {
   breve?: string;
   icona: (p: { className?: string }) => ReactNode;
   presto?: boolean;
+  /** Solo nella barra laterale: sul telefono la voce sta nel menu del profilo. */
+  soloPc?: boolean;
 };
 
 const VOCI: Voce[] = [
@@ -35,12 +39,15 @@ const VOCI: Voce[] = [
   { href: "/portafoglio", testo: "Portafoglio", icona: IconaPortafoglio },
   { href: "/wishlist", testo: "Wishlist", icona: IconaStella },
   { href: "/fiera", testo: "Fiera", icona: IconaFiera },
+  { href: "/amici", testo: "Amici", icona: IconaAmici, soloPc: true },
 ];
 
 function attiva(percorso: string, href: string): boolean {
   if (href === "/") return percorso === "/";
   // La scheda di una carta fa parte del catalogo.
   if (href === "/carte") return percorso.startsWith("/carte") || percorso.startsWith("/carta");
+  // Il profilo di un collezionista e gli inviti fanno parte degli amici.
+  if (href === "/amici") return ["/amici", "/u/", "/invito/"].some((p) => percorso.startsWith(p));
   return percorso.startsWith(href);
 }
 
@@ -57,6 +64,7 @@ function Logo() {
 
 /** Voci della barra laterale (PC). */
 function NavLaterale({ percorso }: { percorso: string }) {
+  const richieste = useRichiesteInAttesa();
   return (
     <>
       <nav className="mt-8 flex flex-col gap-1">
@@ -66,6 +74,14 @@ function NavLaterale({ percorso }: { percorso: string }) {
             <>
               <Ico />
               <span className="flex-1">{v.testo}</span>
+              {v.href === "/amici" && richieste > 0 && (
+                <span
+                  aria-label={`${richieste} ${richieste === 1 ? "richiesta" : "richieste"} d'amicizia`}
+                  className="flex h-5 min-w-5 animate-pop items-center justify-center rounded-full border-2 border-ombra bg-rosa px-1 text-[10px] font-extrabold leading-none text-white"
+                >
+                  {richieste > 9 ? "9+" : richieste}
+                </span>
+              )}
               {v.presto && (
                 <span className="rounded-full bg-superficie-3 px-1.5 py-0.5 text-[10px] text-spento">
                   presto
@@ -122,7 +138,7 @@ function NavLaterale({ percorso }: { percorso: string }) {
 function NavMobile({ percorso }: { percorso: string }) {
   return (
     <nav className="fixed inset-x-3 bottom-3 z-30 flex justify-around rounded-2xl border border-linea bg-superficie/95 p-1.5 backdrop-blur lg:hidden">
-      {VOCI.filter((v) => !v.presto).map((v) => {
+      {VOCI.filter((v) => !v.presto && !v.soloPc).map((v) => {
         const Ico = v.icona;
         const acceso = attiva(percorso, v.href);
         return (

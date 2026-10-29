@@ -189,6 +189,32 @@ def _condivisione(db: Session, utente: Utente) -> Condivisione | None:
     )
 
 
+class Incroci(BaseModel):
+    """Le carte di chi chiede, per segnare "ce l'hai anche tu", "la cerchi", "è un tuo doppione"
+    sulle liste di un amico. Sono solo dati suoi: niente dell'amico passa di qui."""
+
+    possedute: list[int]  # carta_id
+    doppie: list[int]
+    cercate: list[int]
+
+
+@router.get("/incroci", response_model=Incroci)
+def incroci(
+    utente: Annotated[Utente, Depends(utente_corrente)],
+    db: Session = Depends(get_db),
+):
+    possedute = {
+        p.carta_id
+        for p in _posizioni_dell_utente(db, utente)
+        if p.quantita - sum(v.quantita for v in p.vendite) > 0
+    }
+    return Incroci(
+        possedute=sorted(possedute),
+        doppie=sorted({d.carta_id for d in _doppioni(db, utente)}),
+        cercate=sorted({v.carta_id for v in _carica(db, utente)}),
+    )
+
+
 @router.get("", response_model=ListaFiera)
 def lista_fiera(
     utente: Annotated[Utente, Depends(utente_corrente)],
