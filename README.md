@@ -264,43 +264,38 @@ Note:
 - Dopo l'aggiornamento ricarica la pagina delle carte (si avvia con `avvia.ps1`, vedi sopra).
 - Gli script stanno nella cartella `strumenti/`; i `.bat` sono solo i pulsanti.
 
-### 7. Database condiviso su Supabase e lavorare in due
-Per l'MVP il database "vero" sta su Supabase (Postgres 17, regione Parigi). Il codice gira in locale sul
-PC di ciascuno e punta allo stesso database. Il Postgres di Docker (punto 2) resta per provare le
-migration prima di toccare Supabase.
+### 7. Ambienti: locale, sviluppo e produzione
+Il progetto ha **tre database separati**, per non rovinare i dati degli utenti veri:
 
-**Collegarsi**
+| Ambiente | Database | Per cosa |
+|---|---|---|
+| Locale | Postgres in Docker (punto 2) | Provare le migration e le cose rotte |
+| Sviluppo | Supabase `appcarte-dev` (Postgres 17, Parigi) | Lavorare in due sugli stessi dati di prova |
+| Produzione | Supabase `appcarte-prod` | Gli utenti veri, solo dal sito online |
+
+Il codice gira in locale sul PC di ciascuno e nel `.env` ci sono **solo** locale e sviluppo. La produzione sta
+nei pannelli di Render, Vercel e GitHub. Il quadro completo (regole, procedura per le migration, controlli) è in
+[`docs/ambienti.md`](docs/ambienti.md).
+
+**Collegarsi allo sviluppo**
 1. Chi si aggiunge al progetto viene invitato nell'organizzazione Supabase (*Team → Invite*): così vede il
    pannello senza usare l'account di un altro.
-2. Dal pannello: *Connect → Direct → Session pooler* (quello IPv4, porta **5432**: la connessione diretta è
-   solo IPv6 e da molte reti di casa non funziona; la porta 6543 non va bene per Alembic).
+2. Dal pannello di `appcarte-dev`: *Connect → Direct → Session pooler* (quello IPv4, porta **5432**: la
+   connessione diretta è solo IPv6 e da molte reti di casa non funziona; la porta 6543 non va bene per Alembic).
 3. Nel proprio `.env` si mette `DATABASE_URL=postgresql://postgres.<ref-progetto>:<password>@<host-pooler>:5432/postgres`.
    Se la password ha caratteri speciali (`@ : / # ? %`) vanno scritti in codifica percentuale (`@` → `%40`).
-4. La password del database passa da persona a persona con un gestore di password, **mai** in chat né nei
-   commit. Se è finita dove non doveva, si cambia da *Project Settings → Database*.
+4. La password passa da persona a persona con un gestore di password, **mai** in chat né nei commit.
 5. Chiavi e token (CardTrader, eBay, `SECRET_KEY`) restano nel `.env` di ciascuno. Se nel `.env` ci sono due
    righe `DATABASE_URL`, vale l'ultima: per tornare al database locale si commenta quella di Supabase.
 
-**Regole per non pestarsi i piedi**
-- **Migration.** Lo schema è uno solo per tutti. Si prova prima sul Postgres locale (`alembic upgrade head`
-  con la `DATABASE_URL` locale) e si applica a Supabase **solo dopo il merge su `main`**, a opera di una
-  persona sola. Se due branch creano la stessa revisione (es. due `0020`), Alembic segnala più "teste":
-  chi fa il merge per secondo rinumera la sua.
-- **RLS.** Su Supabase le tabelle di `public` sono esposte dalle API pubbliche. Ogni tabella nuova deve
-  avere `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` (senza policy) nella sua migration, come fa la 0019. Il
-  backend si collega come ruolo `postgres`, che non è soggetto all'RLS. Dopo ogni migration si controllano gli
-  avvisi di sicurezza nel pannello (*Advisors*): devono restare solo quelli informativi.
-- **Scansioni.** Le scansioni di Vinted ed eBay le lancia **un solo PC**. Il pilota Vinted prevede una
-  scansione alla volta e uno stop di 6 ore dopo un blocco, e la quota eBay (2.500 chiamate al giorno) è una
-  sola. Due scansioni insieme raddoppiano i rischi e consumano la quota in metà tempo.
-- **Dati di prova.** Gli utenti di prova si registrano con un'email riconoscibile (es.
-  `nome+test@example.com`) e si cancellano a fine prova: gli utenti veri non vanno toccati.
-- **Spazio.** Il piano gratuito ha 500 MB e non fa backup: si guarda la dimensione ogni tanto (a fine
-  ottobre 2026 era di circa 128 MB, la parte che cresce è `annunci`). Prima di mandare l'app alle prime
-  persone si passa al piano Pro, o a un VPS, per avere i backup.
-
-Quando il progetto passerà a un VPS (Hetzner) il database si sposta con un dump/ripristino e si cambia solo
-`DATABASE_URL`: il codice non cambia.
+**Regole in breve**
+- **Migration:** prima sul locale, poi su sviluppo e su produzione **solo dopo il merge su `main`**, a opera di
+  una persona sola.
+- **RLS:** ogni tabella nuova attiva `ENABLE ROW LEVEL SECURITY` (senza policy) nella sua migration, come la 0019.
+- **Scansioni** (Vinted, eBay, CardTrader): solo in produzione, una alla volta.
+- **Utenti:** in sviluppo solo utenti di prova (`nome+test@example.com`); mai copiare utenti di produzione.
+- **Spazio:** il piano gratuito ha 500 MB e non fa backup; prima delle prime persone si passa al piano Pro o a
+  un VPS (Hetzner), cambiando solo `DATABASE_URL`.
 
 ---
 
