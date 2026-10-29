@@ -666,3 +666,92 @@ class RicercaEbay(Base):
     ultima_ricerca: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     chiamate: Mapped[int] = mapped_column(default=0)
     annunci_visti: Mapped[int] = mapped_column(default=0)
+
+
+STATI_SCAMBIO = ("inviata", "controproposta", "accettata", "rifiutata", "annullata")
+STATI_SCAMBIO_APERTI = ("inviata", "controproposta")
+
+
+class Scambio(Base):
+    """Una proposta di scambio tra due amici: carte date, carte ricevute ed eventuale conguaglio.
+
+    `turno_id` è chi deve rispondere (accettare, rifiutare o fare una controproposta); l'altro
+    può solo annullare. Il conguaglio è sempre >= 0 e lo paga `conguaglio_da_id` all'altro.
+    L'app registra solo l'accordo: pagamento e spedizione li gestiscono i due amici.
+    """
+
+    __tablename__ = "scambi"
+    __table_args__ = (
+        CheckConstraint("proponente_id <> destinatario_id", name="no_se_stessi"),
+        CheckConstraint(
+            "stato IN ('inviata', 'controproposta', 'accettata', 'rifiutata', 'annullata')",
+            name="stato",
+        ),
+        CheckConstraint("conguaglio >= 0", name="conguaglio_positivo"),
+        Index("ix_scambi_proponente", "proponente_id"),
+        Index("ix_scambi_destinatario", "destinatario_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proponente_id: Mapped[int] = mapped_column(ForeignKey("utenti.id", ondelete="CASCADE"))
+    destinatario_id: Mapped[int] = mapped_column(ForeignKey("utenti.id", ondelete="CASCADE"))
+    stato: Mapped[str] = mapped_column(String(15), default="inviata", server_default="inviata")
+    turno_id: Mapped[int | None] = mapped_column(ForeignKey("utenti.id", ondelete="CASCADE"))
+    conguaglio: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=Decimal("0"), server_default="0"
+    )
+    conguaglio_da_id: Mapped[int | None] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE")
+    )
+    nota: Mapped[str | None] = mapped_column(String(500))
+    creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    aggiornato_il: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    concluso_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    proponente: Mapped[Utente] = relationship(foreign_keys=[proponente_id])
+    destinatario: Mapped[Utente] = relationship(foreign_keys=[destinatario_id])
+    carte: Mapped[list["CartaScambio"]] = relationship(
+        back_populates="scambio", cascade="all, delete-orphan", order_by="CartaScambio.id"
+    )
+    eventi: Mapped[list["EventoScambio"]] = relationship(
+        back_populates="scambio", cascade="all, delete-orphan", order_by="EventoScambio.id"
+    )
+
+
+class CartaScambio(Base):
+    """Una carta dentro uno scambio: chi la dà, quale (carta, lingua, condizione) e quante.
+
+    `valore_unitario` è il prezzo di mercato del giorno in cui lo scambio è stato accettato:
+    da lì si calcolano il prezzo di vendita per chi la dà e il costo per chi la riceve.
+    """
+
+    __tablename__ = "carte_scambio"
+    __table_args__ = (CheckConstraint("quantita > 0", name="quantita_positiva"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scambio_id: Mapped[int] = mapped_column(ForeignKey("scambi.id", ondelete="CASCADE"), index=True)
+    da_utente_id: Mapped[int] = mapped_column(ForeignKey("utenti.id", ondelete="CASCADE"))
+    carta_id: Mapped[int] = mapped_column(ForeignKey("carte.id"))
+    lingua: Mapped[str] = mapped_column(String(10))
+    condizione: Mapped[str | None] = mapped_column(String(10))
+    quantita: Mapped[int]
+    valore_unitario: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+
+    scambio: Mapped[Scambio] = relationship(back_populates="carte")
+    carta: Mapped[Carta] = relationship()
+
+
+class EventoScambio(Base):
+    """Lo storico di uno scambio: chi ha proposto, controproposto, accettato, rifiutato..."""
+
+    __tablename__ = "eventi_scambio"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scambio_id: Mapped[int] = mapped_column(ForeignKey("scambi.id", ondelete="CASCADE"), index=True)
+    utente_id: Mapped[int] = mapped_column(ForeignKey("utenti.id", ondelete="CASCADE"))
+    azione: Mapped[str] = mapped_column(String(15))  # come gli stati dello scambio
+    creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    scambio: Mapped[Scambio] = relationship(back_populates="eventi")

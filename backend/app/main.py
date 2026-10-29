@@ -8,11 +8,13 @@ from app.api.accesso import router_foto
 from app.api.amicizie import router as router_amicizie
 from app.api.amicizie import router_inviti
 from app.api.carte import router as router_carte
+from app.api.confronti import router as router_confronti
 from app.api.fiera import router as router_fiera
 from app.api.notifiche import router as router_notifiche
 from app.api.portafoglio import router as router_portafoglio
 from app.api.portafoglio_csv import router as router_portafoglio_csv
 from app.api.profili import router as router_profili
+from app.api.scambi import router as router_scambi
 from app.api.ubicazioni import router as router_ubicazioni
 from app.api.wishlist import router as router_wishlist
 
@@ -40,6 +42,8 @@ app.include_router(router_ubicazioni)
 app.include_router(router_wishlist)
 app.include_router(router_notifiche)
 app.include_router(router_fiera)
+app.include_router(router_confronti)
+app.include_router(router_scambi)
 app.include_router(router_amicizie)
 app.include_router(router_inviti)
 app.include_router(router_profili)

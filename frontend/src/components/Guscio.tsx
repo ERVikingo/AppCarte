@@ -16,6 +16,7 @@ import {
 } from "./icone";
 import { MarchioLogo } from "./Logo";
 import { useRichiesteInAttesa } from "@/lib/amici";
+import { useScambiDaRispondere } from "@/lib/scambi";
 import { registraServiceWorker } from "@/lib/notifiche";
 import { useSessione } from "@/lib/sessione";
 import { Campanella } from "./Campanella";
@@ -47,7 +48,8 @@ function attiva(percorso: string, href: string): boolean {
   // La scheda di una carta fa parte del catalogo.
   if (href === "/carte") return percorso.startsWith("/carte") || percorso.startsWith("/carta");
   // Il profilo di un collezionista e gli inviti fanno parte degli amici.
-  if (href === "/amici") return ["/amici", "/u/", "/invito/"].some((p) => percorso.startsWith(p));
+  if (href === "/amici")
+    return ["/amici", "/u/", "/invito/", "/scambi"].some((p) => percorso.startsWith(p));
   return percorso.startsWith(href);
 }
 
@@ -64,7 +66,8 @@ function Logo() {
 
 /** Voci della barra laterale (PC). */
 function NavLaterale({ percorso }: { percorso: string }) {
-  const richieste = useRichiesteInAttesa();
+  // Richieste d'amicizia e scambi che aspettano una tua risposta.
+  const richieste = useRichiesteInAttesa() + useScambiDaRispondere();
   return (
     <>
       <nav className="mt-8 flex flex-col gap-1">
@@ -76,7 +79,7 @@ function NavLaterale({ percorso }: { percorso: string }) {
               <span className="flex-1">{v.testo}</span>
               {v.href === "/amici" && richieste > 0 && (
                 <span
-                  aria-label={`${richieste} ${richieste === 1 ? "richiesta" : "richieste"} d'amicizia`}
+                  aria-label={`${richieste} ${richieste === 1 ? "cosa aspetta" : "cose aspettano"} una tua risposta`}
                   className="flex h-5 min-w-5 animate-pop items-center justify-center rounded-full border-2 border-ombra bg-rosa px-1 text-[10px] font-extrabold leading-none text-white"
                 >
                   {richieste > 9 ? "9+" : richieste}
