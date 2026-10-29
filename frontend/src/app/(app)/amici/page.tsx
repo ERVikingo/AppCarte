@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { BottoneAggiungiAmico, FotoPersona } from "@/components/amici";
+import { AttivitaAmici } from "@/components/attivita-amici";
 import { ClassificaAmici } from "@/components/confronti";
 import { CodiceQr } from "@/components/fiera";
 import { IllustrazioneCarte, SoloConAccesso, ordine } from "@/components/portafoglio";
@@ -571,6 +572,14 @@ function Contenuto() {
         <div className="entra grid gap-6 md:grid-cols-[1fr_16rem] [&>*]:min-w-0" style={ordine(3)}>
           <ClassificaAmici />
           <LinkScambi />
+        </div>
+      )}
+
+      {dati && dati.amici.length > 0 && (
+        <div className="entra" style={ordine(3)}>
+          <Sezione titolo="Cosa fanno i tuoi amici">
+            <AttivitaAmici />
+          </Sezione>
         </div>
       )}
 

@@ -338,6 +338,21 @@ const VOCI_NOTIFICHE: {
     spiegazione: "Un altro avviso se, già sotto target, cala di un altro 10%.",
   },
   {
+    campo: "amicizie",
+    testo: "Richieste d'amicizia",
+    spiegazione: "Quando qualcuno ti chiede l'amicizia o accetta la tua richiesta.",
+  },
+  {
+    campo: "scambi",
+    testo: "Scambi",
+    spiegazione: "Quando un amico ti propone uno scambio o risponde alla tua proposta.",
+  },
+  {
+    campo: "doppioni_amici",
+    testo: "Doppioni che cerchi",
+    spiegazione: "Quando un amico mette tra i doppioni una carta della tua wishlist.",
+  },
+  {
     campo: "push",
     testo: "Sul telefono",
     spiegazione: "Notifica push sui dispositivi dove le hai attivate.",
@@ -494,11 +509,15 @@ function Notifiche() {
                   onCambio={(valore) =>
                     esegui(voce.campo, async () => {
                       const { avvisi_prezzo, nuovi_ribassi, push, email } = stato;
+                      const { amicizie, scambi, doppioni_amici } = stato;
                       await salvaPreferenze({
                         avvisi_prezzo,
                         nuovi_ribassi,
                         push,
                         email,
+                        amicizie,
+                        scambi,
+                        doppioni_amici,
                         [voce.campo]: valore,
                       });
                     })

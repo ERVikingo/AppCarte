@@ -331,12 +331,24 @@ def test_preferenze_predefinite_e_salvate(client, db):
         "nuovi_ribassi": True,
         "push": True,
         "email": False,
+        "amicizie": True,
+        "scambi": True,
+        "doppioni_amici": True,
         "push_disponibili": False,  # nessuna VAPID_PRIVATE_KEY nei test
         "n_dispositivi": 0,
     }
-    nuove = {"avvisi_prezzo": True, "nuovi_ribassi": False, "push": True, "email": True}
+    nuove = {
+        "avvisi_prezzo": True,
+        "nuovi_ribassi": False,
+        "push": True,
+        "email": True,
+        "amicizie": True,
+        "scambi": False,
+        "doppioni_amici": True,
+    }
     salvato = client.put("/api/notifiche/preferenze", json=nuove, headers=_h(utente)).json()
     assert salvato["email"] is True and salvato["nuovi_ribassi"] is False
+    assert salvato["scambi"] is False and salvato["amicizie"] is True
 
 
 def test_iscrizione_dispositivo_e_prova(client, db):

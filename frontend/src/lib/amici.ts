@@ -38,6 +38,16 @@ export type StatoAmicizia = {
 
 export type RisultatoRicerca = { persona: Persona; amicizia: StatoAmicizia };
 
+/** Una carta aggiunta da un amico (solo cosa e quando: mai prezzi né quantità). */
+export type AttivitaAmico = {
+  persona: Persona;
+  carta_id: number;
+  codice: string;
+  nome: string;
+  immagine_url: string | null;
+  quando: string;
+};
+
 export type Invitante = { nome: string | null; username: string | null; foto_url: string | null };
 
 const invia = (metodo: string, corpo?: unknown): RequestInit => ({
@@ -132,6 +142,13 @@ export function useRichiesteInAttesa(): number {
   // Il parametro "g" il backend lo ignora: serve solo a far rileggere i dati.
   const { dati } = useDatiUtente<Richieste>(`/api/amici/richieste?g=${g}`);
   return dati?.ricevute.length ?? 0;
+}
+
+/** Le ultime carte aggiunte dagli amici che mostrano la loro attività; null finché non arriva. */
+export function useAttivitaAmici(): AttivitaAmico[] | null {
+  const g = useGiroAmici();
+  const { dati } = useDatiUtente<AttivitaAmico[]>(`/api/amici/attivita?g=${g}`);
+  return dati ?? null;
 }
 
 /** Le tue carte possedute, doppie e cercate; null finché non arrivano o senza accesso. */

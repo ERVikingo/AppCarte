@@ -33,6 +33,7 @@ class VoceNotifica(BaseModel):
     url: str | None
     carta_id: int | None
     immagine_url: str | None
+    n: int
     letta: bool
     creata_il: datetime
 
@@ -47,6 +48,9 @@ class Preferenze(BaseModel):
     nuovi_ribassi: bool
     push: bool
     email: bool
+    amicizie: bool
+    scambi: bool
+    doppioni_amici: bool
 
 
 class StatoNotifiche(Preferenze):
@@ -98,6 +102,9 @@ def _stato(db: Session, utente: Utente) -> StatoNotifiche:
         nuovi_ribassi=preferenze.nuovi_ribassi,
         push=preferenze.push,
         email=preferenze.email,
+        amicizie=preferenze.amicizie,
+        scambi=preferenze.scambi,
+        doppioni_amici=preferenze.doppioni_amici,
         push_disponibili=chiave_pubblica_push() is not None,
         n_dispositivi=n or 0,
     )
@@ -133,6 +140,7 @@ def notifiche(
                 url=n.url,
                 carta_id=n.carta_id,
                 immagine_url=n.carta.immagine_url if n.carta else None,
+                n=n.n,
                 letta=n.letta_il is not None,
                 creata_il=n.creata_il,
             )

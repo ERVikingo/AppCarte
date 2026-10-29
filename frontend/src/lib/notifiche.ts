@@ -16,6 +16,8 @@ export type Notifica = {
   url: string | null;
   carta_id: number | null;
   immagine_url: string | null;
+  /** Quanti eventi raggruppa (es. 3 doppioni dello stesso amico). */
+  n: number;
   letta: boolean;
   creata_il: string;
 };
@@ -27,6 +29,9 @@ export type PreferenzeNotifiche = {
   nuovi_ribassi: boolean;
   push: boolean;
   email: boolean;
+  amicizie: boolean;
+  scambi: boolean;
+  doppioni_amici: boolean;
 };
 
 export type StatoNotifiche = PreferenzeNotifiche & {
