@@ -46,6 +46,8 @@ export type ListaFiera = {
 
 export type ListaCondivisa = {
   nome: string;
+  /** Il suo nome utente, se l'ha scelto: serve per aggiungerlo agli amici. */
+  username: string | null;
   foto_url: string | null;
   data_prezzi: string | null;
   doppioni: Doppione[];

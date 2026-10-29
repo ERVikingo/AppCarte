@@ -81,6 +81,8 @@ class ListaFiera(BaseModel):
 
 class ListaCondivisa(BaseModel):
     nome: str
+    # Per il pulsante "aggiungi agli amici"; None se non ha ancora scelto un nome utente.
+    username: str | None = None
     foto_url: str | None
     data_prezzi: date | None
     doppioni: list[Doppione]
@@ -247,6 +249,7 @@ def lista_condivisa(token: str, db: Session = Depends(get_db)):
     utente = riga.utente
     return ListaCondivisa(
         nome=_nome_pubblico(utente),
+        username=utente.username,
         foto_url=f"/api/foto/{utente.foto.chiave}" if utente.foto else None,
         data_prezzi=_data_prezzi(db),
         doppioni=_doppioni(db, utente),

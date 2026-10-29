@@ -98,13 +98,21 @@ export function MenuProfilo() {
                   <span aria-hidden>→</span>
                 </Link>
                 <Link
+                  href="/amici"
+                  onClick={() => setAperto(false)}
+                  className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-bold transition hover:bg-superficie-2"
+                >
+                  Amici e inviti
+                  <span aria-hidden>→</span>
+                </Link>
+                <Link
                   href="/benvenuto"
                   onClick={() => setAperto(false)}
                   className="flex items-center justify-between rounded-xl px-3 py-2 text-sm transition hover:bg-superficie-2"
                 >
                   Giochi, lingue e privacy
                   <span className="text-[11px] text-spento">
-                    {Object.values(utente.privacy).some(Boolean)
+                    {Object.values(utente.privacy).some((livello) => livello !== "io")
                       ? "in parte pubblico"
                       : "tutto privato"}
                   </span>

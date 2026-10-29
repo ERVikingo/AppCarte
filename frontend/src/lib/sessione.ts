@@ -10,16 +10,25 @@
 import { useSyncExternalStore } from "react";
 import { API_URL } from "./api";
 
+/** Chi vede un dato: solo il proprietario, i suoi amici, o chiunque. */
+export type Livello = "io" | "amici" | "tutti";
+
 export type Privacy = {
-  valore_totale_visibile: boolean;
-  acquisti_visibili: boolean;
-  portafoglio_visibile: boolean;
+  valore_totale: Livello;
+  portafoglio: Livello;
+  /** Quanto ho pagato: si vede solo insieme al portafoglio. */
+  acquisti: Livello;
+  wishlist: Livello;
+  doppioni: Livello;
+  attivita: Livello;
 };
 
 export type Profilo = {
   id: number;
   email: string;
   nome: string | null;
+  /** Il nome unico (senza @) per trovarsi e per il link /u/nome; null finché non lo sceglie. */
+  username: string | null;
   giochi: string[];
   lingue: string[];
   privacy: Privacy;
@@ -147,6 +156,8 @@ export async function registrati(dati: {
   email: string;
   password: string;
   nome: string;
+  /** Codice del link d'invito di un amico: dopo la registrazione siete subito amici. */
+  invito?: string;
 }): Promise<Profilo> {
   return entra(
     await chiama<RispostaAccesso>("/api/accesso/registrati", {
@@ -193,6 +204,29 @@ export async function cambiaNome(nome: string): Promise<Profilo> {
   const utente = await chiama<Profilo>("/api/accesso/io/nome", {
     method: "PUT",
     body: JSON.stringify({ nome }),
+  });
+  imposta({ fase: "utente", utente });
+  return utente;
+}
+
+/** Nome utente: tra 3 e 20 caratteri, lettere minuscole, numeri e _ (vedi backend/app/nome_utente.py). */
+export const MIN_NOME_UTENTE = 3;
+export const MAX_NOME_UTENTE = 20;
+
+export type Disponibilita = { username: string; disponibile: boolean; motivo: string | null };
+
+/** "È libero?": il backend dice anche perché un nome non va bene (riservato, già preso...). */
+export function controllaNomeUtente(nome: string, segnale?: AbortSignal): Promise<Disponibilita> {
+  return chiama<Disponibilita>(
+    `/api/accesso/nome-utente/disponibile?nome=${encodeURIComponent(nome)}`,
+    { signal: segnale },
+  );
+}
+
+export async function impostaNomeUtente(username: string): Promise<Profilo> {
+  const utente = await chiama<Profilo>("/api/accesso/io/nome-utente", {
+    method: "PUT",
+    body: JSON.stringify({ username }),
   });
   imposta({ fase: "utente", utente });
   return utente;

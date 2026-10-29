@@ -8,7 +8,7 @@ Il catalogo e i prezzi sono pubblici di proposito: sono gli stessi per tutti.
 import re
 import secrets
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -16,18 +16,23 @@ from fastapi import (
     Depends,
     Header,
     HTTPException,
+    Query,
     Request,
     Response,
     status,
 )
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.carte import get_db
-from app.db.modelli import FotoProfilo, Gioco, ImpostazioniPrivacy, Utente
+from app.db.modelli import VOCI_PRIVACY, FotoProfilo, Gioco, ImpostazioniPrivacy, Utente
 from app.foto_profilo import MAX_BYTE, TIPO_USCITA, FotoNonValida, prepara
+from app.inviti import ci_sono_blocchi, collega_come_amici, utente_da_codice
 from app.limite import Contatori, get_contatori, limite_utente, secondi_di_attesa
+from app.nome_utente import NomeUtenteNonValido
+from app.nome_utente import controlla as controlla_nome_utente
 from app.posta import InviaReset, get_invia_reset
 from app.sicurezza import (
     MAX_BYTE_PASSWORD,
@@ -90,6 +95,8 @@ class DatiRegistrazione(BaseModel):
     email: str = Field(max_length=254)
     password: str
     nome: str | None = Field(default=None, max_length=100)
+    # Codice del link d'invito di un amico: chi si registra da lì ne diventa subito amico.
+    invito: str | None = Field(default=None, max_length=64)
 
     @field_validator("email")
     @classmethod
@@ -117,10 +124,18 @@ class DatiAccesso(BaseModel):
         return email.strip().lower()
 
 
+Livello = Literal["io", "amici", "tutti"]
+
+
 class Privacy(BaseModel):
-    valore_totale_visibile: bool = False
-    acquisti_visibili: bool = False
-    portafoglio_visibile: bool = False
+    """Per ogni dato, chi lo vede: solo io, i miei amici, tutti. Di partenza tutto "io"."""
+
+    valore_totale: Livello = "io"
+    portafoglio: Livello = "io"
+    acquisti: Livello = "io"
+    wishlist: Livello = "io"
+    doppioni: Livello = "io"
+    attivita: Livello = "io"
 
 
 class DatiPrimoAvvio(BaseModel):
@@ -141,6 +156,8 @@ class Profilo(BaseModel):
     id: int
     email: str
     nome: str | None
+    # Il nome unico (senza @), None finché non l'ha scelto.
+    username: str | None = None
     giochi: list[str]
     lingue: list[str]
     privacy: Privacy
@@ -167,6 +184,17 @@ class DatiNome(BaseModel):
         return nome
 
 
+class DatiNomeUtente(BaseModel):
+    username: str
+
+
+class DisponibilitaNomeUtente(BaseModel):
+    username: str
+    disponibile: bool
+    # Perché non va bene (forma, riservato, già preso...), pronto da mostrare.
+    motivo: str | None = None
+
+
 class RispostaAccesso(BaseModel):
     token: str
     utente: Profilo
@@ -178,13 +206,10 @@ def _profilo(utente: Utente) -> Profilo:
         id=utente.id,
         email=utente.email,
         nome=utente.nome,
+        username=utente.username,
         giochi=utente.giochi or [],
         lingue=utente.lingue_preferite or [],
-        privacy=Privacy(
-            valore_totale_visibile=p.valore_totale_visibile if p else False,
-            acquisti_visibili=p.acquisti_visibili if p else False,
-            portafoglio_visibile=p.portafoglio_visibile if p else False,
-        ),
+        privacy=Privacy(**{voce: getattr(p, voce) for voce in VOCI_PRIVACY}) if p else Privacy(),
         onboarding_completato=utente.onboarding_completato_il is not None,
         foto_url=f"/api/foto/{utente.foto.chiave}" if utente.foto else None,
     )
@@ -227,6 +252,12 @@ def registrati(dati: DatiRegistrazione, db: Session = Depends(get_db)):
         privacy=ImpostazioniPrivacy(),  # tutto privato di partenza
     )
     db.add(utente)
+    db.flush()
+    if dati.invito:
+        # Un invito sbagliato o vecchio non deve impedire di registrarsi: si ignora.
+        invitante = utente_da_codice(db, dati.invito)
+        if invitante is not None and not ci_sono_blocchi(db, utente.id, invitante.id):
+            collega_come_amici(db, invitante.id, utente.id)
     db.commit()
     db.refresh(utente)
     return RispostaAccesso(
@@ -405,6 +436,51 @@ def aggiorna_privacy(
     for campo, valore in dati.model_dump().items():
         setattr(utente.privacy, campo, valore)
     db.commit()
+    db.refresh(utente)
+    return _profilo(utente)
+
+
+def _verifica_nome_utente(db: Session, nome: str, utente: Utente) -> str:
+    """Il nome normalizzato se è valido e libero (o già mio), altrimenti NomeUtenteNonValido."""
+    nome = controlla_nome_utente(nome)
+    occupato = db.scalar(select(Utente.id).where(Utente.username == nome, Utente.id != utente.id))
+    if occupato is not None:
+        raise NomeUtenteNonValido("Questo nome utente è già preso.")
+    return nome
+
+
+@router.get("/nome-utente/disponibile", response_model=DisponibilitaNomeUtente)
+def nome_utente_disponibile(
+    nome: str = Query(max_length=60),
+    utente: Utente = Depends(utente_corrente),
+    db: Session = Depends(get_db),
+):
+    """Per il "è libero?" mentre si scrive. Serve l'accesso (e conta nel limite di richieste)
+    perché non diventi un modo per elencare i nomi degli altri."""
+    try:
+        valido = _verifica_nome_utente(db, nome, utente)
+    except NomeUtenteNonValido as errore:
+        return DisponibilitaNomeUtente(username=nome, disponibile=False, motivo=str(errore))
+    return DisponibilitaNomeUtente(username=valido, disponibile=True)
+
+
+@router.put("/io/nome-utente", response_model=Profilo)
+def imposta_nome_utente(
+    dati: DatiNomeUtente,
+    utente: Utente = Depends(utente_corrente),
+    db: Session = Depends(get_db),
+):
+    try:
+        utente.username = _verifica_nome_utente(db, dati.username, utente)
+    except NomeUtenteNonValido as errore:
+        preso = "già preso" in str(errore)
+        codice = status.HTTP_409_CONFLICT if preso else status.HTTP_422_UNPROCESSABLE_CONTENT
+        raise HTTPException(codice, str(errore)) from errore
+    try:
+        db.commit()
+    except IntegrityError as errore:  # qualcuno l'ha preso un attimo prima
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "Questo nome utente è già preso.") from errore
     db.refresh(utente)
     return _profilo(utente)
 

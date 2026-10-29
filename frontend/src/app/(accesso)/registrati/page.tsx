@@ -26,7 +26,9 @@ function controlla(nome: string, email: string, password: string, consenso: bool
 
 function ModuloRegistrazione() {
   const router = useRouter();
-  const prossima = useSearchParams().get("prossima");
+  const parametri = useSearchParams();
+  const prossima = parametri.get("prossima");
+  const invito = parametri.get("invito") ?? undefined;
   const { fase, utente } = useSessione();
   const [inCorso, setInCorso] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
@@ -50,7 +52,12 @@ function ModuloRegistrazione() {
     setInCorso(true);
     setErrore(null);
     try {
-      const profilo = await registrati({ nome: nome.trim(), email: email.trim(), password });
+      const profilo = await registrati({
+        nome: nome.trim(),
+        email: email.trim(),
+        password,
+        invito,
+      });
       router.replace(destinazioneDopoAccesso(profilo, prossima));
     } catch (e) {
       if (e instanceof ErroreAccesso && e.stato === 409) setErrori({ email: e.message });

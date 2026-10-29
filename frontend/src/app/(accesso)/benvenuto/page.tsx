@@ -5,6 +5,8 @@
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { ColonnaModulo, PulsanteModulo } from "@/components/accesso";
+import { ElencoPrivacy } from "@/components/privacy";
+import { CampoNomeUtente, type Esito, pulisciNomeUtente } from "@/components/CampoNomeUtente";
 import { Avviso, Segnaposto, classi } from "@/components/ui";
 import { type GiocoConConteggio } from "@/lib/api";
 import {
@@ -12,6 +14,7 @@ import {
   type Privacy,
   type Profilo,
   completaPrimoAvvio,
+  impostaNomeUtente,
   useSessione,
 } from "@/lib/sessione";
 import { useDati } from "@/lib/useDati";
@@ -28,53 +31,7 @@ const LINGUE = [
   { codice: "ko", nome: "Coreano" },
 ];
 
-const VOCI_PRIVACY: { chiave: keyof Privacy; titolo: string; spiegazione: string }[] = [
-  {
-    chiave: "valore_totale_visibile",
-    titolo: "Valore totale visibile",
-    spiegazione: "Gli altri vedono quanto vale la tua collezione.",
-  },
-  {
-    chiave: "portafoglio_visibile",
-    titolo: "Carte visibili",
-    spiegazione: "Gli altri vedono quali carte hai (utile in fiera per gli scambi).",
-  },
-  {
-    chiave: "acquisti_visibili",
-    titolo: "Prezzi d'acquisto visibili",
-    spiegazione: "Gli altri vedono quanto hai pagato ogni carta.",
-  },
-];
-
-const PASSI = ["Gioco", "Lingue", "Privacy"];
-
-function Interruttore({
-  acceso,
-  onCambio,
-  etichetta,
-}: {
-  acceso: boolean;
-  onCambio: (v: boolean) => void;
-  etichetta: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={acceso}
-      aria-label={etichetta}
-      onClick={() => onCambio(!acceso)}
-      className={classi(
-        "flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition-colors",
-        acceso ? "justify-end bg-brand" : "justify-start bg-superficie-3",
-      )}
-    >
-      <span
-        className={classi("h-5 w-5 rounded-full transition", acceso ? "bg-su-brand" : "bg-spento")}
-      />
-    </button>
-  );
-}
+const PASSI = ["Nome", "Gioco", "Lingue", "Privacy"];
 
 function Scelta({
   scelta,
@@ -140,6 +97,8 @@ function Passi({ utente }: { utente: Profilo }) {
   );
   const [lingue, setLingue] = useState<string[]>(utente.lingue.length > 0 ? utente.lingue : ["ja"]);
   const [privacy, setPrivacy] = useState<Privacy>(utente.privacy);
+  const [username, setUsername] = useState(utente.username ?? "");
+  const [esitoNome, setEsitoNome] = useState<Esito>("vuoto");
   const [inCorso, setInCorso] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
 
@@ -154,6 +113,8 @@ function Passi({ utente }: { utente: Profilo }) {
     setInCorso(true);
     setErrore(null);
     try {
+      const nomeScelto = pulisciNomeUtente(username);
+      if (nomeScelto !== utente.username) await impostaNomeUtente(nomeScelto);
       await completaPrimoAvvio({ giochi: giochiScelti, lingue, privacy });
       router.replace("/");
     } catch (e) {
@@ -163,7 +124,8 @@ function Passi({ utente }: { utente: Profilo }) {
   }
 
   const nome = utente.nome ?? utente.email.split("@")[0];
-  const puoiAndareAvanti = passo !== 0 || giochiScelti.length > 0;
+  const puoiAndareAvanti =
+    passo === 0 ? esitoNome === "libero" : passo !== 1 || giochiScelti.length > 0;
 
   return (
     <ColonnaModulo
@@ -190,18 +152,36 @@ function Passi({ utente }: { utente: Profilo }) {
           </ol>
         </div>
       }
-      titolo={["Cosa collezioni?", "Che lingue compri?", "Chi può vedere cosa?"][passo]}
+      titolo={
+        ["Come ti chiami?", "Cosa collezioni?", "Che lingue compri?", "Chi può vedere cosa?"][passo]
+      }
       sotto={
         [
+          "Scegli il tuo nome utente: serve per trovarti e per il link al tuo profilo.",
           "Ti mostriamo prima le carte di questi giochi.",
           "Le usiamo per mettere in cima i prezzi giusti. Puoi sceglierne più di una.",
-          "Di partenza è tutto privato. Puoi cambiare idea quando vuoi dal profilo.",
+          "Di partenza è tutto privato, anche per gli amici. Per ogni cosa scegli chi la vede: puoi cambiare idea quando vuoi dal profilo.",
         ][passo]
       }
     >
       {/* La chiave fa ripartire l'animazione d'ingresso a ogni passo. */}
       <div key={passo} className="entra">
         {passo === 0 && (
+          <div>
+            <label htmlFor="nome-utente" className="sr-only">
+              Nome utente
+            </label>
+            <CampoNomeUtente
+              id="nome-utente"
+              valore={username}
+              attuale={utente.username}
+              onCambio={setUsername}
+              onEsito={setEsitoNome}
+            />
+          </div>
+        )}
+
+        {passo === 1 && (
           <div className="grid grid-cols-2 gap-3">
             {giochi.caricamento && [0, 1].map((i) => <Segnaposto key={i} className="h-28" />)}
             {giochi.errore && (
@@ -230,7 +210,7 @@ function Passi({ utente }: { utente: Profilo }) {
           </div>
         )}
 
-        {passo === 1 && (
+        {passo === 2 && (
           <div className="flex flex-wrap gap-2">
             {LINGUE.map((l) => {
               const scelta = lingue.includes(l.codice);
@@ -255,22 +235,11 @@ function Passi({ utente }: { utente: Profilo }) {
           </div>
         )}
 
-        {passo === 2 && (
-          <div className="divide-y divide-linea rounded-pannello border border-linea bg-superficie">
-            {VOCI_PRIVACY.map((v) => (
-              <div key={v.chiave} className="flex items-center justify-between gap-4 p-4">
-                <div>
-                  <div className="text-sm font-bold">{v.titolo}</div>
-                  <div className="mt-0.5 text-xs text-tenue">{v.spiegazione}</div>
-                </div>
-                <Interruttore
-                  acceso={privacy[v.chiave]}
-                  etichetta={v.titolo}
-                  onCambio={(acceso) => setPrivacy((p) => ({ ...p, [v.chiave]: acceso }))}
-                />
-              </div>
-            ))}
-          </div>
+        {passo === 3 && (
+          <ElencoPrivacy
+            privacy={privacy}
+            onCambio={(campo, livello) => setPrivacy((p) => ({ ...p, [campo]: livello }))}
+          />
         )}
       </div>
 
@@ -312,7 +281,7 @@ function Passi({ utente }: { utente: Profilo }) {
           )}
         </div>
       </div>
-      {passo === 0 && !puoiAndareAvanti && !giochi.caricamento && (
+      {passo === 1 && !puoiAndareAvanti && !giochi.caricamento && (
         <p className="mt-3 text-center text-xs text-spento">Scegli almeno un gioco.</p>
       )}
     </ColonnaModulo>

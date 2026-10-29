@@ -282,6 +282,12 @@ class Utente(Base):
     # Ogni token porta questo numero: uscire o cambiare password lo aumenta e butta tutti i token
     # emessi prima (altrimenti un JWT resterebbe valido fino alla scadenza).
     versione_token: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Nome unico (sempre minuscolo, es. "redeipirati") per trovarsi e per i link /u/nome.
+    # Vuoto finché l'utente non lo sceglie.
+    username: Mapped[str | None] = mapped_column(String(20), unique=True)
+    # Codice casuale del link d'invito personale; si rigenera per far smettere di funzionare
+    # i link vecchi. Si crea la prima volta che serve.
+    codice_invito: Mapped[str | None] = mapped_column(String(32), unique=True)
 
     privacy: Mapped["ImpostazioniPrivacy"] = relationship(
         back_populates="utente", cascade="all, delete-orphan", uselist=False
@@ -294,6 +300,86 @@ class Utente(Base):
     )
     foto: Mapped["FotoProfilo | None"] = relationship(
         back_populates="utente", cascade="all, delete-orphan", uselist=False
+    )
+    # Cancellando l'account spariscono richieste, amicizie e blocchi, fatti e ricevuti.
+    amicizie_chieste: Mapped[list["Amicizia"]] = relationship(
+        back_populates="richiedente",
+        foreign_keys="Amicizia.richiedente_id",
+        cascade="all, delete-orphan",
+    )
+    amicizie_ricevute: Mapped[list["Amicizia"]] = relationship(
+        back_populates="destinatario",
+        foreign_keys="Amicizia.destinatario_id",
+        cascade="all, delete-orphan",
+    )
+    blocchi_fatti: Mapped[list["Blocco"]] = relationship(
+        back_populates="bloccante",
+        foreign_keys="Blocco.bloccante_id",
+        cascade="all, delete-orphan",
+    )
+    blocchi_ricevuti: Mapped[list["Blocco"]] = relationship(
+        back_populates="bloccato",
+        foreign_keys="Blocco.bloccato_id",
+        cascade="all, delete-orphan",
+    )
+
+
+STATI_AMICIZIA = ("in_attesa", "accettata", "rifiutata")
+
+
+class Amicizia(Base):
+    """Una richiesta di amicizia e, se accettata, l'amicizia. Una sola riga per coppia.
+
+    Annullare una richiesta o togliere un amico cancella la riga; una richiesta rifiutata resta
+    (stato "rifiutata") per ricordare che chi l'ha fatta non può rifarla subito.
+    """
+
+    __tablename__ = "amicizie"
+    __table_args__ = (
+        CheckConstraint("richiedente_id <> destinatario_id", name="no_se_stessi"),
+        CheckConstraint("stato IN ('in_attesa', 'accettata', 'rifiutata')", name="stato"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    richiedente_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), index=True
+    )
+    destinatario_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), index=True
+    )
+    stato: Mapped[str] = mapped_column(String(10), default="in_attesa", server_default="in_attesa")
+    creata_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    aggiornata_il: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    richiedente: Mapped[Utente] = relationship(
+        back_populates="amicizie_chieste", foreign_keys=[richiedente_id]
+    )
+    destinatario: Mapped[Utente] = relationship(
+        back_populates="amicizie_ricevute", foreign_keys=[destinatario_id]
+    )
+
+
+class Blocco(Base):
+    """`bloccante` ha bloccato `bloccato`: nessuna richiesta, nessun profilo, nessuna amicizia."""
+
+    __tablename__ = "blocchi"
+    __table_args__ = (CheckConstraint("bloccante_id <> bloccato_id", name="no_se_stessi"),)
+
+    bloccante_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), primary_key=True
+    )
+    bloccato_id: Mapped[int] = mapped_column(
+        ForeignKey("utenti.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    bloccante: Mapped[Utente] = relationship(
+        back_populates="blocchi_fatti", foreign_keys=[bloccante_id]
+    )
+    bloccato: Mapped[Utente] = relationship(
+        back_populates="blocchi_ricevuti", foreign_keys=[bloccato_id]
     )
 
 
@@ -320,17 +406,33 @@ class FotoProfilo(Base):
     utente: Mapped[Utente] = relationship(back_populates="foto")
 
 
+# Chi può vedere un dato: solo il proprietario, i suoi amici, o chiunque (anche senza account).
+LIVELLI_PRIVACY = ("io", "amici", "tutti")
+VOCI_PRIVACY = ("valore_totale", "portafoglio", "acquisti", "wishlist", "doppioni", "attivita")
+
+
 class ImpostazioniPrivacy(Base):
-    """Cosa dell'utente è visibile ad altri. Tutto privato finché l'utente non cambia idea."""
+    """Chi vede cosa dell'utente. Tutto "io" (solo lui) finché non cambia idea, voce per voce.
+
+    `acquisti` (quanto ha pagato) si vede solo insieme al portafoglio: senza le carte non c'è
+    niente a cui attaccare i prezzi.
+    """
 
     __tablename__ = "impostazioni_privacy"
+    __table_args__ = tuple(
+        CheckConstraint(f"{voce} IN ('io', 'amici', 'tutti')", name=f"{voce}_livello")
+        for voce in VOCI_PRIVACY
+    )
 
     utente_id: Mapped[int] = mapped_column(
         ForeignKey("utenti.id", ondelete="CASCADE"), primary_key=True
     )
-    valore_totale_visibile: Mapped[bool] = mapped_column(default=False, server_default="false")
-    acquisti_visibili: Mapped[bool] = mapped_column(default=False, server_default="false")
-    portafoglio_visibile: Mapped[bool] = mapped_column(default=False, server_default="false")
+    valore_totale: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
+    portafoglio: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
+    acquisti: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
+    wishlist: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
+    doppioni: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
+    attivita: Mapped[str] = mapped_column(String(5), default="io", server_default="io")
 
     utente: Mapped[Utente] = relationship(back_populates="privacy")
 

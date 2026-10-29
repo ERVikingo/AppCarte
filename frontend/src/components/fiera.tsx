@@ -261,7 +261,13 @@ export function ListaFieraVista({
   );
 }
 
-function CodiceQr({ testo }: { testo: string }) {
+export function CodiceQr({
+  testo,
+  descrizione = "Codice QR del link alla tua lista",
+}: {
+  testo: string;
+  descrizione?: string;
+}) {
   const [svg, setSvg] = useState<string | null>(null);
   useEffect(() => {
     let annullato = false;
@@ -277,7 +283,7 @@ function CodiceQr({ testo }: { testo: string }) {
       className="aspect-square w-44 shrink-0 rotate-2 rounded-2xl border-2 border-ombra bg-white p-2 shadow-[4px_4px_0_0_var(--ombra)] [&_svg]:h-full [&_svg]:w-full"
       // SVG generato qui da qrcode a partire dal nostro link: niente contenuto esterno.
       dangerouslySetInnerHTML={svg ? { __html: svg } : undefined}
-      aria-label="Codice QR del link alla tua lista"
+      aria-label={descrizione}
       role="img"
     />
   );

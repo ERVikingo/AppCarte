@@ -58,9 +58,12 @@ def test_registrazione_crea_utente_privato_con_password_cifrata(client, db):
     assert corpo["utente"]["email"] == "mattia@esempio.it"  # salvata in minuscolo
     assert corpo["utente"]["onboarding_completato"] is False
     assert corpo["utente"]["privacy"] == {
-        "valore_totale_visibile": False,
-        "acquisti_visibili": False,
-        "portafoglio_visibile": False,
+        "valore_totale": "io",
+        "portafoglio": "io",
+        "acquisti": "io",
+        "wishlist": "io",
+        "doppioni": "io",
+        "attivita": "io",
     }
     utente = db.query(Utente).one()
     assert utente.password_hash and "password-lunga" not in utente.password_hash
@@ -122,7 +125,7 @@ def test_primo_avvio_salva_scelte_e_privacy(client):
         json={
             "giochi": ["onepiece"],
             "lingue": ["it", "ja", "it"],
-            "privacy": {"valore_totale_visibile": True},
+            "privacy": {"valore_totale": "amici"},
         },
     )
     assert r.status_code == 200
@@ -130,8 +133,8 @@ def test_primo_avvio_salva_scelte_e_privacy(client):
     assert profilo["onboarding_completato"] is True
     assert profilo["giochi"] == ["onepiece"]
     assert profilo["lingue"] == ["it", "ja"]
-    assert profilo["privacy"]["valore_totale_visibile"] is True
-    assert profilo["privacy"]["acquisti_visibili"] is False
+    assert profilo["privacy"]["valore_totale"] == "amici"
+    assert profilo["privacy"]["acquisti"] == "io"
 
 
 @pytest.mark.parametrize(

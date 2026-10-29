@@ -11,7 +11,9 @@ import {
   useState,
 } from "react";
 import { Avatar } from "@/components/Avatar";
+import { CampoNomeUtente, type Esito, pulisciNomeUtente } from "@/components/CampoNomeUtente";
 import { IconaCampanella } from "@/components/icone";
+import { ElencoPrivacy } from "@/components/privacy";
 import { SoloConAccesso, TestaPagina, ordine } from "@/components/portafoglio";
 import { Avviso, classi } from "@/components/ui";
 import {
@@ -28,12 +30,14 @@ import {
 import { type Tema, VALUTE, usePreferenze } from "@/lib/preferenze";
 import {
   ErroreAccesso,
+  type Livello,
   type Privacy,
   type Profilo,
   aggiornaPrivacy,
   cambiaNome,
   caricaFoto,
   esci,
+  impostaNomeUtente,
   nomeVisibile,
   togliFoto,
   useSessione,
@@ -46,24 +50,6 @@ const TEMI: { valore: Tema; testo: string }[] = [
   { valore: "dark", testo: "Scuro" },
   { valore: "light", testo: "Chiaro" },
   { valore: "system", testo: "Sistema" },
-];
-
-const VOCI_PRIVACY: { campo: keyof Privacy; testo: string; spiegazione: string }[] = [
-  {
-    campo: "valore_totale_visibile",
-    testo: "Valore totale visibile",
-    spiegazione: "Gli altri vedono quanto vale la tua collezione.",
-  },
-  {
-    campo: "acquisti_visibili",
-    testo: "Acquisti visibili",
-    spiegazione: "Gli altri vedono quanto hai pagato le carte.",
-  },
-  {
-    campo: "portafoglio_visibile",
-    testo: "Portafoglio visibile",
-    spiegazione: "Gli altri vedono quali carte hai.",
-  },
 ];
 
 function Sezione({ titolo, children }: { titolo: string; children: ReactNode }) {
@@ -119,6 +105,10 @@ function Identita({ utente }: { utente: Profilo }) {
   const [nomeInCorso, setNomeInCorso] = useState(false);
   const [salvato, setSalvato] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
+  const [username, setUsername] = useState(utente.username ?? "");
+  const [esitoNome, setEsitoNome] = useState<Esito>("vuoto");
+  const [usernameInCorso, setUsernameInCorso] = useState(false);
+  const [usernameSalvato, setUsernameSalvato] = useState(false);
 
   const pulito = nome.trim().replace(/\s+/g, " ");
   const cambiato = pulito !== nomeVisibile(utente);
@@ -148,6 +138,28 @@ function Identita({ utente }: { utente: Profilo }) {
       setErrore(e instanceof ErroreAccesso ? e.message : "Non sono riuscito a togliere la foto.");
     } finally {
       setFotoInCorso(false);
+    }
+  }
+
+  const usernamePulito = pulisciNomeUtente(username);
+  const usernameCambiato = usernamePulito !== (utente.username ?? "");
+
+  async function salvaUsername(evento: FormEvent) {
+    evento.preventDefault();
+    if (!usernameCambiato || esitoNome !== "libero") return;
+    setUsernameInCorso(true);
+    setErrore(null);
+    try {
+      const profilo = await impostaNomeUtente(usernamePulito);
+      setUsername(profilo.username ?? "");
+      setUsernameSalvato(true);
+      setTimeout(() => setUsernameSalvato(false), 2500);
+    } catch (e) {
+      setErrore(
+        e instanceof ErroreAccesso ? e.message : "Non sono riuscito a salvare il nome utente.",
+      );
+    } finally {
+      setUsernameInCorso(false);
     }
   }
 
@@ -261,6 +273,44 @@ function Identita({ utente }: { utente: Profilo }) {
             ? `${utente.email} · il nickname è quello che vedono gli altri`
             : `Da ${MIN_NOME} a ${MAX_NOME} caratteri.`}
         </p>
+      </form>
+
+      <form onSubmit={salvaUsername} className="sm:basis-full">
+        <label
+          htmlFor="nome-utente"
+          className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue"
+        >
+          Nome utente
+        </label>
+        <div className="flex gap-2">
+          <div className="min-w-0 flex-1">
+            <CampoNomeUtente
+              id="nome-utente"
+              valore={username}
+              attuale={utente.username}
+              onCambio={(v) => {
+                setUsername(v);
+                setUsernameSalvato(false);
+              }}
+              onEsito={setEsitoNome}
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={!usernameCambiato || esitoNome !== "libero" || usernameInCorso}
+            className="h-fit rounded-full border-2 border-ombra bg-brand px-4 py-2 text-sm font-bold text-su-brand shadow-[2px_2px_0_0_var(--ombra)] transition disabled:border-linea disabled:bg-superficie-2 disabled:text-spento disabled:shadow-none"
+          >
+            {usernameInCorso ? "…" : usernameSalvato ? "Salvato ✓" : "Salva"}
+          </button>
+        </div>
+        {utente.username && (
+          <Link
+            href={`/u/${utente.username}`}
+            className="mt-1 inline-block px-4 text-xs font-semibold text-tenue underline-offset-4 hover:text-testo hover:underline"
+          >
+            Vedi il tuo profilo pubblico →
+          </Link>
+        )}
       </form>
 
       {errore && (
@@ -481,7 +531,7 @@ function Impostazioni() {
   const [errore, setErrore] = useState<string | null>(null);
   if (!utente) return null;
 
-  async function cambiaPrivacy(campo: keyof Privacy, valore: boolean) {
+  async function cambiaPrivacy(campo: keyof Privacy, valore: Livello) {
     if (!utente) return;
     setInCorso(campo);
     setErrore(null);
@@ -556,25 +606,31 @@ function Impostazioni() {
 
       <div className="entra" style={ordine(4)}>
         <Sezione titolo="Privacy">
-          <div className="divide-y divide-linea rounded-pannello border border-linea bg-superficie">
-            {VOCI_PRIVACY.map((voce) => (
-              <div key={voce.campo} className="flex items-center gap-4 px-4 py-3.5">
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold">{voce.testo}</div>
-                  <div className="text-[11px] text-spento">{voce.spiegazione}</div>
-                </div>
-                <Interruttore
-                  etichetta={voce.testo}
-                  acceso={utente.privacy[voce.campo]}
-                  disabled={inCorso !== null}
-                  onCambio={(valore) => cambiaPrivacy(voce.campo, valore)}
-                />
-              </div>
-            ))}
-          </div>
+          <ElencoPrivacy
+            privacy={utente.privacy}
+            disabled={inCorso !== null}
+            onCambio={cambiaPrivacy}
+          />
           <p className="mt-2 text-[11px] text-spento">
-            Tutto è privato finché non lo accendi. I profili pubblici arrivano più avanti.
+            Tutto è &quot;solo io&quot; finché non lo cambi, anche per i tuoi amici. L&apos;email
+            non si vede mai.
           </p>
+          {utente.username && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link
+                href={`/u/${utente.username}?come=amici`}
+                className="rounded-full border border-linea px-3.5 py-1.5 text-xs font-bold text-tenue transition hover:bg-superficie-2 hover:text-testo"
+              >
+                Come ti vedono gli amici
+              </Link>
+              <Link
+                href={`/u/${utente.username}?come=tutti`}
+                className="rounded-full border border-linea px-3.5 py-1.5 text-xs font-bold text-tenue transition hover:bg-superficie-2 hover:text-testo"
+              >
+                Come ti vedono tutti
+              </Link>
+            </div>
+          )}
           {errore && (
             <div className="mt-2">
               <Avviso tono="errore">{errore}</Avviso>
