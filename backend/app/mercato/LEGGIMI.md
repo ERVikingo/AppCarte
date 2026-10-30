@@ -31,6 +31,7 @@ Dalla cartella `backend`, con Postgres e Redis accesi e le migrazioni applicate 
 ```bash
 python -m scripts.vinted_pilota --set op01 --pagine 2    # una passata di prova (richiede VINTED_ABILITATO=true)
 python -m scripts.vinted_pilota --per-codice             # un giro della scansione carta per carta
+python -m scripts.vinted_pilota --per-codice --codici 20 --pausa 0,0   # prova senza pause (solo prove)
 python -m scripts.vinted_pilota --stato-scansione        # quanta parte del catalogo è già stata cercata
 python -m scripts.vinted_pilota --misure                 # numeri per valutare il pilota
 python -m scripts.vinted_pilota --riclassifica           # rilegge i titoli già salvati con le regole attuali
@@ -75,10 +76,16 @@ risultati finiscono (una pagina con meno di 90 annunci è l'ultima). Si lancia c
    **rumore** (carta gradata, lotto, prodotto sigillato, accessorio, carta falsa, altro gioco).
 3. Sceglie la **stampa esatta** tra quelle con lo stesso codice (`stampe.py`, vedi sotto) e la salva in
    `carta_id`, con il modo in cui l'ha scelta in `abbinamento`.
-4. Salva tutto nella tabella `annunci` con stato `in_vendita`. Gli annunci scartati restano salvati con il
-   motivo, ma non devono contare nei prezzi.
-5. Gli annunci già visti vengono aggiornati (prezzo e `ultima_vista`), non duplicati. Un annuncio non più visto
-   in passate successive è un **candidato venduto** (da verificare: potrebbe essere solo stato tolto).
+4. Salva nella tabella `annunci` (stato `in_vendita`) solo ciò che serve ai prezzi: gli annunci **scartati**
+   (lotti, gradate, sigillati...) e quelli **senza codice** non si salvano. Restano gli abbinati a una carta e
+   gli "incerti" (codice noto, stampa non decisa). Se un annuncio già salvato ora risulta da scartare, si cancella.
+5. Gli annunci già visti vengono aggiornati (prezzo e `ultima_vista`), non duplicati; quelli rimasti uguali si
+   segnano visti con una sola istruzione per pagina.
+6. **Venduti o tolti.** Il pilota non sa se un annuncio è venduto: vede solo che sparisce. Alla fine della
+   ricerca di un codice, se è arrivata in fondo ai risultati (pagina corta, non il limite di pagine), gli annunci
+   di quel codice non più visti si **cancellano**. Se la ricerca si è fermata al limite di pagine non si cancella
+   niente: gli altri annunci possono essere solo oltre l'ultima pagina letta. Gli annunci scoperti solo dalle
+   passate per set (titoli che il testo `one piece OP01-051` non trova) possono sparire e riapparire.
 
 ## Cosa ha mostrato la prima passata (27 ottobre 2026, OP-01, 2 pagine)
 
@@ -90,6 +97,23 @@ risultati finiscono (una pagina con meno di 90 annunci è l'ultima). Si lancia c
   solo 1 annuncio su 83 si abbina a una carta sola. Per scegliere la stampa servono altri indizi del titolo
   (alt art, wanted, manga, SP, il set) e la lingua.
 - La lingua si capisce solo per il 45% degli annunci (`jap`, `en`...): il resto non la dice.
+
+## Prova senza pause
+
+`--pausa MIN,MAX` cambia la pausa tra le richieste (di solito 3-5 secondi). `--pausa 0,0` la toglie: serve solo
+per prove brevi (20-100 codici). Senza `--modalita` si usa quella onesta, così al primo blocco la scansione si
+ferma e non ci si ripresenta come un browser. Il blocco si ricorda su Redis (`docker compose up -d redis`): senza
+Redis non si ricorda. Misure del 30 ottobre 2026, 20 codici, senza pause: 22 richieste in 59 secondi (2,7 secondi
+a richiesta), nessun blocco.
+
+## Pulizia degli annunci già salvati
+
+```bash
+python -m scripts.pulisci_annunci            # conta soltanto
+python -m scripts.pulisci_annunci --esegui   # cancella gli scartati, i senza codice e gli spariti
+```
+
+Lo script scrive all'inizio su quale database lavora (utente e host): controllalo prima di `--esegui`.
 
 ## Falsi abbinamenti: come si sceglie la stampa
 
@@ -164,7 +188,8 @@ python -m scripts.ebay_annunci --stato             # quanta parte del catalogo �
   venditori né foto.**
 - Gli annunci si abbinano alla stampa con le stesse regole di Vinted (codice nel titolo, indizi di
   versione, prezzo plausibile). Si tiene solo ciò che nomina il codice cercato; lotti, gradate e simili
-  si salvano con il motivo dello scarto e non entrano nei prezzi.
+  non si salvano. Dopo una ricerca arrivata in fondo ai risultati, gli annunci di quel codice non più visti
+  si cancellano (come per Vinted).
 
 ## Da verificare con le chiavi vere
 

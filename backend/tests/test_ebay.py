@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from app.config import chiavi_ebay
@@ -438,7 +438,7 @@ def test_si_tiene_solo_cio_che_nomina_il_codice_cercato(db):
     assert risultato.scartati[ebay.SCARTO_ALTRO_CODICE] == 2
 
 
-def test_lotti_e_gradate_si_salvano_con_il_motivo_e_non_contano_nei_prezzi(db):
+def test_lotti_e_gradate_non_si_salvano(db):
     salva(
         db,
         [
@@ -450,9 +450,21 @@ def test_lotti_e_gradate_si_salvano_con_il_motivo_e_non_contano_nei_prezzi(db):
             }
         ],
     )
-    righe = {a.id_esterno: a for a in db.scalars(select(Annuncio))}
-    assert righe["v1|7|0"].scartato_motivo == "gradata"
-    assert righe["v1|7|0"].carta_id is None
+    assert db.scalars(select(Annuncio)).all() == []
+
+
+def test_gli_annunci_spariti_dopo_una_ricerca_completa_si_cancellano(db):
+    salva(db, [{"itemSummaries": [voce(), voce(item="v1|101|0", prezzo="2.00")]}])
+    assert db.scalar(select(func.count()).select_from(Annuncio)) == 2
+
+    cliente = cliente_con(Finto([{"itemSummaries": [voce()]}]))
+    risultato = RisultatoEbay()
+    cerca_codice(db, cliente, "OP01-051", risultato, MemoriaStampe(), ORA + timedelta(days=3))
+    db.commit()
+    assert risultato.rimossi == 1 and risultato.aggiornati == 1
+    righe = db.scalars(select(Annuncio)).all()
+    assert [a.id_esterno for a in righe] == ["v1|100|0"]
+    assert righe[0].ultima_vista.replace(tzinfo=UTC) == ORA + timedelta(days=3)
 
 
 def test_la_ricerca_ricorda_quando_e_stata_fatta(db):

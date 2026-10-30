@@ -39,7 +39,10 @@ def _stampa_risultato(r: RisultatoEbay) -> None:
         f"Codici cercati: {r.codici_cercati} (ancora in coda: {r.codici_in_coda}), "
         f"chiamate: {r.chiamate}"
     )
-    print(f"Annunci letti: {r.visti} · nuovi {r.nuovi} · aggiornati {r.aggiornati}")
+    print(
+        f"Annunci letti: {r.visti} · nuovi {r.nuovi} · aggiornati {r.aggiornati} · "
+        f"non salvati {r.non_salvati} · rimossi {r.rimossi}"
+    )
     print(f"Con un codice carta: {r.con_codice} · abbinamenti: {r.abbinamenti or '—'}")
     print(f"Scartati: {r.scartati or '—'}")
     if r.fermata_per_limite:

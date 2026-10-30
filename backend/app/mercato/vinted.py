@@ -40,6 +40,7 @@ from app.db.sessione import nuova_sessione
 from app.mercato.abbinamento import Analisi, analizza_titolo
 from app.mercato.nomi import ALTRO, IndiceNomi
 from app.mercato.pagina_vinted import URL_SITO, AnnuncioLetto, leggi_pagina
+from app.mercato.salvataggio import e_cambiato, rimuovi_spariti, rinfresca_ultima_vista
 from app.mercato.stampe import (
     DEDOTTA,
     ESITI_ABBINATI,
@@ -183,6 +184,8 @@ class ConteggiAnnunci:
     visti: int = 0
     nuovi: int = 0
     aggiornati: int = 0
+    non_salvati: int = 0  # scartati (lotti, gradate...) o senza codice: non servono ai prezzi
+    rimossi: int = 0  # annunci di cui non c'è più traccia (venduti o tolti) o ora da scartare
     con_codice: int = 0  # carte singole con un solo codice nel titolo
     abbinamenti: dict[str, int] = field(default_factory=dict)  # esiti di scegli_stampa
     scartati: dict[str, int] = field(default_factory=dict)
@@ -350,6 +353,7 @@ def _salva_annunci(
             )
         )
     }
+    invariati: list[int] = []
     for letto in annunci:
         risultato.visti += 1
         analisi, scelta = _abbina(db, letto.titolo, letto.prezzo, memoria_carte)
@@ -357,13 +361,20 @@ def _salva_annunci(
             risultato.scartati[analisi.scartato_motivo] = (
                 risultato.scartati.get(analisi.scartato_motivo, 0) + 1
             )
-        if scelta is not None:
-            risultato.con_codice += 1
-            risultato.abbinamenti[scelta.esito] = risultato.abbinamenti.get(scelta.esito, 0) + 1
+        if scelta is None:
+            # Scartato o senza codice: non serve a nessun prezzo, quindi non si tiene
+            risultato.non_salvati += 1
+            gia_salvato = esistenti.get(letto.id_esterno)
+            if gia_salvato is not None:
+                db.delete(gia_salvato)
+                risultato.rimossi += 1
+            continue
+        risultato.con_codice += 1
+        risultato.abbinamenti[scelta.esito] = risultato.abbinamenti.get(scelta.esito, 0) + 1
 
         campi = {
-            "carta_id": scelta.carta_id if scelta else None,
-            "abbinamento": scelta.esito if scelta else None,
+            "carta_id": scelta.carta_id,
+            "abbinamento": scelta.esito,
             "titolo": letto.titolo,
             "url": letto.url,
             "prezzo": letto.prezzo,
@@ -386,10 +397,14 @@ def _salva_annunci(
             )
             risultato.nuovi += 1
         else:
-            for nome, valore in campi.items():
-                setattr(annuncio, nome, valore)
+            if e_cambiato(annuncio, campi):
+                for nome, valore in campi.items():
+                    setattr(annuncio, nome, valore)
+            else:
+                invariati.append(annuncio.id)
             risultato.aggiornati += 1
     db.flush()
+    rinfresca_ultima_vista(db, invariati, ora)
 
 
 # ---- Scansione per codice: ogni carta del catalogo, non solo i set ----
@@ -464,6 +479,7 @@ def _cerca_codice(
     ricerca = ricerca_per_codice(codice)
     gia_visti: set[str] = set()
     pagine_lette = visti = 0
+    in_fondo = True
     for numero in range(1, pagine + 1):
         letti = leggi_pagina(scaricatore.pagina(ricerca, numero))  # VintedBloccato risale
         nuovi = [a for a in letti if a.id_esterno not in gia_visti]
@@ -475,6 +491,11 @@ def _cerca_codice(
         _salva_annunci(db, nuovi, risultato, memoria_carte, ora)
         if len(letti) < ANNUNCI_PAGINA_PIENA:
             break  # pagina corta: era l'ultima
+    else:
+        in_fondo = False  # fermata dal limite di pagine: oltre ce ne sono altri
+
+    if in_fondo:
+        risultato.rimossi += rimuovi_spariti(db, PIATTAFORMA, codice, ora)
 
     ricerca_salvata = db.get(RicercaVinted, codice)
     if ricerca_salvata is None:

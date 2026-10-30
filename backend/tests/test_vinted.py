@@ -378,7 +378,9 @@ PAGINA_1 = pagina_html(
 
 def test_passata_salva_annunci_e_conta(db):
     r = esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
-    assert (r.pagine_lette, r.visti, r.nuovi, r.aggiornati) == (1, 7, 7, 0)
+    assert (r.pagine_lette, r.visti, r.nuovi, r.aggiornati) == (1, 7, 4, 0)
+    assert r.non_salvati == 3  # la gradata, il lotto e l'annuncio senza codice
+    assert db.scalar(select(func.count()).select_from(Annuncio)) == 4
     assert r.con_codice == 4  # annunci con un solo codice e non scartati
     # OP01-001 ha una sola stampa; Kid e Alvida senza indizi vanno sulla stampa base;
     # OP01-025 non è nel database di prova
@@ -405,12 +407,30 @@ def carta(db, codice):
     return db.scalar(select(Carta).where(Carta.codice == codice))
 
 
-def test_uno_scartato_o_senza_codice_non_ha_carta(db):
+def test_uno_scartato_o_senza_codice_non_si_salva(db):
     esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
-    psa = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "5"))
-    assert psa.scartato_motivo == "gradata" and psa.carta_id is None and psa.abbinamento is None
-    senza = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "7"))
-    assert senza.codice_estratto is None and senza.abbinamento is None
+    salvati = {a.id_esterno for a in db.scalars(select(Annuncio))}
+    # 5 è la gradata, 6 il lotto, 7 non ha codice: non servono a nessun prezzo
+    assert salvati == {"1", "2", "3", "4"}
+
+
+def test_un_annuncio_gia_salvato_che_ora_e_da_scartare_si_cancella(db):
+    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    ora_e_un_lotto = pagina_html(
+        ("1", "Lotto 30 carte one piece op01-001, Brand: OnePiece, Condizioni: Ottime, 4.00 €"),
+    )
+    r = esegui_passata(db, PagineFinte([ora_e_un_lotto]), "op01", ora=ORA + timedelta(hours=6))
+    assert r.rimossi == 1 and r.non_salvati == 1
+    assert db.scalar(select(Annuncio).where(Annuncio.id_esterno == "1")) is None
+
+
+def test_un_annuncio_rimasto_uguale_si_segna_visto_senza_toccare_il_resto(db):
+    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    dopo = ORA + timedelta(hours=6)
+    r = esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=dopo)
+    assert (r.nuovi, r.aggiornati) == (0, 4)
+    for a in db.scalars(select(Annuncio)):
+        assert a.ultima_vista.replace(tzinfo=UTC) == dopo
 
 
 def test_la_stampa_si_sceglie_dagli_indizi_del_titolo(db):
@@ -470,7 +490,7 @@ def test_secondo_passaggio_aggiorna_senza_duplicare(db):
     dopo = datetime(2026, 10, 27, 15, 30, tzinfo=UTC)
     r = esegui_passata(db, PagineFinte([nuova]), "op01", ora=dopo)
     assert (r.nuovi, r.aggiornati) == (1, 1)
-    assert db.scalar(select(func.count()).select_from(Annuncio)) == 8
+    assert db.scalar(select(func.count()).select_from(Annuncio)) == 5
     luffy = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "1"))
     assert luffy.prezzo == Decimal("3.50")
     assert luffy.ultima_vista.replace(tzinfo=UTC) == dopo
@@ -505,7 +525,7 @@ def test_blocco_a_meta_ferma_la_passata_e_la_ricorda(db):
     cache = CacheRedis(fakeredis.FakeRedis())
     s = PagineFinte([PAGINA_1, PAGINA_1], errore_alla_pagina=2)
     r = esegui_passata(db, s, "op01", pagine=5, ora=ORA, cache=cache)
-    assert r.fermata_per_blocco and r.pagine_lette == 1 and r.nuovi == 7  # quel che c'era è salvato
+    assert r.fermata_per_blocco and r.pagine_lette == 1 and r.nuovi == 4  # quel che c'era è salvato
     assert cache.leggi(vinted.CHIAVE_BLOCCO) is not None
 
 
@@ -526,18 +546,13 @@ def test_ricerca_per_set():
 def test_misure(db):
     esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
     m = misure(db)
-    assert m["annunci_totali"] == 7
-    assert m["con_codice"] == 5  # il codice si salva anche per i scartati (la PSA 10)
+    assert m["annunci_totali"] == 4  # gli scartati e quelli senza codice non si salvano
+    assert m["con_codice"] == 4
     assert m["abbinati_a_una_carta"] == 3
-    assert m["abbinamento_alla_stampa"] == {
-        "(vuoto)": 3,
-        "presunta": 2,
-        "unica": 1,
-        "senza_carta": 1,
-    }
-    assert m["scartati_per_motivo"]["gradata"] == 1
+    assert m["abbinamento_alla_stampa"] == {"presunta": 2, "unica": 1, "senza_carta": 1}
+    assert m["scartati_per_motivo"] == {"(vuoto)": 4}  # nessuno scartato
     assert m["lingue"]["ja"] == 1
-    assert m["condizioni_vinted"]["Ottime"] == 5
+    assert m["condizioni_vinted"]["Ottime"] == 3
     assert m["ultima_passata"].startswith("2026-10-27")
 
 
@@ -714,6 +729,37 @@ def test_la_scansione_cerca_ogni_codice_e_salva_il_progresso(db):
     ricerche = RicercheFinte({})
     vinted.esegui_scansione(db, ricerche, ora=ORA)
     assert [t for t, _ in ricerche.cercati] == ["one piece OP01-064"]
+
+
+def test_gli_annunci_spariti_dopo_una_ricerca_completa_si_cancellano(db):
+    luffy_jap = ("1", "Luffy op01-001 jap, Brand: OnePiece, Condizioni: Ottime, 4.00 €")
+    luffy_en = ("2", "Luffy op01-001 en, Brand: OnePiece, Condizioni: Ottime, 6.00 €")
+    prima = RicercheFinte({"one piece OP01-001": [pagina_html(luffy_jap, luffy_en)]})
+    vinted.esegui_scansione(db, prima, quanti=3, ora=ORA)
+    assert db.scalar(select(func.count()).select_from(Annuncio)) == 2
+
+    # otto giorni dopo l'annuncio 2 non c'è più
+    dopo = RicercheFinte({"one piece OP01-001": [pagina_html(luffy_jap)]})
+    r = vinted.esegui_scansione(db, dopo, quanti=3, ora=ORA + timedelta(days=8))
+    assert r.rimossi == 1
+    assert [a.id_esterno for a in db.scalars(select(Annuncio))] == ["1"]
+
+
+def test_se_la_ricerca_si_ferma_al_limite_di_pagine_non_si_cancella_niente(db):
+    titolo = "Luffy op01-001 jap, Brand: OnePiece, Condizioni: Ottime, 4.00 €"
+    piena = pagina_html(*[(str(n), titolo) for n in range(96)])
+    vinted.esegui_scansione(
+        db, RicercheFinte({"one piece OP01-001": [piena]}), quanti=3, pagine=1, ora=ORA
+    )
+    assert db.scalar(select(func.count()).select_from(Annuncio)) == 96
+
+    # La pagina letta è di nuovo piena e il limite è una pagina: gli altri annunci possono
+    # essere solo oltre l'ultima pagina letta, non sono spariti
+    altra = pagina_html(*[(str(n), titolo) for n in range(1000, 1096)])
+    ricerche = RicercheFinte({"one piece OP01-001": [altra]})
+    r = vinted.esegui_scansione(db, ricerche, quanti=3, pagine=1, ora=ORA + timedelta(days=8))
+    assert r.rimossi == 0
+    assert db.scalar(select(func.count()).select_from(Annuncio)) == 192
 
 
 def test_fino_a_tre_pagine_ma_si_ferma_alla_pagina_corta(db):

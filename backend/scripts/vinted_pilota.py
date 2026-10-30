@@ -53,7 +53,8 @@ def _giro_per_codice(scaricatore: ScaricatoreVinted, cache, codici: int, pagine:
     print(
         f"Scansione per codice: {r.codici_cercati} codici cercati "
         f"(fino a {pagine} pagine ciascuno, {r.pagine_lette} pagine lette), {r.visti} annunci "
-        f"({r.nuovi} nuovi, {r.aggiornati} aggiornati) | con codice {r.con_codice}: "
+        f"({r.nuovi} nuovi, {r.aggiornati} aggiornati, {r.non_salvati} non salvati, "
+        f"{r.rimossi} rimossi) | con codice {r.con_codice}: "
         f"{r.abbinamenti or 0} | scartati {r.scartati or 0} | "
         f"richieste {r.richieste} ({r.modalita_usata}) | ancora in coda: {r.codici_in_coda}"
     )
@@ -182,7 +183,8 @@ def main(argv: list[str] | None = None) -> int:
                 r = esegui_passata(db, scaricatore, codice, pagine=args.pagine, cache=cache)
                 print(
                     f"[{codice}] ricerca '{r.ricerca}': {r.pagine_lette} pagine, {r.visti} annunci "
-                    f"({r.nuovi} nuovi, {r.aggiornati} aggiornati) | con codice {r.con_codice}: "
+                    f"({r.nuovi} nuovi, {r.aggiornati} aggiornati, {r.non_salvati} non salvati, "
+                    f"{r.rimossi} rimossi) | con codice {r.con_codice}: "
                     f"{r.abbinamenti or 0} | "
                     f"scartati {r.scartati or 0} | richieste {r.richieste} ({r.modalita_usata})"
                 )
