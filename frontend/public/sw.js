@@ -114,7 +114,7 @@ self.addEventListener("push", (evento) => {
   } catch {
     dati = { testo: evento.data ? evento.data.text() : "" };
   }
-  const titolo = dati.titolo || "Carte";
+  const titolo = dati.titolo || "Doki Doki";
   evento.waitUntil(
     self.registration.showNotification(titolo, {
       body: dati.testo || "",

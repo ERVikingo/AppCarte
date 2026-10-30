@@ -370,7 +370,7 @@ const SPIEGAZIONE_PUSH: Record<StatoPush, string> = {
   bloccate:
     "Le hai bloccate: riattivale dalle impostazioni del browser (icona del lucchetto accanto all'indirizzo).",
   "da-installare":
-    "Su iPhone le notifiche arrivano solo all'app installata: tocca Condividi → Aggiungi a schermata Home, poi apri Carte da lì.",
+    "Su iPhone le notifiche arrivano solo all'app installata: tocca Condividi → Aggiungi a schermata Home, poi apri Doki Doki da lì.",
   "non-supportate": "Questo browser non riceve notifiche push. Gli avvisi restano qui nell'app.",
 };
 

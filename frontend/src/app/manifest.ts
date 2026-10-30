@@ -4,9 +4,10 @@ import type { MetadataRoute } from "next";
 // push arrivano solo all'app installata così.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Carte · prezzi e collezione",
-    short_name: "Carte",
-    description: "Prezzi delle carte TCG, la tua collezione e gli avvisi quando scendono.",
+    name: "Doki Doki · il batticuore del collezionista",
+    short_name: "Doki Doki",
+    description:
+      "Il batticuore del collezionista: prezzi veri, la tua collezione nel vault e gli scambi con gli amici.",
     start_url: "/",
     display: "standalone",
     background_color: "#0a0a0b",

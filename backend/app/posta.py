@@ -42,7 +42,7 @@ def invia_reset_password(destinatario: str, token: str) -> None:
     messaggio["From"] = smtp["mittente"]
     messaggio["To"] = destinatario
     messaggio.set_content(
-        "Hai chiesto di reimpostare la password di Carte.\n\n"
+        "Hai chiesto di reimpostare la password di Doki Doki.\n\n"
         f"Apri questo link entro un'ora:\n{link}\n\n"
         "Se non sei stato tu, ignora questo messaggio: la tua password resta com'è."
     )

@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { ImmagineProdotto, SlabGradata } from "@/components/articolo";
 import { IconaCerca, IconaPiu } from "@/components/icone";
+import { CaricamentoVault, MarchioLogo, ScrittaLogo } from "@/components/Logo";
 import { RigaPosizione, TesseraPosizione } from "@/components/portafoglio";
 import {
   Adesivo,
@@ -355,6 +356,25 @@ export default function Design() {
           />
         </div>
       </Pannello>
+
+      <Titolo>Marchio e caricamento</Titolo>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Pannello titolo="Logo Doki Doki">
+          <div className="flex items-center gap-3 py-6">
+            <MarchioLogo className="h-20 w-16" />
+            <ScrittaLogo className="text-5xl" />
+          </div>
+          <p className="text-sm text-tenue">
+            La carta-cassaforte, inclinata di -6°: colori fissi su ogni sfondo.
+          </p>
+        </Pannello>
+        <Pannello titolo="Caricamento">
+          <CaricamentoVault className="py-6" />
+          <p className="text-sm text-tenue">
+            Quando l&apos;app aspetta, la ruota del vault gira: un giro ogni 2,4 secondi.
+          </p>
+        </Pannello>
+      </div>
 
       <Titolo>Riquadri Bento</Titolo>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

@@ -281,7 +281,21 @@ body {
   background-size: 28px 28px;
 }
 
+/* Caricamento Doki Doki: la ruota del vault gira, un giro ogni 2,4 secondi, senza rimbalzi. */
+@keyframes ruota-vault {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ruota-vault {
+  animation: ruota-vault 2.4s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  /* Chi preferisce meno movimento la vede girare piano, non ferma: deve capire che carica. */
+  .ruota-vault {
+    animation-duration: 8s;
+  }
   .animate-nastro,
   .entra,
   .gira,

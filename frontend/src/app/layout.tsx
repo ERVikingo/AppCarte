@@ -27,10 +27,11 @@ const marker = Permanent_Marker({
 });
 
 export const metadata: Metadata = {
-  title: "Carte · prezzi e collezione",
-  description: "Prezzi delle carte TCG: CardTrader e annunci Vinted. Versione provvisoria.",
+  title: "Doki Doki · il batticuore del collezionista",
+  description:
+    "Doki Doki: il prezzo vero delle tue carte TCG, la collezione nel tuo vault e gli scambi con gli amici.",
   // Installata sulla Home dell'iPhone si apre a schermo intero, come un'app.
-  appleWebApp: { capable: true, title: "Carte", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "Doki Doki", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
