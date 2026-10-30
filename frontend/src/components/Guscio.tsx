@@ -10,7 +10,6 @@ import {
   IconaCarte,
   IconaDashboard,
   IconaFiera,
-  IconaPennello,
   IconaPortafoglio,
   IconaStella,
 } from "./icone";
@@ -114,18 +113,6 @@ function NavLaterale({ percorso }: { percorso: string }) {
       </nav>
 
       <div className="mt-auto space-y-3">
-        <Link
-          href="/design"
-          className={classi(
-            "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
-            percorso === "/design"
-              ? "-rotate-1 bg-brand font-bold text-su-brand"
-              : "text-tenue hover:bg-superficie-2 hover:text-testo",
-          )}
-        >
-          <IconaPennello />
-          Design system
-        </Link>
         <div className="grana rotate-1 rounded-2xl bg-viola p-4 text-xs text-white/80">
           <div className="font-pennarello mb-1 text-base text-white">Versione beta!</div>
           Dati privati, solo per uso personale.
@@ -218,11 +205,7 @@ export function Guscio({ children }: { children: ReactNode }) {
           <div className="lg:hidden">
             <Logo />
           </div>
-          <div className="hidden items-center gap-2 text-sm text-tenue lg:flex">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-brand" />
-            One Piece TCG · prezzi aggiornati ogni giorno
-          </div>
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
             <InvitoAccesso />
             <Campanella />
             <MenuProfilo />
