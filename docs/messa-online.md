@@ -56,6 +56,19 @@ Per l'MVP il sito sta online a costo zero:
 
 ## Aggiornare il codice online
 
-Il deploy non parte da solo (`autoDeploy: false`). Dopo il merge su `main`: prima le migration sul database di
-produzione, se ce ne sono (una persona sola, vedi `ambienti.md`), poi *Manual Deploy* su Render. Vercel
-ricostruisce il frontend da solo a ogni push su `main`.
+Il deploy non parte da solo: né Render (`autoDeploy: false`) né Vercel vanno online a ogni merge. Il sito pubblico
+segue il ramo `produzione`, non `main`. Dopo i merge su `main`:
+
+1. **Migration** sul database di produzione, se ce ne sono (una persona sola, vedi `ambienti.md`).
+2. **Backend (Render):** *Manual Deploy* dal pannello di Render.
+3. **Frontend (Vercel) e pubblicazione:** dal repository, con `main` aggiornato su GitHub:
+
+   ```bash
+   git fetch origin
+   git push origin origin/main:refs/heads/produzione
+   ```
+
+   Vercel ricostruisce il sito dal nuovo commit di `produzione`. Su `main` Vercel crea solo anteprime.
+
+Il ramo `produzione` non si lavora a mano: solo il comando sopra lo aggiorna. Il sito online resta sull'ultimo
+commit spinto su `produzione` finché non rifai il comando.
