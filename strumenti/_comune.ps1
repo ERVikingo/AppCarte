@@ -9,6 +9,10 @@ $radice = Split-Path $PSScriptRoot -Parent
 $cartellaBackend = Join-Path $radice "backend"
 $python = Join-Path $cartellaBackend "venv\Scripts\python.exe"
 $fileEnv = Join-Path $radice ".env"
+# Indirizzo del database di produzione: resta sul PC, ignorato da git, lo legge solo il lancio
+# delle scansioni. Il resto del progetto continua a usare il .env, quindi lo sviluppo.
+$fileProduzione = Join-Path $radice ".env.production.local"
+$riferimentoProduzione = "qqsaoedngxtlukngfrqd"  # il progetto appcarte-prod su Supabase
 
 function Controlla-Ambiente {
     if (-not (Test-Path $python)) {
@@ -55,6 +59,30 @@ function Assicura-Database {
     Set-Location $cartellaBackend
     & $python -m alembic upgrade head 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Non riesco ad aggiornare le tabelle del database." }
+}
+
+function Usa-Produzione {
+    # Solo per questo lancio: le variabili dell'ambiente vincono sul file .env
+    if (-not (Test-Path $fileProduzione)) {
+        throw "Manca il file .env.production.local nella cartella del progetto. Dentro serve una riga DATABASE_URL=... con l'indirizzo di appcarte-prod (vedi docs/ambienti.md)."
+    }
+    $riga = Select-String -Path $fileProduzione -Pattern "^\s*DATABASE_URL\s*=\s*(.*)$" | Select-Object -Last 1
+    if (-not $riga) { throw "In .env.production.local manca la riga DATABASE_URL=..." }
+    $url = $riga.Matches[0].Groups[1].Value.Trim().Trim('"').Trim("'")
+    if ($url -notmatch $riferimentoProduzione) {
+        throw "L'indirizzo in .env.production.local non e' quello di appcarte-prod: non parto."
+    }
+    $env:DATABASE_URL = $url
+    $env:ENVIRONMENT = "production"
+    Write-Host "Database: PRODUZIONE (appcarte-prod), quello che usa il sito."
+}
+
+function Assicura-Redis {
+    # In produzione non si avvia Postgres e non si aggiornano le tabelle: le migration le applica
+    # una persona sola, a mano (docs/ambienti.md). Redis serve a ricordare i blocchi di Vinted.
+    Set-Location $radice
+    docker compose up -d redis
+    if ($LASTEXITCODE -ne 0) { throw "Docker non e' riuscito ad avviare Redis." }
 }
 
 function Esegui-Python([string[]]$argomenti) {

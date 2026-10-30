@@ -22,13 +22,17 @@ giornalieri, 167.264 annunci) e **0 utenti**. Occupa circa 97 MB dei 500 MB del 
 
 1. **Nel `.env` del PC ci sono solo database locale e di sviluppo.** Mai la `DATABASE_URL` di produzione. Se
    serve per un lavoro puntuale si usa un file temporaneo `.env.production.local` (è ignorato da git) e lo
-   si cancella appena finito.
+   si cancella appena finito. **Unica eccezione:** chi lancia le scansioni Vinted tiene lì l'indirizzo di
+   produzione anche tra un lancio e l'altro (vedi regola 3). Quel file lo legge solo `scansione-vinted.bat`:
+   backend, migration e altri script continuano a usare il `.env`, cioè lo sviluppo.
 2. **Ogni ambiente ha la sua `SECRET_KEY`.** Con la stessa chiave un token di sviluppo varrebbe in produzione.
    Si genera con `python -c "import secrets; print(secrets.token_urlsafe(64))"` direttamente sul proprio
    terminale e non si scrive in chat.
 3. **Le scansioni di Vinted, eBay e CardTrader girano solo in produzione**, una per volta. Il pilota Vinted
    prevede una scansione alla volta e uno stop di 6 ore dopo un blocco; la quota eBay (2.500 chiamate al
-   giorno) è una sola. In sviluppo si usano i dati già presenti.
+   giorno) è una sola. In sviluppo si usano i dati già presenti. Durante l'MVP la scansione Vinted si lancia a
+   mano due volte a settimana, a turno, con `scansione-vinted.bat`: scrive su `appcarte-prod`, si rifiuta di
+   partire se trova un altro indirizzo e non applica migration.
 4. **Mai copiare utenti di produzione in sviluppo** (né in locale). Se serve un caso reale per riprodurre un
    errore, si ricrea a mano con un utente di prova.
 5. **Ogni tabella nuova attiva l'RLS** (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`, senza policy) nella sua

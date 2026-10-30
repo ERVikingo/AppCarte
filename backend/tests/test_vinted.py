@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -378,7 +379,9 @@ PAGINA_1 = pagina_html(
 
 def test_passata_salva_annunci_e_conta(db):
     r = esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
-    assert (r.pagine_lette, r.visti, r.nuovi, r.aggiornati) == (1, 7, 7, 0)
+    assert (r.pagine_lette, r.visti, r.nuovi, r.aggiornati) == (1, 7, 4, 0)
+    assert r.non_salvati == 3  # la gradata, il lotto e l'annuncio senza codice
+    assert db.scalar(select(func.count()).select_from(Annuncio)) == 4
     assert r.con_codice == 4  # annunci con un solo codice e non scartati
     # OP01-001 ha una sola stampa; Kid e Alvida senza indizi vanno sulla stampa base;
     # OP01-025 non è nel database di prova
@@ -405,12 +408,30 @@ def carta(db, codice):
     return db.scalar(select(Carta).where(Carta.codice == codice))
 
 
-def test_uno_scartato_o_senza_codice_non_ha_carta(db):
+def test_uno_scartato_o_senza_codice_non_si_salva(db):
     esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
-    psa = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "5"))
-    assert psa.scartato_motivo == "gradata" and psa.carta_id is None and psa.abbinamento is None
-    senza = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "7"))
-    assert senza.codice_estratto is None and senza.abbinamento is None
+    salvati = {a.id_esterno for a in db.scalars(select(Annuncio))}
+    # 5 è la gradata, 6 il lotto, 7 non ha codice: non servono a nessun prezzo
+    assert salvati == {"1", "2", "3", "4"}
+
+
+def test_un_annuncio_gia_salvato_che_ora_e_da_scartare_si_cancella(db):
+    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    ora_e_un_lotto = pagina_html(
+        ("1", "Lotto 30 carte one piece op01-001, Brand: OnePiece, Condizioni: Ottime, 4.00 €"),
+    )
+    r = esegui_passata(db, PagineFinte([ora_e_un_lotto]), "op01", ora=ORA + timedelta(hours=6))
+    assert r.rimossi == 1 and r.non_salvati == 1
+    assert db.scalar(select(Annuncio).where(Annuncio.id_esterno == "1")) is None
+
+
+def test_un_annuncio_rimasto_uguale_si_segna_visto_senza_toccare_il_resto(db):
+    esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
+    dopo = ORA + timedelta(hours=6)
+    r = esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=dopo)
+    assert (r.nuovi, r.aggiornati) == (0, 4)
+    for a in db.scalars(select(Annuncio)):
+        assert a.ultima_vista.replace(tzinfo=UTC) == dopo
 
 
 def test_la_stampa_si_sceglie_dagli_indizi_del_titolo(db):
@@ -470,7 +491,7 @@ def test_secondo_passaggio_aggiorna_senza_duplicare(db):
     dopo = datetime(2026, 10, 27, 15, 30, tzinfo=UTC)
     r = esegui_passata(db, PagineFinte([nuova]), "op01", ora=dopo)
     assert (r.nuovi, r.aggiornati) == (1, 1)
-    assert db.scalar(select(func.count()).select_from(Annuncio)) == 8
+    assert db.scalar(select(func.count()).select_from(Annuncio)) == 5
     luffy = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "1"))
     assert luffy.prezzo == Decimal("3.50")
     assert luffy.ultima_vista.replace(tzinfo=UTC) == dopo
@@ -505,7 +526,7 @@ def test_blocco_a_meta_ferma_la_passata_e_la_ricorda(db):
     cache = CacheRedis(fakeredis.FakeRedis())
     s = PagineFinte([PAGINA_1, PAGINA_1], errore_alla_pagina=2)
     r = esegui_passata(db, s, "op01", pagine=5, ora=ORA, cache=cache)
-    assert r.fermata_per_blocco and r.pagine_lette == 1 and r.nuovi == 7  # quel che c'era è salvato
+    assert r.fermata_per_blocco and r.pagine_lette == 1 and r.nuovi == 4  # quel che c'era è salvato
     assert cache.leggi(vinted.CHIAVE_BLOCCO) is not None
 
 
@@ -526,18 +547,13 @@ def test_ricerca_per_set():
 def test_misure(db):
     esegui_passata(db, PagineFinte([PAGINA_1]), "op01", ora=ORA)
     m = misure(db)
-    assert m["annunci_totali"] == 7
-    assert m["con_codice"] == 5  # il codice si salva anche per i scartati (la PSA 10)
+    assert m["annunci_totali"] == 4  # gli scartati e quelli senza codice non si salvano
+    assert m["con_codice"] == 4
     assert m["abbinati_a_una_carta"] == 3
-    assert m["abbinamento_alla_stampa"] == {
-        "(vuoto)": 3,
-        "presunta": 2,
-        "unica": 1,
-        "senza_carta": 1,
-    }
-    assert m["scartati_per_motivo"]["gradata"] == 1
+    assert m["abbinamento_alla_stampa"] == {"presunta": 2, "unica": 1, "senza_carta": 1}
+    assert m["scartati_per_motivo"] == {"(vuoto)": 4}  # nessuno scartato
     assert m["lingue"]["ja"] == 1
-    assert m["condizioni_vinted"]["Ottime"] == 5
+    assert m["condizioni_vinted"]["Ottime"] == 3
     assert m["ultima_passata"].startswith("2026-10-27")
 
 
@@ -649,16 +665,31 @@ def test_riclassifica_aggiorna_l_abbinamento_alla_stampa(db):
 class RicercheFinte(ScaricatoreVinted):
     """Risponde in base al testo cercato: {ricerca: [pagina1, pagina2, ...]}."""
 
-    def __init__(self, risultati, blocca_alla_ricerca=None):
+    def __init__(self, risultati, blocca_alla_ricerca=None, annunci=None, rete_giu=()):
         super().__init__("auto", pausa=(0, 0), attendi=lambda _: None)
         self._risultati = risultati
         self._blocca = blocca_alla_ricerca
+        self._annunci = annunci or {}  # id dell'annuncio -> esito della sua pagina
+        self._rete_giu = list(rete_giu)  # ricerche che falliscono, una volta ciascuna
         self.cercati: list[tuple[str, int]] = []
+        self.aperti: list[str] = []
+
+    def stato_annuncio(self, url):
+        self.richieste += 1
+        id_esterno = re.search(r"/items/(\d+)", url).group(1)
+        self.aperti.append(id_esterno)
+        esito = self._annunci.get(id_esterno, vinted.ATTIVO)
+        if isinstance(esito, Exception):
+            raise esito
+        return esito
 
     def pagina(self, testo, numero=1):
         self.richieste += 1
         if testo == self._blocca:
             raise VintedBloccato("bloccato")
+        if testo in self._rete_giu:
+            self._rete_giu.remove(testo)
+            raise vinted.ErroreRete("timeout")
         self.cercati.append((testo, numero))
         pagine = self._risultati.get(testo, [])
         return pagine[numero - 1] if numero <= len(pagine) else pagina_html()
@@ -716,6 +747,138 @@ def test_la_scansione_cerca_ogni_codice_e_salva_il_progresso(db):
     assert [t for t, _ in ricerche.cercati] == ["one piece OP01-064"]
 
 
+LUFFY_JAP = ("1", "Luffy op01-001 jap, Brand: OnePiece, Condizioni: Ottime, 4.00 €")
+LUFFY_EN = ("2", "Luffy op01-001 en, Brand: OnePiece, Condizioni: Ottime, 6.00 €")
+LUFFY_ITA = ("3", "Luffy op01-001 ita, Brand: OnePiece, Condizioni: Ottime, 5.00 €")
+DOMANI = ORA + timedelta(days=1)
+
+
+def _primo_giro(db):
+    prima = RicercheFinte({"one piece OP01-001": [pagina_html(LUFFY_JAP, LUFFY_EN, LUFFY_ITA)]})
+    vinted.esegui_scansione(db, prima, ora=ORA)
+    assert db.scalar(select(func.count()).select_from(Annuncio)) == 3
+
+
+def _ids(db):
+    return {a.id_esterno for a in db.scalars(select(Annuncio))}
+
+
+def test_a_fine_giro_si_apre_la_pagina_degli_annunci_non_piu_visti(db):
+    _primo_giro(db)
+    dopo = RicercheFinte(
+        {"one piece OP01-001": [pagina_html(LUFFY_JAP)]},
+        annunci={"2": vinted.FINITO, "3": vinted.ATTIVO},
+    )
+    r = vinted.esegui_scansione(db, dopo, ora=DOMANI)
+    assert sorted(dopo.aperti) == ["2", "3"]  # l'annuncio visto dalla ricerca non si apre
+    assert (r.verificati, r.rimossi, r.ancora_attivi, r.da_verificare) == (2, 1, 1, 0)
+    # Il 3 la ricerca non lo trova ma è in vendita: resta, e risulta visto
+    assert _ids(db) == {"1", "3"}
+    tre = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "3"))
+    assert tre.ultima_vista.replace(tzinfo=UTC) == DOMANI
+
+
+def test_se_la_pagina_non_e_chiara_l_annuncio_non_si_cancella(db):
+    _primo_giro(db)
+    dopo = RicercheFinte(
+        {"one piece OP01-001": [pagina_html(LUFFY_JAP)]},
+        annunci={"2": vinted.IGNOTO, "3": vinted.IGNOTO},
+    )
+    r = vinted.esegui_scansione(db, dopo, ora=DOMANI)
+    assert r.rimossi == 0 and _ids(db) == {"1", "2", "3"}
+
+
+def test_il_controllo_si_ferma_al_massimo_e_riparte_dal_piu_vecchio(db):
+    _primo_giro(db)
+    risultati = {"one piece OP01-001": [pagina_html(LUFFY_JAP)]}
+    primo = RicercheFinte(risultati)
+    r = vinted.esegui_scansione(db, primo, verifiche=1, ora=DOMANI)
+    assert (r.verificati, r.da_verificare) == (1, 1)
+    # Rilanciando con tutti i codici già cercati si riprende dal controllo: niente ricerche
+    secondo = RicercheFinte(risultati)
+    r = vinted.esegui_scansione(db, secondo, ora=DOMANI + timedelta(hours=1))
+    assert secondo.cercati == [] and secondo.aperti == [
+        ({"2", "3"} - set(primo.aperti)).pop(),
+    ]
+
+
+def test_a_giro_incompleto_gli_annunci_non_visti_non_si_toccano(db):
+    _primo_giro(db)
+    dopo = RicercheFinte({})
+    r = vinted.esegui_scansione(db, dopo, quanti=1, ora=DOMANI)
+    assert r.codici_in_coda == 2 and dopo.aperti == []
+    bloccata = RicercheFinte({}, blocca_alla_ricerca="one piece OP01-051")
+    r = vinted.esegui_scansione(db, bloccata, ora=DOMANI)
+    assert r.fermata_per_blocco and bloccata.aperti == []
+    assert _ids(db) == {"1", "2", "3"}
+
+
+def test_blocco_durante_il_controllo_ferma_tutto(db):
+    _primo_giro(db)
+    cache = CacheRedis(fakeredis.FakeRedis())
+    dopo = RicercheFinte(
+        {"one piece OP01-001": [pagina_html(LUFFY_JAP)]},
+        annunci={"2": VintedBloccato("bloccato"), "3": VintedBloccato("bloccato")},
+    )
+    r = vinted.esegui_scansione(db, dopo, ora=DOMANI, cache=cache)
+    assert r.fermata_per_blocco and len(dopo.aperti) == 1
+    assert cache.leggi(vinted.CHIAVE_BLOCCO) is not None
+    assert _ids(db) == {"1", "2", "3"}
+
+
+def test_gli_annunci_oltre_il_limite_di_pagine_si_controllano_anche_loro(db):
+    titolo = "Luffy op01-001 jap, Brand: OnePiece, Condizioni: Ottime, 4.00 €"
+    piena = pagina_html(*[(str(n), titolo) for n in range(96)])
+    vinted.esegui_scansione(
+        db, RicercheFinte({"one piece OP01-001": [piena]}), pagine=1, verifiche=0, ora=ORA
+    )
+    altra = pagina_html(*[(str(n), titolo) for n in range(1000, 1096)])
+    ricerche = RicercheFinte({"one piece OP01-001": [altra]})
+    r = vinted.esegui_scansione(db, ricerche, pagine=1, verifiche=3, ora=DOMANI)
+    # Non si cancellano alla cieca: restano finché la loro pagina non dice che sono finiti
+    assert (r.verificati, r.rimossi, r.da_verificare) == (3, 0, 93)
+    assert db.scalar(select(func.count()).select_from(Annuncio)) == 192
+
+
+def test_un_errore_di_rete_non_ferma_il_giro_e_il_codice_si_riprova(db):
+    ricerche = RicercheFinte(
+        {"one piece OP01-001": [pagina_html(LUFFY_JAP)]}, rete_giu=["one piece OP01-001"]
+    )
+    db.add(prezzo_nm(carta(db, "OP01-051"), "10.00"))
+    db.commit()
+    r = vinted.esegui_scansione(db, ricerche, ora=ORA)
+    assert r.codici_cercati == 3 and r.codici_in_coda == 0 and not r.fermata_per_rete
+    assert _ids(db) == {"1"}
+
+
+def test_troppi_errori_di_rete_di_fila_fermano_il_giro(db, monkeypatch):
+    monkeypatch.setattr(vinted, "ERRORI_DI_FILA_MASSIMI", 2)
+    ricerche = RicercheFinte({}, rete_giu=["one piece OP01-001", "one piece OP01-051"])
+    db.add(prezzo_nm(carta(db, "OP01-051"), "10.00"))
+    db.commit()
+    r = vinted.esegui_scansione(db, ricerche, ora=ORA)
+    assert r.fermata_per_rete and r.codici_cercati == 0 and ricerche.aperti == []
+
+
+def test_cosa_dice_la_pagina_di_un_annuncio():
+    assert vinted.stato_da_pagina(404, "pagina non trovata") == vinted.FINITO
+    assert vinted.stato_da_pagina(200, r"x\"can_buy\":false,\"can_buy\":false") == vinted.FINITO
+    assert vinted.stato_da_pagina(200, r"x\"can_buy\":true,") == vinted.ATTIVO
+    # Pagina cambiata, risposte strane o dati in contraddizione: non si decide
+    assert vinted.stato_da_pagina(200, "<html>altro</html>") == vinted.IGNOTO
+    assert vinted.stato_da_pagina(500, r"\"can_buy\":false") == vinted.IGNOTO
+    assert vinted.stato_da_pagina(200, r"\"can_buy\":true \"can_buy\":false") == vinted.IGNOTO
+
+
+def test_una_pagina_di_annuncio_con_un_blocco_ferma_il_pilota():
+    def bloccata(_url, _parametri):
+        return 403, ""
+
+    scaricatore = ScaricatoreVinted("onesto", onesta=bloccata, pausa=(0, 0), attendi=lambda _: None)
+    with pytest.raises(VintedBloccato):
+        scaricatore.stato_annuncio("https://www.vinted.it/items/1-carta")
+
+
 def test_fino_a_tre_pagine_ma_si_ferma_alla_pagina_corta(db):
     piene = [pagina_di(f"{n}00", 96) for n in range(1, 6)]
     ricerche = RicercheFinte(
@@ -733,8 +896,8 @@ def test_fino_a_tre_pagine_ma_si_ferma_alla_pagina_corta(db):
 def test_i_codici_cercati_di_recente_non_si_rifanno(db):
     vinted.esegui_scansione(db, RicercheFinte({}), ora=ORA)
     assert vinted.coda_codici(db, ORA) == []
-    tra_8_giorni = ORA + timedelta(days=8)
-    assert len(vinted.coda_codici(db, tra_8_giorni)) == 3
+    # il giorno dopo si rifanno tutti: il giro è quotidiano
+    assert len(vinted.coda_codici(db, ORA + timedelta(days=1))) == 3
 
 
 def test_blocco_a_meta_scansione_salva_il_fatto_e_si_ferma(db):

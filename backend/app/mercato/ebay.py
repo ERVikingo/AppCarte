@@ -38,6 +38,7 @@ from app.db.modelli import Annuncio, RicercaEbay
 from app.db.sessione import nuova_sessione
 from app.limite import Contatori, contatori_predefiniti
 from app.mercato.abbinamento import estrai_codici
+from app.mercato.salvataggio import e_cambiato, rimuovi_spariti, rinfresca_ultima_vista
 from app.mercato.vinted import (
     MemoriaStampe,
     _abbina,
@@ -368,6 +369,8 @@ class RisultatoEbay:
     visti: int = 0  # annunci letti da eBay
     nuovi: int = 0
     aggiornati: int = 0
+    non_salvati: int = 0  # scartati (lotti, gradate...) o senza codice: non servono ai prezzi
+    rimossi: int = 0  # annunci di cui non c'è più traccia (venduti o tolti) o ora da scartare
     con_codice: int = 0  # carte singole con un solo codice nel titolo
     abbinamenti: dict[str, int] = field(default_factory=dict)  # esiti di scegli_stampa
     scartati: dict[str, int] = field(default_factory=dict)  # motivo -> quanti
@@ -404,6 +407,7 @@ def _salva(
             )
         )
     }
+    invariati: list[int] = []
     for letto in annunci:
         risultato.visti += 1
         # La ricerca testuale porta anche altro: si tiene solo ciò che nomina il codice cercato
@@ -413,12 +417,19 @@ def _salva(
         analisi, scelta = _abbina(db, letto.titolo, letto.prezzo, memoria)
         if analisi.scartato_motivo:
             _conta(risultato.scartati, analisi.scartato_motivo)
-        if scelta is not None:
-            risultato.con_codice += 1
-            _conta(risultato.abbinamenti, scelta.esito)
+        if scelta is None:
+            # Scartato o senza codice: non serve a nessun prezzo, quindi non si tiene
+            risultato.non_salvati += 1
+            gia_salvato = esistenti.get(letto.id_esterno)
+            if gia_salvato is not None:
+                db.delete(gia_salvato)
+                risultato.rimossi += 1
+            continue
+        risultato.con_codice += 1
+        _conta(risultato.abbinamenti, scelta.esito)
         campi = {
-            "carta_id": scelta.carta_id if scelta else None,
-            "abbinamento": scelta.esito if scelta else None,
+            "carta_id": scelta.carta_id,
+            "abbinamento": scelta.esito,
             "titolo": letto.titolo,
             "url": letto.url,
             "prezzo": letto.prezzo,
@@ -443,11 +454,15 @@ def _salva(
             )
             risultato.nuovi += 1
         else:
-            for nome, valore in campi.items():
-                setattr(annuncio, nome, valore)
-            annuncio.stato = "in_vendita"
+            if e_cambiato(annuncio, campi) or annuncio.stato != "in_vendita":
+                for nome, valore in campi.items():
+                    setattr(annuncio, nome, valore)
+                annuncio.stato = "in_vendita"
+            else:
+                invariati.append(annuncio.id)
             risultato.aggiornati += 1
     db.flush()
+    rinfresca_ultima_vista(db, invariati, ora)
 
 
 def ricerca_per_codice(codice: str) -> str:
@@ -466,6 +481,7 @@ def cerca_codice(
     """Cerca un codice su eBay.it e salva gli annunci. Restituisce quanti ne ha letti."""
     visti = chiamate = 0
     gia_visti: set[str] = set()
+    in_fondo = True
     for numero in range(pagine):
         risposta = cliente.cerca(ricerca_per_codice(codice), offset=numero * ANNUNCI_PER_PAGINA)
         chiamate += 1
@@ -483,6 +499,11 @@ def cerca_codice(
         _salva(db, letti, codice, risultato, memoria, ora)
         if len(righe) < ANNUNCI_PER_PAGINA or not risposta.get("next"):
             break  # era l'ultima pagina
+    else:
+        in_fondo = False  # fermata dal limite di pagine: oltre ce ne sono altri
+
+    if in_fondo:
+        risultato.rimossi += rimuovi_spariti(db, PIATTAFORMA, codice, ora)
 
     ricerca = db.get(RicercaEbay, codice)
     if ricerca is None:
