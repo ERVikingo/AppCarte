@@ -6,7 +6,7 @@ import Link from "next/link";
 import { type ComponentProps, type CSSProperties, useState } from "react";
 import { type ListaCarte, immagine } from "@/lib/api";
 import { useDati } from "@/lib/useDati";
-import { MarchioLogo } from "./Logo";
+import { MarchioLogo, ScrittaLogo } from "./Logo";
 import { Adesivo, ImmagineCarta, classi } from "./ui";
 
 /** Pannello colorato a sinistra (solo su schermi larghi): marchio, promessa e carte vere. */
@@ -24,7 +24,7 @@ export function PannelloMarchio() {
     <aside className="grana relative hidden flex-col overflow-hidden bg-brand p-10 text-su-brand lg:flex">
       <Link href="/" className="flex items-center gap-2">
         <MarchioLogo />
-        <span className="titolo text-2xl">CARTE*</span>
+        <ScrittaLogo />
       </Link>
       <div className="relative mt-auto h-80">
         {carte.map((c, i) => (
@@ -75,9 +75,7 @@ export function ColonnaModulo({
     <main className="flex min-h-screen flex-col px-6 py-8 sm:px-12">
       <Link href="/" className="flex items-center gap-2 lg:invisible">
         <MarchioLogo />
-        <span className="titolo text-2xl">
-          CARTE<span className="text-brand-testo">*</span>
-        </span>
+        <ScrittaLogo />
       </Link>
       <div className="entra mx-auto my-auto w-full max-w-md py-10">
         {sopra}

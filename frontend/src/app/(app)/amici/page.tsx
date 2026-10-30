@@ -113,8 +113,8 @@ function Invito() {
     try {
       if (navigator.share) {
         await navigator.share({
-          title: "Diventiamo amici su Carte",
-          text: "Aggiungimi su Carte: vediamo cosa possiamo scambiarci!",
+          title: "Diventiamo amici su Doki Doki",
+          text: "Aggiungimi su Doki Doki: vediamo cosa possiamo scambiarci!",
           url: link,
         });
         return;

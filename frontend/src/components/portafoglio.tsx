@@ -10,8 +10,9 @@ import { type RigaPortafoglio, TIPI_SIGILLATO, eSigillato, numero } from "@/lib/
 import { useSoldi } from "@/lib/preferenze";
 import { useSessione } from "@/lib/sessione";
 import { ImmagineArticolo } from "./articolo";
+import { CaricamentoVault } from "./Logo";
 import { IconaIndietro } from "./icone";
-import { Avviso, Etichetta, Pannello, Segnaposto, classi } from "./ui";
+import { Avviso, Etichetta, Pannello, classi } from "./ui";
 
 /** Ritardo dell'animazione d'ingresso (vedi .entra in globals.css). */
 export const ordine = (n: number) => ({ "--ordine": n }) as CSSProperties;
@@ -61,7 +62,7 @@ export function SoloConAccesso({
   children: ReactNode;
 }) {
   const { fase } = useSessione();
-  if (fase === "verifica") return <Segnaposto className="h-96" />;
+  if (fase === "verifica") return <CaricamentoVault className="min-h-96" />;
   if (fase === "ospite") {
     return (
       <Pannello className="quadretti mx-auto max-w-xl text-center">

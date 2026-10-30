@@ -14,7 +14,7 @@ import {
   IconaPortafoglio,
   IconaStella,
 } from "./icone";
-import { MarchioLogo } from "./Logo";
+import { MarchioLogo, ScrittaLogo } from "./Logo";
 import { useRichiesteInAttesa } from "@/lib/amici";
 import { useScambiDaRispondere } from "@/lib/scambi";
 import { registraServiceWorker } from "@/lib/notifiche";
@@ -55,11 +55,9 @@ function attiva(percorso: string, href: string): boolean {
 
 function Logo() {
   return (
-    <Link href="/" className="group flex items-center gap-1.5">
+    <Link href="/" className="group flex items-center gap-2" aria-label="Doki Doki, la dashboard">
       <MarchioLogo className="transition duration-300 group-hover:-rotate-12 group-hover:scale-110" />
-      <span className="titolo text-2xl">
-        CARTE<span className="text-brand-testo">*</span>
-      </span>
+      <ScrittaLogo />
     </Link>
   );
 }
