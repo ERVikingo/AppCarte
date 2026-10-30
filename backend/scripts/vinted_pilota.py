@@ -4,6 +4,7 @@
     python -m scripts.vinted_pilota --set op01 --pagine 2
     python -m scripts.vinted_pilota --per-codice            # un giro della scansione per codice
     python -m scripts.vinted_pilota --per-codice --codici 50 --pagine 3
+    python -m scripts.vinted_pilota --per-codice --codici 20 --pausa 0,0   # prova senza pause
     python -m scripts.vinted_pilota --stato-scansione       # quanta parte del catalogo è cercata
     python -m scripts.vinted_pilota --misure        # numeri per valutare il pilota
     python -m scripts.vinted_pilota --riclassifica  # rilegge i titoli salvati, senza richieste
@@ -21,6 +22,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 
 from app.cache import CacheRedis
@@ -90,6 +92,13 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="quanta parte del catalogo è già stata cercata, senza richieste a Vinted",
     )
+    parser.add_argument(
+        "--pausa",
+        metavar="MIN,MAX",
+        default=None,
+        help="secondi di pausa tra le richieste (default 3,5), solo per prove: 0,0 = nessuna. "
+        "Senza --modalita si usa quella onesta, così al primo blocco ci si ferma",
+    )
     parser.add_argument("--modalita", choices=["auto", "onesto", "browser"], default=None)
     parser.add_argument("--misure", action="store_true", help="mostra i numeri del pilota ed esci")
     parser.add_argument(
@@ -139,12 +148,31 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(stato_scansione(db), ensure_ascii=False, indent=2))
         return 0
 
+    parametri_scaricatore = {}
+    if args.pausa:
+        try:
+            minimo, massimo = (float(v) for v in args.pausa.split(","))
+        except ValueError:
+            parser.error("--pausa vuole due numeri separati da virgola, per esempio 0,0 o 1,2")
+        if not 0 <= minimo <= massimo:
+            parser.error("--pausa: il minimo non può superare il massimo e non può essere negativo")
+        parametri_scaricatore["pausa"] = (minimo, massimo)
+        args.modalita = args.modalita or "onesto"
+
     modalita = args.modalita or modalita_da_ambiente()
     cache = CacheRedis.da_ambiente()
-    scaricatore = ScaricatoreVinted(modalita)
+    scaricatore = ScaricatoreVinted(modalita, **parametri_scaricatore)
 
     if args.per_codice:
-        return _giro_per_codice(scaricatore, cache, args.codici, args.pagine or PAGINE_PER_CODICE)
+        inizio = time.monotonic()
+        esito = _giro_per_codice(scaricatore, cache, args.codici, args.pagine or PAGINE_PER_CODICE)
+        durata = time.monotonic() - inizio
+        if scaricatore.richieste:
+            print(
+                f"Durata {durata:.0f} s per {scaricatore.richieste} richieste "
+                f"({durata / scaricatore.richieste:.1f} s a richiesta)"
+            )
+        return esito
 
     args.pagine = args.pagine or int(os.environ.get("VINTED_PAGINE", "5"))
     bloccato = False
