@@ -25,7 +25,7 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -105,7 +105,11 @@ def richiesta_bloccata(stato: int, corpo: str) -> bool:
     )
 
 
-ATTIVO, FINITO, IGNOTO = "attivo", "finito", "ignoto"
+# FINITO: la pagina non c'è più (404), l'annuncio è stato tolto: venduto o ritirato, non si sa.
+# VENDUTO: la pagina c'è ma non si può più comprare (can_buy falso): venduto, o riservato a un
+# compratore. Si tiene come vendita: sono le uniche vendite italiane che abbiamo (validazione
+# dei prezzi, 30/10/2026).
+ATTIVO, VENDUTO, FINITO, IGNOTO = "attivo", "venduto", "finito", "ignoto"
 # Nella pagina di un annuncio i dati stanno in un JSON con le virgolette precedute da \
 _PUO_ESSERE_COMPRATO = re.compile(r'can_buy\\":(true|false)')
 
@@ -114,13 +118,13 @@ def stato_da_pagina(stato: int, corpo: str) -> str:
     """Cosa dice la pagina di un annuncio: 404 se è stato tolto, can_buy se si può comprare.
 
     Provato su annunci veri il 30 ottobre 2026. Nel dubbio (pagina cambiata, altri codici di
-    risposta) è IGNOTO: un annuncio non si cancella se la pagina non lo dice chiaramente.
+    risposta) è IGNOTO: un annuncio non si tocca se la pagina non lo dice chiaramente.
     """
     if stato == 404:
         return FINITO
     valori = set(_PUO_ESSERE_COMPRATO.findall(corpo)) if stato == 200 else set()
     if valori == {"false"}:
-        return FINITO
+        return VENDUTO
     return ATTIVO if valori == {"true"} else IGNOTO
 
 
@@ -437,6 +441,9 @@ def _salva_annunci(
             )
             risultato.nuovi += 1
         else:
+            if annuncio.stato == "venduto":
+                # Era riservato e la vendita è saltata: è di nuovo in vendita.
+                annuncio.stato, annuncio.data_evento = "in_vendita", None
             if e_cambiato(annuncio, campi):
                 for nome, valore in campi.items():
                     setattr(annuncio, nome, valore)
@@ -475,6 +482,7 @@ class RisultatoScansione(ConteggiAnnunci):
     ultimo_codice: str | None = None
     verificati: int = 0  # pagine di annunci aperte dopo il giro
     ancora_attivi: int = 0  # non comparivano nelle ricerche ma sono ancora in vendita
+    venduti: int = 0  # non più acquistabili: tenuti come vendite
     da_verificare: int = 0  # rimasti per il prossimo giro
     fermata_per_rete: bool = False
 
@@ -661,6 +669,7 @@ def annunci_non_visti(db: Session) -> list[tuple[int, str]]:
             select(Annuncio.id, Annuncio.url)
             .where(
                 Annuncio.piattaforma == PIATTAFORMA,
+                Annuncio.stato == "in_vendita",  # i venduti non si ricontrollano
                 Annuncio.ultima_vista < inizio_giro,
                 Annuncio.scartato_motivo.is_(None),
                 Annuncio.abbinamento.is_not(None),
@@ -677,13 +686,22 @@ def _verifica_non_visti(
     massimo: int,
     ora: datetime,
 ) -> None:
-    """Apre la pagina degli annunci non più visti: cancella quelli finiti. Quelli ancora in
-    vendita si segnano visti e tornano in fondo alla fila; ciò che resta si fa al giro dopo."""
+    """Apre la pagina degli annunci non più visti. Quelli non più acquistabili restano come
+    vendite (stato "venduto", con la data), quelli tolti si cancellano. Quelli ancora in vendita
+    si segnano visti e tornano in fondo alla fila; ciò che resta si fa al giro dopo."""
     candidati = annunci_non_visti(db)
     risultato.da_verificare = len(candidati)
     for id_, url in candidati[:massimo]:
         esito = scaricatore.stato_annuncio(url)
-        if esito == FINITO:
+        if esito == VENDUTO:
+            db.execute(
+                update(Annuncio)
+                .where(Annuncio.id == id_)
+                .values(stato="venduto", data_evento=ora)
+                .execution_options(synchronize_session=False)
+            )
+            risultato.venduti += 1
+        elif esito == FINITO:
             db.execute(delete(Annuncio).where(Annuncio.id == id_))
             risultato.rimossi += 1
         elif esito == ATTIVO:
@@ -736,6 +754,7 @@ def misure(db: Session) -> dict[str, Any]:
         "abbinati_a_una_carta": db.scalar(
             select(func.count()).select_from(Annuncio).where(base, Annuncio.carta_id.is_not(None))
         ),
+        "stati": conteggi(Annuncio.stato),  # quanti in vendita e quanti venduti
         "scartati_per_motivo": conteggi(Annuncio.scartato_motivo),
         "lingue": conteggi(Annuncio.lingua),
         "abbinamento_alla_stampa": conteggi(Annuncio.abbinamento),

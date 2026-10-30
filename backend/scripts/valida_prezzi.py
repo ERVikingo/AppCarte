@@ -6,14 +6,15 @@ Sceglie un campione stratificato per rarità e lingua tra le carte con un prezzo
 offerte di oggi da CardTrader (API ufficiale) e confronta il valore mostrato dall'app con:
 
 - **venditori italiani**: la stessa formula sulle sole offerte di chi vende dall'Italia;
-- **annunci Vinted** abbinati alla carta (prezzi richiesti in Italia);
+- **annunci Vinted** abbinati alla carta: in vendita (prezzi richiesti in Italia) e venduti
+  (le vendite italiane, da quando la scansione le tiene: 30/10/2026);
 - **il giorno dopo**: quanto cambia il valore da un giorno all'altro (rumore);
 - **formule alternative** (minimo, mediana di 5, mediana di tutte, ...), per vedere se una
   descrive meglio il mercato.
 
-Nessuna di queste è una vendita conclusa: sono prezzi richiesti. Le vendite vere non sono
-ancora nei dati (vedi il report). Scrive `campione.csv` e `report.md` nella cartella di uscita.
-Gira su qualsiasi database: sul quello di produzione ha molti più annunci Vinted.
+Tranne i venduti di Vinted sono prezzi richiesti, non vendite concluse. Scrive `campione.csv` e
+`analisi.json` nella cartella di uscita. Gira su qualsiasi database: su quello di produzione ha
+molti più annunci Vinted.
 """
 
 import argparse
@@ -83,6 +84,8 @@ class Riga:
     mercato_it: Decimal | None = None  # formula dell'app sui soli venditori italiani
     n_vinted: int = 0
     vinted_mediana: Decimal | None = None
+    n_venduti: int = 0  # annunci Vinted venduti (stato "venduto")
+    venduti_mediana: Decimal | None = None
 
 
 def scegli_campione(db, n_carte: int, seme: int) -> list[Riga]:
@@ -170,8 +173,9 @@ def offerte_oggi(ct: ClientCardTrader, blueprint_id: int, lingua: str):
     return tutte, italiane
 
 
-def annunci_vinted(db, carta_id: int, lingua: str) -> list[Decimal]:
-    """Prezzi degli annunci Vinted abbinati alla carta nella stessa lingua (lingua dichiarata)."""
+def annunci_vinted(db, carta_id: int, lingua: str, stato: str = "in_vendita") -> list[Decimal]:
+    """Prezzi degli annunci Vinted abbinati alla carta nella stessa lingua (lingua dichiarata),
+    in vendita o venduti."""
     return [
         a.prezzo + (a.spedizione or 0)
         for a in db.scalars(
@@ -179,6 +183,8 @@ def annunci_vinted(db, carta_id: int, lingua: str) -> list[Decimal]:
                 Annuncio.carta_id == carta_id,
                 Annuncio.lingua == lingua,
                 Annuncio.piattaforma == "vinted_it",
+                Annuncio.stato == stato,
+                Annuncio.scartato_motivo.is_(None),
                 Annuncio.prezzo.is_not(None),
             )
         )
@@ -207,7 +213,13 @@ def statistiche(scarti: list[float]) -> dict:
 
 def analizza(righe: list[Riga]) -> dict:
     formule = list(FORMULE)
-    risultato = {"vs_italiani": {}, "vs_vinted": {}, "stabilita": {}, "per_strato": {}}
+    risultato = {
+        "vs_italiani": {},
+        "vs_vinted": {},
+        "vs_venduti": {},
+        "stabilita": {},
+        "per_strato": {},
+    }
     for f in formule:
         risultato["vs_italiani"][f] = statistiche(
             [
@@ -215,6 +227,14 @@ def analizza(righe: list[Riga]) -> dict:
                 for r in righe
                 if r.n_offerte_it >= MINIMO_OFFERTE_IT
                 and (s := scostamento(r.formule.get(f), r.mercato_it)) is not None
+            ]
+        )
+        risultato["vs_venduti"][f] = statistiche(
+            [
+                s
+                for r in righe
+                if r.n_venduti
+                and (s := scostamento(r.formule.get(f), r.venduti_mediana)) is not None
             ]
         )
         risultato["vs_vinted"][f] = statistiche(
@@ -281,6 +301,8 @@ def scrivi_csv(righe: list[Riga], percorso: Path) -> None:
                 "mercato_it",
                 "n_vinted",
                 "vinted_mediana",
+                "n_venduti",
+                "venduti_mediana",
             ]
         )
         for r in righe:
@@ -304,6 +326,8 @@ def scrivi_csv(righe: list[Riga], percorso: Path) -> None:
                     r.mercato_it or "",
                     r.n_vinted,
                     r.vinted_mediana or "",
+                    r.n_venduti,
+                    r.venduti_mediana or "",
                 ]
             )
 
@@ -325,6 +349,8 @@ def main() -> int:
         for r in righe:
             vinted = annunci_vinted(db, r.carta_id, r.lingua)
             r.n_vinted, r.vinted_mediana = len(vinted), mediana(vinted)
+            venduti = annunci_vinted(db, r.carta_id, r.lingua, stato="venduto")
+            r.n_venduti, r.venduti_mediana = len(venduti), mediana(venduti)
 
     with ClientCardTrader() as ct:
         for r in righe:

@@ -787,6 +787,40 @@ def test_a_fine_giro_si_apre_la_pagina_degli_annunci_non_piu_visti(db):
     assert tre.ultima_vista.replace(tzinfo=UTC) == DOMANI
 
 
+def test_gli_annunci_non_piu_acquistabili_restano_come_vendite(db):
+    _primo_giro(db)
+    dopo = RicercheFinte(
+        {"one piece OP01-001": [pagina_html(LUFFY_JAP)]},
+        annunci={"2": vinted.VENDUTO, "3": vinted.FINITO},
+    )
+    r = vinted.esegui_scansione(db, dopo, ora=DOMANI)
+    assert (r.venduti, r.rimossi) == (1, 1)
+    assert _ids(db) == {"1", "2"}
+    due = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "2"))
+    assert due.stato == "venduto"
+    assert due.data_evento.replace(tzinfo=UTC) == DOMANI
+    assert due.prezzo is not None and due.carta_id is not None  # la vendita ha prezzo e carta
+
+    # Il giro dopo non lo riapre: è già una vendita
+    ancora = RicercheFinte({"one piece OP01-001": [pagina_html(LUFFY_JAP)]})
+    vinted.esegui_scansione(db, ancora, ora=DOMANI + timedelta(days=1))
+    assert ancora.aperti == []
+
+
+def test_un_venduto_che_torna_in_vendita_si_riapre(db):
+    """Riservato a un compratore, poi la vendita salta: ricompare nella ricerca."""
+    _primo_giro(db)
+    dopo = RicercheFinte(
+        {"one piece OP01-001": [pagina_html(LUFFY_JAP)]},
+        annunci={"2": vinted.VENDUTO, "3": vinted.ATTIVO},
+    )
+    vinted.esegui_scansione(db, dopo, ora=DOMANI)
+    di_nuovo = RicercheFinte({"one piece OP01-001": [pagina_html(LUFFY_JAP, LUFFY_EN)]})
+    vinted.esegui_scansione(db, di_nuovo, ora=DOMANI + timedelta(days=1))
+    due = db.scalar(select(Annuncio).where(Annuncio.id_esterno == "2"))
+    assert (due.stato, due.data_evento) == ("in_vendita", None)
+
+
 def test_se_la_pagina_non_e_chiara_l_annuncio_non_si_cancella(db):
     _primo_giro(db)
     dopo = RicercheFinte(
@@ -871,7 +905,7 @@ def test_troppi_errori_di_rete_di_fila_fermano_il_giro(db, monkeypatch):
 
 def test_cosa_dice_la_pagina_di_un_annuncio():
     assert vinted.stato_da_pagina(404, "pagina non trovata") == vinted.FINITO
-    assert vinted.stato_da_pagina(200, r"x\"can_buy\":false,\"can_buy\":false") == vinted.FINITO
+    assert vinted.stato_da_pagina(200, r"x\"can_buy\":false,\"can_buy\":false") == vinted.VENDUTO
     assert vinted.stato_da_pagina(200, r"x\"can_buy\":true,") == vinted.ATTIVO
     # Pagina cambiata, risposte strane o dati in contraddizione: non si decide
     assert vinted.stato_da_pagina(200, "<html>altro</html>") == vinted.IGNOTO

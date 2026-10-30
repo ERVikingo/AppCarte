@@ -64,7 +64,7 @@ def _giro_per_codice(
     )
     print(
         f"Annunci non più visti: {r.verificati} controllati, {r.ancora_attivi} ancora in vendita, "
-        f"{r.da_verificare} rimasti per il prossimo giro"
+        f"{r.venduti} venduti (tenuti), {r.da_verificare} rimasti per il prossimo giro"
     )
     if r.fermata_per_blocco:
         print(

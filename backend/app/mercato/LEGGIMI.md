@@ -82,7 +82,7 @@ Per questo, **finito il giro**, si apre la pagina degli annunci non comparsi in 
 | La pagina risponde | Cosa vuol dire | Cosa si fa |
 | :--- | :--- | :--- |
 | 404 | tolto dal venditore | si cancella |
-| `can_buy` falso | venduto o non più acquistabile | si cancella |
+| `can_buy` falso | venduto (o riservato a un compratore) | resta come **vendita**: stato `venduto`, `data_evento` = quando si è visto |
 | `can_buy` vero | ancora in vendita | resta, e torna in fondo alla fila dei controlli |
 | altro (pagina cambiata, errori) | non si sa | resta, si ricontrolla al giro dopo |
 
@@ -91,6 +91,10 @@ Per questo, **finito il giro**, si apre la pagina degli annunci non comparsi in 
 - A giro interrotto o bloccato non si controlla niente: "non visto" vorrebbe dire solo "non ancora cercato".
 - `can_buy` è stato provato su pochi annunci veri: se Vinted cambia la pagina l'esito diventa "non si sa" e non si
   cancella più niente. Se il numero di rimossi crolla a zero, è la prima cosa da guardare.
+- I **venduti** sono le uniche vendite italiane che abbiamo: servono a validare i prezzi
+  (`python -m scripts.valida_prezzi`, colonna `venduti_mediana`). Non si ricontrollano; se uno ricompare in
+  una ricerca (era riservato e la vendita è saltata) torna in vendita. Il prezzo è quello chiesto: la cifra
+  trattata tra i due non si vede.
 
 ## Cosa fa ogni passata
 
@@ -104,8 +108,8 @@ Per questo, **finito il giro**, si apre la pagina degli annunci non comparsi in 
    gli "incerti" (codice noto, stampa non decisa). Se un annuncio già salvato ora risulta da scartare, si cancella.
 5. Gli annunci già visti vengono aggiornati (prezzo e `ultima_vista`), non duplicati; quelli rimasti uguali si
    segnano visti con una sola istruzione per pagina.
-6. **Venduti o tolti.** Durante le ricerche non si cancella niente: li toglie il controllo a fine giro (vedi
-   "Annunci venduti o tolti").
+6. **Venduti o tolti.** Durante le ricerche non si cancella niente: il controllo a fine giro tiene i venduti e
+   cancella i tolti (vedi "Annunci venduti o tolti").
 
 ## Cosa ha mostrato la prima passata (27 ottobre 2026, OP-01, 2 pagine)
 
@@ -173,7 +177,8 @@ a parte, fuori dai prezzi e dal confronto. Dopo aver cambiato le regole: `--ricl
 - Le regole sul rumore sono in `abbinamento.py`: sono state tarate su 191 annunci, vanno riviste con più dati.
 - Le condizioni di Vinted (Nuovo con cartellino, Ottime, Buone...) non sono ancora collegate alle nostre (NM, EX...).
 - Il prezzo salvato è quello senza protezione acquirenti. La spedizione non si legge dalla pagina.
-- `can_buy` falso non distingue "venduto" da "tolto dalla vendita": per i prezzi non cambia niente.
+- `can_buy` falso non distingue "venduto" da "riservato": un riservato la cui vendita salta torna in vendita
+  quando ricompare in una ricerca. Un 404 invece può essere anche una vendita, ma non si può dire: si cancella.
 
 
 # eBay.it: annunci attivi (API Browse)

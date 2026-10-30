@@ -130,12 +130,15 @@ offerta**, a 300,64 €, e il valore dell'app è quella.
 3. **Script di validazione** (`backend/scripts/valida_prezzi.py`), ripetibile: stesso campione con
    lo stesso seme, così il confronto si può rifare dopo ogni modifica, anche sul database di
    produzione dove gli annunci Vinted sono molti di più.
+4. **Le vendite Vinted ora si tengono**: a fine giro la scansione salva gli annunci non più
+   acquistabili come "venduto", con la data, invece di cancellarli (quelli tolti, 404, si
+   cancellano ancora). Lo script li confronta già a parte (`venduti_mediana`, "vs_venduti").
 
 ## Prossimi passi consigliati
 
-- **Tenere le vendite**: far salvare alla scansione Vinted gli annunci finiti come "venduto"
-  (oggi si cancellano). Dopo 2-3 settimane si rifà questa validazione contro le vendite vere, e si
-  tarano i pesi del motore di stima.
+- **Rifare la validazione con le vendite**: tra 2-3 settimane di scansioni su produzione rilanciare
+  `python -m scripts.valida_prezzi` sul database di produzione e tarare i pesi del motore di stima
+  sulle vendite vere.
 - **Collector e Cardmarket**: copiare a mano i loro prezzi per le 50 carte del CSV (dall'app
   Collectr e dal browser) e aggiungerli come colonne; lo script calcola il resto.
 - **Carte con poche offerte**: valutare una media dei valori degli ultimi giorni quando le offerte
