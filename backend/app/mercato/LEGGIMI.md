@@ -30,7 +30,8 @@ Dalla cartella `backend`, con Postgres e Redis accesi e le migrazioni applicate 
 
 ```bash
 python -m scripts.vinted_pilota --set op01 --pagine 2    # una passata di prova (richiede VINTED_ABILITATO=true)
-python -m scripts.vinted_pilota --per-codice             # un giro della scansione carta per carta
+python -m scripts.vinted_pilota --per-codice             # tutto il catalogo, carta per carta
+python -m scripts.vinted_pilota --per-codice --codici 50   # prova su pochi codici
 python -m scripts.vinted_pilota --per-codice --codici 20 --pausa 0,0   # prova senza pause (solo prove)
 python -m scripts.vinted_pilota --stato-scansione        # quanta parte del catalogo è già stata cercata
 python -m scripts.vinted_pilota --misure                 # numeri per valutare il pilota
@@ -48,7 +49,7 @@ Impostazioni nel `.env` (tutte facoltative tranne l'interruttore):
 | `VINTED_PAGINE` | pagine per passata (circa 96 annunci a pagina) | `5` |
 | `VINTED_MODALITA` | `auto` (onesta, poi browser se bloccata), `onesto` (mai browser), `browser` | `auto` |
 | `VINTED_ORARI` | orari delle passate dello scheduler | `09:30,15:30,21:30` |
-| `VINTED_CODICI_PER_GIRO` | codici cercati in un giro della scansione per codice | `400` |
+| `VINTED_VERIFICHE_PER_GIRO` | pagine di annunci non più visti aperte a fine giro | `2000` |
 
 Per farlo girare da solo, `python -m scripts.scheduler` (già usato per l'import di CardTrader) pianifica anche le
 passate Vinted agli orari di `VINTED_ORARI`, ma solo se l'interruttore è acceso.
@@ -57,17 +58,39 @@ passate Vinted agli orari di `VINTED_ORARI`, ma solo se l'interruttore è acceso
 
 La passata per set (`one piece op05`) vede solo gli annunci più recenti, e solo quelli che scrivono il set nel
 titolo: molte carte di un set restano scoperte. La scansione cerca **ogni codice del catalogo**
-(`one piece OP05-119`, circa 2.900 codici) e legge **fino a 3 pagine** per codice, fermandosi prima se i
-risultati finiscono (una pagina con meno di 90 annunci è l'ultima). Si lancia con doppio clic su
-`scansione-vinted.bat` nella cartella del progetto.
+(`one piece OP05-119`, circa 2.900 codici) e legge **tutte le sue pagine** (fino a 8; le ricerche più lunghe
+provate finiscono a pagina 5, una pagina con meno di 90 annunci è l'ultima). Si lancia con doppio clic su
+`scansione-vinted.bat` nella cartella del progetto: scrive sul database di **produzione**, il cui indirizzo sta
+in `.env.production.local` (vedi `docs/ambienti.md`).
 
-- **A giri.** Ogni giro cerca 400 codici (circa 30-40 minuti). Prima i codici mai cercati, dal più caro; poi
-  quelli cercati da più di 7 giorni. La tabella `ricerche_vinted` ricorda quando ogni codice è stato cercato.
+- **Un lancio, tutto il catalogo.** Circa 6 ore di ricerche (6 secondi a codice con le pause di sempre), poi il
+  controllo qui sotto. Prima i codici mai cercati, dal più caro; poi quelli cercati da più tempo. Un codice cercato
+  meno di 20 ore fa si salta. La tabella `ricerche_vinted` ricorda quando ogni codice è stato cercato.
 - **Si può interrompere.** Il lavoro si salva dopo ogni codice: chiudere la finestra o un blocco di Vinted non
-  fanno perdere niente, il giro dopo riparte dal codice successivo.
-- **Primo riempimento:** circa 2.900 codici, cioè 7-8 giri, circa 4-5 ore di richieste in tutto. Meglio
-  distribuirli (3-4 giri al giorno) e guardare se Vinted blocca: le regole sui blocchi restano le stesse.
-- **Dopo:** un giro al giorno basta a rifare i codici più vecchi di una settimana.
+  fanno perdere niente, rilanciando riparte dal codice successivo. Un errore di rete non ferma il giro: quel
+  codice si riprova in fondo; dopo 10 errori di fila il giro si ferma.
+- **Pensato per un lancio al giorno**, sempre uno alla volta.
+
+## Annunci venduti o tolti
+
+La ricerca non dice se un annuncio è venduto: semplicemente non lo mostra più. Ma **non vederlo non basta**. Il
+30 ottobre 2026, su 25 annunci non più comparsi nella ricerca del loro codice, 9 erano stati tolti, 10 non erano più
+acquistabili e **6 erano ancora in vendita** (titoli scritti in modo che la ricerca non li trova, come `op 7-005`).
+
+Per questo, **finito il giro**, si apre la pagina degli annunci non comparsi in nessuna ricerca del giro:
+
+| La pagina risponde | Cosa vuol dire | Cosa si fa |
+| :--- | :--- | :--- |
+| 404 | tolto dal venditore | si cancella |
+| `can_buy` falso | venduto o non più acquistabile | si cancella |
+| `can_buy` vero | ancora in vendita | resta, e torna in fondo alla fila dei controlli |
+| altro (pagina cambiata, errori) | non si sa | resta, si ricontrolla al giro dopo |
+
+- Si aprono al massimo 2.000 pagine a giro (`--verifiche`, circa 2 ore e mezza), dalle più vecchie; il resto si fa il
+  giro dopo. Le stesse pause e le stesse regole sui blocchi delle ricerche.
+- A giro interrotto o bloccato non si controlla niente: "non visto" vorrebbe dire solo "non ancora cercato".
+- `can_buy` è stato provato su pochi annunci veri: se Vinted cambia la pagina l'esito diventa "non si sa" e non si
+  cancella più niente. Se il numero di rimossi crolla a zero, è la prima cosa da guardare.
 
 ## Cosa fa ogni passata
 
@@ -81,11 +104,8 @@ risultati finiscono (una pagina con meno di 90 annunci è l'ultima). Si lancia c
    gli "incerti" (codice noto, stampa non decisa). Se un annuncio già salvato ora risulta da scartare, si cancella.
 5. Gli annunci già visti vengono aggiornati (prezzo e `ultima_vista`), non duplicati; quelli rimasti uguali si
    segnano visti con una sola istruzione per pagina.
-6. **Venduti o tolti.** Il pilota non sa se un annuncio è venduto: vede solo che sparisce. Alla fine della
-   ricerca di un codice, se è arrivata in fondo ai risultati (pagina corta, non il limite di pagine), gli annunci
-   di quel codice non più visti si **cancellano**. Se la ricerca si è fermata al limite di pagine non si cancella
-   niente: gli altri annunci possono essere solo oltre l'ultima pagina letta. Gli annunci scoperti solo dalle
-   passate per set (titoli che il testo `one piece OP01-051` non trova) possono sparire e riapparire.
+6. **Venduti o tolti.** Durante le ricerche non si cancella niente: li toglie il controllo a fine giro (vedi
+   "Annunci venduti o tolti").
 
 ## Cosa ha mostrato la prima passata (27 ottobre 2026, OP-01, 2 pagine)
 
@@ -110,7 +130,7 @@ a richiesta), nessun blocco.
 
 ```bash
 python -m scripts.pulisci_annunci            # conta soltanto
-python -m scripts.pulisci_annunci --esegui   # cancella gli scartati, i senza codice e gli spariti
+python -m scripts.pulisci_annunci --esegui   # cancella gli scartati, i senza codice e gli spariti di eBay
 ```
 
 Lo script scrive all'inizio su quale database lavora (utente e host): controllalo prima di `--esegui`.
@@ -153,7 +173,7 @@ a parte, fuori dai prezzi e dal confronto. Dopo aver cambiato le regole: `--ricl
 - Le regole sul rumore sono in `abbinamento.py`: sono state tarate su 191 annunci, vanno riviste con più dati.
 - Le condizioni di Vinted (Nuovo con cartellino, Ottime, Buone...) non sono ancora collegate alle nostre (NM, EX...).
 - Il prezzo salvato è quello senza protezione acquirenti. La spedizione non si legge dalla pagina.
-- Il pilota non sa se un annuncio è davvero venduto: vede solo che sparisce.
+- `can_buy` falso non distingue "venduto" da "tolto dalla vendita": per i prezzi non cambia niente.
 
 
 # eBay.it: annunci attivi (API Browse)

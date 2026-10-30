@@ -2,8 +2,8 @@
 
     python -m scripts.vinted_pilota                 # un giro sui set di VINTED_SET (default op01)
     python -m scripts.vinted_pilota --set op01 --pagine 2
-    python -m scripts.vinted_pilota --per-codice            # un giro della scansione per codice
-    python -m scripts.vinted_pilota --per-codice --codici 50 --pagine 3
+    python -m scripts.vinted_pilota --per-codice            # tutto il catalogo, circa 6-8 ore
+    python -m scripts.vinted_pilota --per-codice --codici 50 --pagine 3   # prova su pochi codici
     python -m scripts.vinted_pilota --per-codice --codici 20 --pausa 0,0   # prova senza pause
     python -m scripts.vinted_pilota --stato-scansione       # quanta parte del catalogo è cercata
     python -m scripts.vinted_pilota --misure        # numeri per valutare il pilota
@@ -29,8 +29,8 @@ from app.cache import CacheRedis
 from app.db.sessione import nuova_sessione
 from app.mercato.valutazione import esporta_campione, valuta_campione
 from app.mercato.vinted import (
-    CODICI_PER_GIRO,
     PAGINE_PER_CODICE,
+    VERIFICHE_PER_GIRO,
     ScaricatoreVinted,
     VintedSpento,
     esegui_passata,
@@ -43,10 +43,14 @@ from app.mercato.vinted import (
 )
 
 
-def _giro_per_codice(scaricatore: ScaricatoreVinted, cache, codici: int, pagine: int) -> int:
+def _giro_per_codice(
+    scaricatore: ScaricatoreVinted, cache, codici: int | None, pagine: int, verifiche: int
+) -> int:
     try:
         with nuova_sessione() as db:
-            r = esegui_scansione(db, scaricatore, quanti=codici, pagine=pagine, cache=cache)
+            r = esegui_scansione(
+                db, scaricatore, quanti=codici, pagine=pagine, verifiche=verifiche, cache=cache
+            )
     except VintedSpento as errore:
         print(errore, file=sys.stderr)
         return 3
@@ -58,11 +62,18 @@ def _giro_per_codice(scaricatore: ScaricatoreVinted, cache, codici: int, pagine:
         f"{r.abbinamenti or 0} | scartati {r.scartati or 0} | "
         f"richieste {r.richieste} ({r.modalita_usata}) | ancora in coda: {r.codici_in_coda}"
     )
+    print(
+        f"Annunci non più visti: {r.verificati} controllati, {r.ancora_attivi} ancora in vendita, "
+        f"{r.da_verificare} rimasti per il prossimo giro"
+    )
     if r.fermata_per_blocco:
         print(
             "   Vinted ha bloccato (o c'è un blocco recente): mi fermo. Il lavoro fatto è salvato."
         )
         return 2
+    if r.fermata_per_rete:
+        print("   Troppi errori di rete: mi fermo. Il lavoro fatto è salvato, rilancia più tardi.")
+        return 1
     return 0
 
 
@@ -80,13 +91,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--per-codice",
         action="store_true",
-        help="cerca su Vinted ogni codice del catalogo (un giro: i codici mai cercati o vecchi)",
+        help="cerca su Vinted tutti i codici del catalogo e controlla gli annunci non più visti",
     )
     parser.add_argument(
         "--codici",
         type=int,
-        default=int(os.environ.get("VINTED_CODICI_PER_GIRO", str(CODICI_PER_GIRO))),
-        help="quanti codici cercare in un giro della scansione",
+        default=None,
+        help="ferma il giro dopo tanti codici, per le prove (default: tutti)",
+    )
+    parser.add_argument(
+        "--verifiche",
+        type=int,
+        default=int(os.environ.get("VINTED_VERIFICHE_PER_GIRO", str(VERIFICHE_PER_GIRO))),
+        help="quante pagine di annunci non più visti aprire a fine giro (0 = nessuna)",
     )
     parser.add_argument(
         "--stato-scansione",
@@ -166,7 +183,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.per_codice:
         inizio = time.monotonic()
-        esito = _giro_per_codice(scaricatore, cache, args.codici, args.pagine or PAGINE_PER_CODICE)
+        esito = _giro_per_codice(
+            scaricatore, cache, args.codici, args.pagine or PAGINE_PER_CODICE, args.verifiche
+        )
         durata = time.monotonic() - inizio
         if scaricatore.richieste:
             print(

@@ -17,6 +17,7 @@ import random
 import re
 import statistics
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -24,7 +25,8 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.cache import CacheRedis
@@ -40,7 +42,7 @@ from app.db.sessione import nuova_sessione
 from app.mercato.abbinamento import Analisi, analizza_titolo
 from app.mercato.nomi import ALTRO, IndiceNomi
 from app.mercato.pagina_vinted import URL_SITO, AnnuncioLetto, leggi_pagina
-from app.mercato.salvataggio import e_cambiato, rimuovi_spariti, rinfresca_ultima_vista
+from app.mercato.salvataggio import e_cambiato, rinfresca_ultima_vista
 from app.mercato.stampe import (
     DEDOTTA,
     ESITI_ABBINATI,
@@ -68,6 +70,10 @@ class VintedBloccato(RuntimeError):
 
 class VintedSpento(RuntimeError):
     """L'interruttore VINTED_ABILITATO non è acceso."""
+
+
+class ErroreRete(RuntimeError):
+    """La richiesta non è arrivata (rete giù, timeout): non è un blocco, si può riprovare."""
 
 
 def abilitato() -> bool:
@@ -99,24 +105,51 @@ def richiesta_bloccata(stato: int, corpo: str) -> bool:
     )
 
 
+ATTIVO, FINITO, IGNOTO = "attivo", "finito", "ignoto"
+# Nella pagina di un annuncio i dati stanno in un JSON con le virgolette precedute da \
+_PUO_ESSERE_COMPRATO = re.compile(r'can_buy\\":(true|false)')
+
+
+def stato_da_pagina(stato: int, corpo: str) -> str:
+    """Cosa dice la pagina di un annuncio: 404 se è stato tolto, can_buy se si può comprare.
+
+    Provato su annunci veri il 30 ottobre 2026. Nel dubbio (pagina cambiata, altri codici di
+    risposta) è IGNOTO: un annuncio non si cancella se la pagina non lo dice chiaramente.
+    """
+    if stato == 404:
+        return FINITO
+    valori = set(_PUO_ESSERE_COMPRATO.findall(corpo)) if stato == 200 else set()
+    if valori == {"false"}:
+        return FINITO
+    return ATTIVO if valori == {"true"} else IGNOTO
+
+
 Richiesta = Callable[[str, dict[str, Any]], tuple[int, str]]
 
 
 def _richiesta_onesta(url: str, parametri: dict[str, Any]) -> tuple[int, str]:
-    r = httpx.get(
-        url,
-        params=parametri,
-        headers={"User-Agent": USER_AGENT_ONESTO, "Accept-Language": "it-IT,it;q=0.9"},
-        timeout=20,
-        follow_redirects=True,
-    )
+    try:
+        r = httpx.get(
+            url,
+            params=parametri,
+            headers={"User-Agent": USER_AGENT_ONESTO, "Accept-Language": "it-IT,it;q=0.9"},
+            timeout=20,
+            follow_redirects=True,
+        )
+    except httpx.TransportError as errore:
+        raise ErroreRete(str(errore)) from errore
     return r.status_code, r.text
 
 
 def _richiesta_browser(url: str, parametri: dict[str, Any]) -> tuple[int, str]:
-    from curl_cffi import requests as richieste_browser  # import qui: serve solo in questa modalità
+    # import qui: serve solo in questa modalità
+    from curl_cffi import CurlError
+    from curl_cffi import requests as richieste_browser
 
-    r = richieste_browser.get(url, params=parametri, impersonate="chrome", timeout=20)
+    try:
+        r = richieste_browser.get(url, params=parametri, impersonate="chrome", timeout=20)
+    except CurlError as errore:
+        raise ErroreRete(str(errore)) from errore
     return r.status_code, r.text
 
 
@@ -152,14 +185,23 @@ class ScaricatoreVinted:
         parametri: dict[str, Any] = {"search_text": testo, "order": "newest_first"}
         if numero > 1:
             parametri["page"] = numero
+        stato, corpo = self._scarica(URL_CATALOGO, parametri)
+        if stato != 200:
+            raise VintedBloccato(f"Vinted ha risposto {stato}: mi fermo")
+        return corpo
 
+    def stato_annuncio(self, url: str) -> str:
+        """Apre la pagina di un annuncio: ATTIVO, FINITO (tolto o non più acquistabile) o IGNOTO."""
+        stato, corpo = self._scarica(url, {})
+        return stato_da_pagina(stato, corpo)
+
+    def _scarica(self, url: str, parametri: dict[str, Any]) -> tuple[int, str]:
+        """Una richiesta con la pausa e la gestione dei blocchi. VintedBloccato risale."""
         if self.richieste:
             self._attendi(self._casuale(*self._pausa))
         self.richieste += 1
 
-        stato, corpo = (self._browser if self.usa_browser else self._onesta)(
-            URL_CATALOGO, parametri
-        )
+        stato, corpo = (self._browser if self.usa_browser else self._onesta)(url, parametri)
         if richiesta_bloccata(stato, corpo):
             if self.modalita == "auto" and not self.usa_browser:
                 log.warning(
@@ -168,12 +210,10 @@ class ScaricatoreVinted:
                 self.usa_browser = True
                 self._attendi(self._casuale(*self._pausa))
                 self.richieste += 1
-                stato, corpo = self._browser(URL_CATALOGO, parametri)
+                stato, corpo = self._browser(url, parametri)
             if richiesta_bloccata(stato, corpo):
                 raise VintedBloccato(f"Vinted ha bloccato la richiesta (stato {stato})")
-        if stato != 200:
-            raise VintedBloccato(f"Vinted ha risposto {stato}: mi fermo")
-        return corpo
+        return stato, corpo
 
 
 @dataclass(kw_only=True)
@@ -410,13 +450,19 @@ def _salva_annunci(
 # ---- Scansione per codice: ogni carta del catalogo, non solo i set ----
 #
 # La passata per set ("one piece op05") vede solo gli annunci più recenti, e solo quelli che
-# scrivono il set nel titolo. La scansione cerca ogni codice ("one piece OP05-119") e legge fino
-# a 3 pagine: trova anche gli annunci vecchi delle carte meno cercate. Lavora a giri: ogni giro
-# prende i codici mai cercati (prima i più cari) e poi quelli cercati da più tempo.
+# scrivono il set nel titolo. La scansione cerca ogni codice ("one piece OP05-119") e legge tutte
+# le sue pagine, una volta sola per tutto il catalogo: prima i codici mai cercati (dal più caro),
+# poi quelli cercati da più tempo. Se si interrompe, rilanciandola riparte da dove era arrivata.
+#
+# Finito il giro si controllano gli annunci che non sono più comparsi. Non basta non vederli per
+# cancellarli: su 25 annunci così, il 30 ottobre 2026, 6 erano ancora in vendita (titoli scritti
+# in modo che la ricerca non li trova, come "op 7-005"). Si apre la loro pagina e decide quella.
 
-PAGINE_PER_CODICE = 3
-CODICI_PER_GIRO = 400
-GIORNI_PRIMA_DI_RIFARE = 7
+PAGINE_PER_CODICE = 8  # le ricerche più lunghe provate finiscono a pagina 5
+ORE_PRIMA_DI_RIFARE = 20  # meno di un giorno: il giro di ieri non blocca quello di oggi
+VERIFICHE_PER_GIRO = 2000  # pagine di annunci aperte dopo il giro: circa 2 ore e mezza
+ERRORI_DI_FILA_MASSIMI = 10  # tanti errori di rete di fila: la connessione è giù, inutile insistere
+LOG_OGNI_CODICI = 100
 # Vinted mostra circa 96 annunci a pagina: una pagina più corta è l'ultima
 ANNUNCI_PAGINA_PIENA = 90
 _CODICE_CERCABILE = re.compile(r"^((OP|EB|PRB|ST)\d{2}-\d{3}|P-\d{3})", re.IGNORECASE)
@@ -427,6 +473,10 @@ class RisultatoScansione(ConteggiAnnunci):
     codici_cercati: int = 0
     codici_in_coda: int = 0  # ancora da cercare (o da rifare) dopo questo giro
     ultimo_codice: str | None = None
+    verificati: int = 0  # pagine di annunci aperte dopo il giro
+    ancora_attivi: int = 0  # non comparivano nelle ricerche ma sono ancora in vendita
+    da_verificare: int = 0  # rimasti per il prossimo giro
+    fermata_per_rete: bool = False
 
 
 def ricerca_per_codice(codice: str) -> str:
@@ -451,14 +501,15 @@ def codici_del_catalogo(db: Session) -> dict[str, float]:
     return codici
 
 
-def coda_codici(db: Session, ora: datetime, giorni: int = GIORNI_PRIMA_DI_RIFARE) -> list[str]:
+def _con_fuso(quando: datetime) -> datetime:
+    return quando.replace(tzinfo=quando.tzinfo or UTC)
+
+
+def coda_codici(db: Session, ora: datetime, ore: int = ORE_PRIMA_DI_RIFARE) -> list[str]:
     """I codici da cercare, in ordine: mai cercati (dal più caro), poi i più vecchi."""
     catalogo = codici_del_catalogo(db)
-    ultime = {
-        r.codice: r.ultima_ricerca.replace(tzinfo=r.ultima_ricerca.tzinfo or UTC)
-        for r in db.scalars(select(RicercaVinted))
-    }
-    limite = ora - timedelta(days=giorni)
+    ultime = {r.codice: _con_fuso(r.ultima_ricerca) for r in db.scalars(select(RicercaVinted))}
+    limite = ora - timedelta(hours=ore)
     mai = sorted((c for c in catalogo if c not in ultime), key=lambda c: (-catalogo[c], c))
     vecchi = sorted(
         (c for c in catalogo if c in ultime and ultime[c] <= limite), key=lambda c: ultime[c]
@@ -479,7 +530,6 @@ def _cerca_codice(
     ricerca = ricerca_per_codice(codice)
     gia_visti: set[str] = set()
     pagine_lette = visti = 0
-    in_fondo = True
     for numero in range(1, pagine + 1):
         letti = leggi_pagina(scaricatore.pagina(ricerca, numero))  # VintedBloccato risale
         nuovi = [a for a in letti if a.id_esterno not in gia_visti]
@@ -491,11 +541,6 @@ def _cerca_codice(
         _salva_annunci(db, nuovi, risultato, memoria_carte, ora)
         if len(letti) < ANNUNCI_PAGINA_PIENA:
             break  # pagina corta: era l'ultima
-    else:
-        in_fondo = False  # fermata dal limite di pagine: oltre ce ne sono altri
-
-    if in_fondo:
-        risultato.rimossi += rimuovi_spariti(db, PIATTAFORMA, codice, ora)
 
     ricerca_salvata = db.get(RicercaVinted, codice)
     if ricerca_salvata is None:
@@ -513,14 +558,17 @@ def esegui_scansione(
     db: Session,
     scaricatore: ScaricatoreVinted,
     *,
-    quanti: int = CODICI_PER_GIRO,
+    quanti: int | None = None,
     pagine: int = PAGINE_PER_CODICE,
+    verifiche: int = VERIFICHE_PER_GIRO,
     ora: datetime | None = None,
     cache: CacheRedis | None = None,
     adesso: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> RisultatoScansione:
-    """Un giro della scansione per codice. Salva dopo ogni codice: se Vinted blocca a metà,
-    il lavoro fatto resta e il giro dopo riparte dal codice successivo."""
+    """Un giro della scansione: tutti i codici da cercare (o i primi `quanti`), poi il controllo
+    degli annunci non più visti. Salva dopo ogni codice: se Vinted blocca a metà, il lavoro fatto
+    resta e rilanciandola riparte dal codice successivo. Un errore di rete non ferma il giro: quel
+    codice si riprova in fondo, una volta sola."""
     if not abilitato():
         raise VintedSpento("Pilota Vinted spento: imposta VINTED_ABILITATO=true nel file .env")
 
@@ -533,26 +581,117 @@ def esegui_scansione(
     inizio = ora or adesso()
     coda = coda_codici(db, inizio)
     memoria_carte = MemoriaStampe()
-    for codice in coda[:quanti]:
+    da_fare = deque(coda[:quanti])
+    riprovati: set[str] = set()
+    errori_di_fila = 0
+
+    def _ferma_per_blocco(errore: VintedBloccato) -> None:
+        log.warning("%s. Mi fermo e non riprovo per %s ore.", errore, DURATA_BLOCCO // 3600)
+        db.rollback()  # il codice a metà si rifà al prossimo giro
+        if cache is not None:
+            cache.scrivi(CHIAVE_BLOCCO, {"quando": inizio.isoformat()}, DURATA_BLOCCO)
+        risultato.fermata_per_blocco = True
+
+    while da_fare:
+        codice = da_fare.popleft()
         try:
             _cerca_codice(
                 db, scaricatore, codice, risultato, memoria_carte, pagine, ora or adesso()
             )
+            db.commit()
         except VintedBloccato as errore:
-            log.warning("%s. Mi fermo e non riprovo per %s ore.", errore, DURATA_BLOCCO // 3600)
-            db.rollback()  # il codice a metà si rifà al prossimo giro
-            if cache is not None:
-                cache.scrivi(CHIAVE_BLOCCO, {"quando": inizio.isoformat()}, DURATA_BLOCCO)
-            risultato.fermata_per_blocco = True
+            _ferma_per_blocco(errore)
             break
-        db.commit()
+        except (ErroreRete, OperationalError) as errore:
+            log.warning("Errore di rete su %s: %s", codice, errore)
+            db.rollback()
+            errori_di_fila += 1
+            if errori_di_fila >= ERRORI_DI_FILA_MASSIMI:
+                log.warning("%s errori di rete di fila: mi fermo.", errori_di_fila)
+                risultato.fermata_per_rete = True
+                break
+            if codice not in riprovati:
+                riprovati.add(codice)
+                da_fare.append(codice)
+            continue
+        errori_di_fila = 0
+        if risultato.codici_cercati % LOG_OGNI_CODICI == 0:
+            log.info(
+                "%s codici fatti, %s da fare: %s annunci visti, %s nuovi",
+                risultato.codici_cercati,
+                len(da_fare),
+                risultato.visti,
+                risultato.nuovi,
+            )
 
     controlla_gruppi(db)
     db.commit()
     risultato.codici_in_coda = len(coda) - risultato.codici_cercati
+
+    # Solo a giro finito: prima, "non visto" vuol dire soltanto "non ancora cercato"
+    if risultato.codici_in_coda == 0 and not risultato.fermata_per_rete:
+        try:
+            _verifica_non_visti(db, scaricatore, risultato, verifiche, ora or adesso())
+        except VintedBloccato as errore:
+            _ferma_per_blocco(errore)
+        except (ErroreRete, OperationalError) as errore:
+            log.warning("Errore di rete nel controllo degli annunci: %s", errore)
+            db.rollback()
+            risultato.fermata_per_rete = True
+
     risultato.richieste = scaricatore.richieste
     risultato.modalita_usata = scaricatore.modalita_usata
     return risultato
+
+
+def annunci_non_visti(db: Session) -> list[tuple[int, str]]:
+    """(id, link) degli annunci non più comparsi nell'ultimo giro, dal più vecchio.
+
+    Il giro è iniziato con la ricerca più vecchia tra quelle dei codici del catalogo: un annuncio
+    visto prima di allora non è comparso in nessuna ricerca del giro.
+    """
+    catalogo = codici_del_catalogo(db)
+    ricerche = [r.ultima_ricerca for r in db.scalars(select(RicercaVinted)) if r.codice in catalogo]
+    if not ricerche:
+        return []
+    inizio_giro = min(_con_fuso(q) for q in ricerche)
+    return [
+        (id_, url)
+        for id_, url in db.execute(
+            select(Annuncio.id, Annuncio.url)
+            .where(
+                Annuncio.piattaforma == PIATTAFORMA,
+                Annuncio.ultima_vista < inizio_giro,
+                Annuncio.scartato_motivo.is_(None),
+                Annuncio.abbinamento.is_not(None),
+            )
+            .order_by(Annuncio.ultima_vista)
+        )
+    ]
+
+
+def _verifica_non_visti(
+    db: Session,
+    scaricatore: ScaricatoreVinted,
+    risultato: RisultatoScansione,
+    massimo: int,
+    ora: datetime,
+) -> None:
+    """Apre la pagina degli annunci non più visti: cancella quelli finiti. Quelli ancora in
+    vendita si segnano visti e tornano in fondo alla fila; ciò che resta si fa al giro dopo."""
+    candidati = annunci_non_visti(db)
+    risultato.da_verificare = len(candidati)
+    for id_, url in candidati[:massimo]:
+        esito = scaricatore.stato_annuncio(url)
+        if esito == FINITO:
+            db.execute(delete(Annuncio).where(Annuncio.id == id_))
+            risultato.rimossi += 1
+        elif esito == ATTIVO:
+            rinfresca_ultima_vista(db, [id_], ora)
+            risultato.ancora_attivi += 1
+        db.commit()
+        risultato.verificati += 1
+        risultato.da_verificare -= 1
 
 
 def stato_scansione(db: Session, ora: datetime | None = None) -> dict[str, Any]:

@@ -6,7 +6,8 @@
 Cancella:
   - gli annunci scartati (lotti, gradate, sigillati...) e quelli senza codice o senza stampa
     riconosciuta: da ora non si salvano più;
-  - gli annunci non più visti dopo una ricerca completa del loro codice (venduti o tolti).
+  - gli annunci eBay non più visti dopo una ricerca completa del loro codice (venduti o tolti).
+    Quelli di Vinted li toglie la scansione a fine giro, dopo aver aperto la loro pagina.
 
 Restano gli annunci abbinati a una carta e quelli "incerti" (codice noto, stampa non decisa).
 Prima controlla con la modalità che conta: lo script lavora sul database di DATABASE_URL e
@@ -23,9 +24,9 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app.config import url_database
-from app.db.modelli import Annuncio, RicercaEbay, RicercaVinted
+from app.db.modelli import Annuncio, RicercaEbay
 from app.db.sessione import nuova_sessione
-from app.mercato import ebay, vinted
+from app.mercato import ebay
 
 PEZZO = 5000  # quanti id si cancellano per istruzione
 
@@ -63,25 +64,17 @@ def _ids_spariti(db: Session, piattaforma: str, ricerche: dict[str, datetime]) -
     return ids
 
 
-def _ricerche_complete(db: Session) -> dict[str, dict[str, datetime]]:
-    """Per piattaforma: codice -> quando è stato cercato, solo se la ricerca è arrivata in fondo."""
+def _ricerche_complete(db: Session) -> dict[str, datetime]:
+    """Codice -> quando è stato cercato su eBay, solo se la ricerca è arrivata in fondo."""
 
     def con_fuso(quando: datetime) -> datetime:
         return quando if quando.tzinfo else quando.replace(tzinfo=UTC)
 
     return {
-        vinted.PIATTAFORMA: {
-            r.codice.upper(): con_fuso(r.ultima_ricerca)
-            for r in db.scalars(
-                select(RicercaVinted).where(RicercaVinted.pagine_lette < vinted.PAGINE_PER_CODICE)
-            )
-        },
-        ebay.PIATTAFORMA: {
-            r.codice.upper(): con_fuso(r.ultima_ricerca)
-            for r in db.scalars(
-                select(RicercaEbay).where(RicercaEbay.chiamate < ebay.PAGINE_PER_CODICE)
-            )
-        },
+        r.codice.upper(): con_fuso(r.ultima_ricerca)
+        for r in db.scalars(
+            select(RicercaEbay).where(RicercaEbay.chiamate < ebay.PAGINE_PER_CODICE)
+        )
     }
 
 
@@ -92,11 +85,9 @@ def _conta(db: Session, condizione) -> int:
 
 def piano(db: Session) -> dict[str, int]:
     """Quanti annunci verrebbero cancellati, senza cancellare niente."""
-    ricerche = _ricerche_complete(db)
     return {
         "da_scartare": _conta(db, _da_scartare()),
-        "spariti_vinted": len(_ids_spariti(db, vinted.PIATTAFORMA, ricerche[vinted.PIATTAFORMA])),
-        "spariti_ebay": len(_ids_spariti(db, ebay.PIATTAFORMA, ricerche[ebay.PIATTAFORMA])),
+        "spariti_ebay": len(_ids_spariti(db, ebay.PIATTAFORMA, _ricerche_complete(db))),
         "totali_ora": _conta(db, Annuncio.id.is_not(None)),
     }
 
@@ -111,13 +102,7 @@ def esegui(db: Session) -> dict[str, int]:
     """Cancella e conferma. Prima gli scartati, poi gli spariti dei giri completi."""
     ricerche = _ricerche_complete(db)
     risultato = {"da_scartare": db.execute(delete(Annuncio).where(_da_scartare())).rowcount}
-    for chiave, piattaforma in (
-        ("spariti_vinted", vinted.PIATTAFORMA),
-        ("spariti_ebay", ebay.PIATTAFORMA),
-    ):
-        risultato[chiave] = _cancella_per_id(
-            db, _ids_spariti(db, piattaforma, ricerche[piattaforma])
-        )
+    risultato["spariti_ebay"] = _cancella_per_id(db, _ids_spariti(db, ebay.PIATTAFORMA, ricerche))
     db.commit()
     risultato["totali_ora"] = _conta(db, Annuncio.id.is_not(None))
     return risultato
@@ -136,15 +121,14 @@ def main(argv: list[str] | None = None) -> int:
         previsti = piano(db)
         print(f"Annunci ora: {previsti['totali_ora']}")
         print(f"  da scartare (non servono ai prezzi): {previsti['da_scartare']}")
-        print(f"  non più visti su Vinted dopo una ricerca completa: {previsti['spariti_vinted']}")
         print(f"  non più visti su eBay dopo una ricerca completa: {previsti['spariti_ebay']}")
         if not args.esegui:
             print("Non ho cancellato niente. Per cancellare: --esegui")
             return 0
         fatto = esegui(db)
         print(
-            f"Cancellati {fatto['da_scartare']} + {fatto['spariti_vinted']} + "
-            f"{fatto['spariti_ebay']}. Annunci rimasti: {fatto['totali_ora']}"
+            f"Cancellati {fatto['da_scartare']} + {fatto['spariti_ebay']}. "
+            f"Annunci rimasti: {fatto['totali_ora']}"
         )
     return 0
 

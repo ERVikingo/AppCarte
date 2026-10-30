@@ -40,7 +40,6 @@ def test_il_conteggio_non_cancella_niente(db):
     db.commit()
     assert piano(db) == {
         "da_scartare": 1,
-        "spariti_vinted": 0,
         "spariti_ebay": 0,
         "totali_ora": 2,
     }
@@ -76,17 +75,17 @@ def test_cancella_gli_spariti_solo_se_la_ricerca_era_completa(db):
     )
     db.add_all(
         [
+            # Su Vinted non si cancella da qui: decide la pagina dell'annuncio, a fine giro
             RicercaVinted(codice="OP01-001", ultima_ricerca=ORA, pagine_lette=1),
-            # tre pagine lette = fermata dal limite: gli altri potrebbero essere oltre
-            RicercaVinted(codice="OP01-002", ultima_ricerca=ORA, pagine_lette=3),
             RicercaEbay(codice="OP01-004", ultima_ricerca=ORA, chiamate=1),
             RicercaEbay(codice="OP01-005", ultima_ricerca=ORA, chiamate=2),
         ]
     )
     db.commit()
     fatto = esegui(db)
-    assert (fatto["spariti_vinted"], fatto["spariti_ebay"]) == (1, 1)
+    assert fatto["spariti_ebay"] == 1
     assert {a.id_esterno for a in db.scalars(select(Annuncio))} == {
+        "sparito",
         "ancora_li",
         "oltre_il_limite",
         "mai_ricercato",
