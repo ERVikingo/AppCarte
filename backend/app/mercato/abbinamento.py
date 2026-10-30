@@ -89,6 +89,17 @@ _MOTIVI: list[tuple[str, re.Pattern[str]]] = [
         ),
     ),
     (
+        # Una rivista con la promo dentro ("Weekly Shonen Jump N.33 2026 + Promo Luffy P-159"):
+        # il prezzo è della rivista, non della carta (validazione prezzi, 30/10/2026). Il nome
+        # della rivista da solo è anche la versione della carta ("Luffy Saikyo Jump promo"):
+        # conta solo con il numero dell'uscita, o con "rivista"/"magazine" scritto.
+        "rivista",
+        re.compile(
+            r"\b(rivista|riviste|magazine|magazines|revista|zeitschrift)\b|"
+            r"\bjump (n|no|nr|num|numero|vol|issue) ?\d{1,3}\b"
+        ),
+    ),
+    (
         "lotto",
         re.compile(
             r"\b(lotto|lotti|lot|stock|collezione|set completo|playset|bulk|bundle|carte varie|"

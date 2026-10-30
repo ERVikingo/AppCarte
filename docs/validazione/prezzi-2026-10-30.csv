@@ -1,0 +1,51 @@
+strato;codice;nome;versione;rarita;lingua;valore_app;data_app;app_oggi;minimo_oggi;mediana_5;mediana_tutte;n_offerte;n_offerte_it;mercato_it;n_vinted;vinted_mediana
+comuni;OP01-055;You Can Be My Samurai!!;;Common;en;0.11;2026-10-28;0.11;0.11;0.11;0.48;45;31;0.11;0;
+comuni;OP01-052;Raizo;;Uncommon;ja;0.11;2026-10-28;0.11;0.11;0.11;0.20;50;41;0.11;0;
+comuni;OP01-064;Alvida;;Common;en;0.11;2026-10-28;0.11;0.11;0.11;0.20;141;89;0.11;0;
+comuni;OP01-109;Who's.Who;;Uncommon;ja;0.11;2026-10-28;0.11;0.11;0.14;0.31;15;11;0.14;0;
+comuni;OP01-006f;Otama;Full Art;Uncommon;en;7.14;2026-10-28;7.07;6.93;7.14;8.13;25;20;7.07;0;
+comuni;OP01-014;Jinbe;;Uncommon;ja;0.12;2026-10-28;0.12;0.11;0.22;0.45;12;9;0.12;0;
+comuni;OP06-037;Wadatsumi;Pre-Release Stamp;Common;en;0.27;2026-10-28;0.28;0.26;0.28;0.60;22;11;0.28;0;
+comuni;OP13-071;Nekomamushi;;Uncommon;ja;0.11;2026-10-28;0.11;0.11;0.11;0.14;34;30;0.11;0;
+comuni;OP01-029;Radical Beam!!;;Uncommon;en;0.11;2026-10-28;0.11;0.11;0.11;0.31;130;81;0.11;0;
+comuni;OP04-110;Pound;;Common;ja;0.11;2026-10-28;0.11;0.11;0.11;0.19;14;11;0.11;0;
+rare;OP16-073;Borsalino;;Rare;en;0.11;2026-10-28;0.11;0.11;0.11;0.25;193;123;0.11;0;
+rare;OP17-055;There's No Authority in the World That Lasts Forever!!!;;Rare;ja;0.11;2026-10-28;0.11;0.11;0.15;0.31;22;22;0.11;1;1.50
+rare;OP01-102;Jack;;Rare;en;0.15;2026-10-28;0.15;0.11;0.15;0.29;134;82;0.15;0;
+rare;OP09-061;Monkey.D.Luffy;;Leader;ja;0.11;2026-10-28;0.11;0.11;0.11;0.24;45;43;0.11;1;2.00
+rare;ST30-001;Luffy & Ace;;Leader;en;3.80;2026-10-28;3.67;3.34;3.83;5.11;23;10;4.00;0;
+rare;OP01-097;Queen;Fixed Reprint;Rare;ja;0.29;2026-10-28;0.29;0.28;0.33;0.44;18;14;0.33;0;
+rare;OP01-086;Overheat;;Rare;en;0.11;2026-10-28;0.11;0.11;0.11;0.45;101;59;0.11;0;
+rare;OP01-073;Donquixote Doflamingo;;Rare;ja;0.38;2026-10-28;0.38;0.29;0.77;1.39;11;9;0.38;0;
+rare;ST21-001;Monkey.D.Luffy;;Leader;en;5.10;2026-10-28;5.10;3.74;5.10;7.22;36;15;5.25;0;
+super rare;OP01-070;Dracule Mihawk;Fixed Reprint;Super Rare;en;0.11;2026-10-28;0.11;0.11;0.20;1.40;52;34;0.20;0;
+super rare;OP01-094;Kaido;;Super Rare;ja;0.80;2026-10-28;0.80;0.78;0.87;5.84;14;14;0.80;0;
+super rare;OP10-005;Sanji;;Super Rare;en;4.13;2026-10-28;4.51;4.5;4.56;9.82;56;23;4.56;0;
+super rare;OP01-051;"Eustass""Captain""Kid";Fixed Reprint;Super Rare;ja;0.11;2026-10-28;0.11;0.11;0.11;0.42;92;74;0.11;1;1.00
+super rare;OP01-024;Monkey.D.Luffy;;Super Rare;en;0.28;2026-10-28;0.28;0.2;0.29;2.26;58;31;0.28;0;
+super rare;OP01-040;Kin'emon;;Super Rare;ja;0.66;2026-10-28;0.66;0.56;0.75;1.34;18;15;0.66;1;5.70
+super rare;ST17-004;Boa Hancock;;Super Rare;en;7.84;2026-10-28;6.12;6.11;6.13;9.82;23;8;6.12;0;
+super rare;OP01-078;Boa Hancock;;Super Rare;ja;0.20;2026-10-28;0.20;0.19;0.27;0.62;24;20;0.20;1;1.20
+segrete;OP01-035;Okiku;Special Rare;Special Rare;en;35.48;2026-10-28;34.52;34.51;35.51;38.02;22;16;34.52;0;
+segrete;OP01-121;Yamato;Secret Rare;Secret Rare;ja;2.19;2026-10-28;2.10;2.1;2.19;4.10;27;22;2.10;0;
+segrete;OP14-029;Tashigi;Special Rare;Special Rare;en;41.62;2026-10-28;41.61;40.52;41.61;53.12;50;40;41.61;0;
+segrete;OP13-118;Monkey.D.Luffy;Secret Rare;Secret Rare;ja;5.11;2026-10-28;5.11;5.11;5.39;13.52;9;8;5.11;0;
+segrete;OP07-119;Portgas.D.Ace;Secret Rare;Secret Rare;en;2.09;2026-10-28;2.10;2;2.15;4.11;49;35;2.35;0;
+segrete;OP09-118;Gol.D.Roger;Secret Rare;Secret Rare;ja;4.00;2026-10-28;4.02;4;4.61;10.15;29;25;4.02;0;
+segrete;OP01-016;Nami;Special Rare;Special Rare;en;1000.64;2026-10-28;650.64;650.59;800.63;800.63;5;4;800.63;0;
+segrete;ST18-001;Uso-Hachi;Special Rare;Special Rare;ja;48.50;2026-10-28;48.50;48.5;84.57;84.57;2;2;48.50;0;
+alternate art;OP01-001a;Roronoa Zoro;Alternate Art;Alternate Art;en;74.62;2026-10-28;68.62;68.62;73.06;85.86;17;9;74.54;0;
+alternate art;OP01-040a;Kin'emon;Alternate Art | Fixed Reprint;Alternate Art;ja;6.15;2026-10-28;5.95;5.01;6.35;8.15;9;7;5.95;1;5.00
+alternate art;OP08-007a;Tony Tony.Chopper;Alternate Art;Alternate Art;en;26.38;2026-10-28;23.40;23.39;26.39;29.84;16;9;23.40;1;22.90
+alternate art;OP01-061a;Kaido;Alternate Art | Fixed Reprint;Alternate Art;ja;30.36;2026-10-28;30.36;30.34;33.52;35.26;8;8;30.36;1;55.00
+alternate art;OP01-077b;Perona;Box Topper;Alternate Art;en;20.25;2026-10-28;20.60;19.25;23.18;23.28;12;10;20.60;0;
+alternate art;OP02-099;Sakazuki;Alternate Art;Alternate Art;ja;35.42;2026-10-28;35.42;35.41;50.11;50.12;6;6;35.42;0;
+alternate art;OP01-047;Trafalgar Law;Alternate Art;Alternate Art;en;199.63;2026-10-28;199.28;198.64;199.63;220.95;8;5;199.28;0;
+alternate art;OP01-034a;Inuarashi;Alternate Art;Alternate Art;ja;2.07;2026-10-28;1.93;0.6;2.06;2.08;9;7;2.06;0;
+promo;P-029;Bartolomeo;Championship 2023 | Celebration Pack;Promo;en;40.41;2026-10-28;40.41;40.32;40.42;40.42;4;4;40.41;1;43.99
+promo;OP01-016;Nami;For Asia Stamp | Flagship Battle Asia;Promo;ja;300.64;2026-10-28;300.64;300.64;300.64;300.64;1;1;300.64;1;140.00
+promo;OP01-005;Uta;Foil | Gift Collection 2023;Promo;en;14.14;2026-10-28;13.36;13.01;13.90;21.34;22;11;19.15;1;17.00
+promo;OP01-094;Kaido;Treasure Cup;Promo;ja;800.64;2026-10-28;800.64;800.64;800.64;800.64;1;1;800.64;0;
+promo;P-028;Portgas.D.Ace;Foil | Gift Collection 2023;Promo;en;23.40;2026-10-28;23.76;23.4;23.80;30.40;17;14;23.76;1;25.00
+promo;P-159;Monkey.D.Luffy;Shonen Jump Promo | Foil;Promo;ja;9.03;2026-10-28;8.12;8.12;8.12;15.16;43;38;8.12;1;45.00
+promo;ST09-012;Yamato;Foil | Gift Collection 2023;Promo;en;21.57;2026-10-28;20.96;20.66;21.09;30.39;19;15;20.96;1;25.00

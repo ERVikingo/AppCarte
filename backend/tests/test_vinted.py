@@ -622,6 +622,15 @@ def test_codici_con_trattini_spaziati_e_lettera_finale(titolo, atteso):
         ("Carte one piece varie alt", "lotto"),
         ("Koby Hina 15 Stück in englisch", "lotto"),
         ("Carte one piece op01-016 2 cartes", "lotto"),
+        # Dalla validazione dei prezzi: la rivista con la promo dentro non è la carta
+        (
+            "Weekly Shonen Jump N.33 2026 One Piece 29th Anniversary + Promo Luffy P-159 JP",
+            "rivista",
+        ),
+        ("V Jump vol 12 con carta promo Luffy", "rivista"),
+        ("Rivista One Piece Magazine con carta Nami", "rivista"),
+        ("Luffy P-041 Saikyo Jump promo", None),  # è la versione della carta
+        ("Monkey D. Luffy P-159 Shonen Jump Promo jap", None),
     ],
 )
 def test_rumore_emerso_dal_campione_vero(titolo, motivo):

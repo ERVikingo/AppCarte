@@ -207,4 +207,5 @@ export const MOTIVI_SCARTO: Record<string, string> = {
   falsa: "carte false",
   altro_gioco: "altri giochi",
   carta_don: "carte DON!!",
+  rivista: "riviste con la promo",
 };
