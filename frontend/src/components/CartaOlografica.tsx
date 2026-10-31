@@ -1,6 +1,7 @@
 "use client";
 
-// Immagine della carta che si inclina seguendo il puntatore, con un riflesso olografico.
+// Immagine della carta che si inclina seguendo il puntatore (mouse o dito), con un riflesso
+// olografico.
 // Lo stato non passa da React: si scrivono variabili CSS sugli elementi, così niente ridisegni.
 //
 // Il mouse si legge su un contenitore che NON si muove: se lo si misurasse sulla carta inclinata,
@@ -53,7 +54,16 @@ export function CartaOlografica({
   }
 
   return (
-    <div ref={area} onPointerMove={muovi} onPointerLeave={lascia} className="[perspective:1200px]">
+    // Sul telefono il dito sulla carta muove il riflesso invece di scorrere la pagina
+    // (touch-action: none); la pagina si scorre dai margini ai lati della carta.
+    <div
+      ref={area}
+      onPointerDown={muovi}
+      onPointerMove={muovi}
+      onPointerLeave={lascia}
+      onPointerCancel={lascia}
+      className="touch-none [perspective:1200px]"
+    >
       {/* All'arrivo la carta "gira" come se la stessi sfilando dal mazzo. */}
       <div className="gira">
         <div
