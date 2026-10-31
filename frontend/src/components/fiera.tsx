@@ -331,11 +331,11 @@ export function CondividiFiera({
     "rounded-full border-2 border-ombra px-4 py-2 text-sm font-extrabold shadow-[2px_2px_0_0_var(--ombra)] transition hover:-translate-y-px disabled:opacity-60";
 
   return (
-    <div className="quadretti grana rounded-pannello border-2 border-ombra bg-pesca p-4 text-ombra shadow-[4px_4px_0_0_var(--ombra)]">
+    <div className="rounded-pannello border border-linea bg-superficie p-4">
       <div className="font-pennarello text-xl">Scambiamo?</div>
       {!condivisione ? (
         <>
-          <p className="mt-1 text-sm opacity-80">
+          <p className="mt-1 text-sm text-tenue">
             Crea un link alla tua lista: chi lo apre vede doppioni e cercati con il prezzo di oggi,
             e se ha l&apos;app anche gli scambi possibili. Mai quanto hai pagato né i tuoi target.
           </p>
@@ -352,10 +352,10 @@ export function CondividiFiera({
         <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-center">
           {link && <CodiceQr testo={link} />}
           <div className="min-w-0 flex-1">
-            <p className="text-sm opacity-80">
+            <p className="text-sm text-tenue">
               Fallo inquadrare o mandalo: si apre la tua lista, anche senza account.
             </p>
-            <div className="mt-2 truncate rounded-xl bg-white/60 px-3 py-2 font-mono text-xs">
+            <div className="mt-2 truncate rounded-xl bg-superficie-2 px-3 py-2 font-mono text-xs">
               {link}
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -379,7 +379,7 @@ export function CondividiFiera({
                 type="button"
                 disabled={inCorso || offline}
                 onClick={() => esegui(togliCondivisione)}
-                className="px-2 text-sm font-semibold underline-offset-4 hover:underline disabled:opacity-60"
+                className="px-2 text-sm font-semibold underline-offset-4 hover:underline disabled:text-spento"
               >
                 Spegni
               </button>

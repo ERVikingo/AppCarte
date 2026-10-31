@@ -140,9 +140,9 @@ function Invito() {
   }
 
   return (
-    <div className="quadretti grana rounded-pannello border-2 border-ombra bg-pesca p-4 text-ombra shadow-[4px_4px_0_0_var(--ombra)]">
+    <div className="rounded-pannello border border-linea bg-superficie p-4">
       <div className="font-pennarello text-xl">Invita un amico</div>
-      <p className="mt-1 text-sm opacity-80">
+      <p className="mt-1 text-sm text-tenue">
         Mandagli il link o fallo inquadrare: se non ha l&apos;account lo crea e diventate amici
         subito.
       </p>
@@ -150,7 +150,7 @@ function Invito() {
         <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center">
           <CodiceQr testo={link} descrizione="Codice QR del tuo link d'invito" />
           <div className="min-w-0 flex-1">
-            <div className="truncate rounded-xl bg-white/60 px-3 py-2 font-mono text-xs">
+            <div className="truncate rounded-xl bg-superficie-2 px-3 py-2 font-mono text-xs">
               {link}
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -171,7 +171,7 @@ function Invito() {
                 Nuovo link
               </button>
             </div>
-            <p className="mt-2 text-[11px] opacity-70">
+            <p className="mt-2 text-[11px] text-spento">
               Se un link finisce a chi non volevi, fanne uno nuovo: quello vecchio smette di
               funzionare.
             </p>
@@ -425,6 +425,7 @@ function Contenuto() {
   const [dati, setDati] = useState<Dati | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
   const [inCorso, setInCorso] = useState(false);
+  const [aggiungi, setAggiungi] = useState(false);
 
   useEffect(() => {
     let annullato = false;
@@ -481,13 +482,10 @@ function Contenuto() {
         <div className="entra" style={ordine(1)}>
           <Sezione titolo={`Vogliono essere tuoi amici (${dati.richieste.ricevute.length})`}>
             <ul className="space-y-3">
-              {dati.richieste.ricevute.map((r, i) => (
+              {dati.richieste.ricevute.map((r) => (
                 <li
                   key={r.id}
-                  className={classi(
-                    "quadretti grana flex flex-wrap items-center gap-3 rounded-pannello border-2 border-ombra bg-cielo p-3 text-ombra shadow-[3px_3px_0_0_var(--ombra)]",
-                    i % 2 ? "rotate-[0.4deg]" : "-rotate-[0.4deg]",
-                  )}
+                  className="flex flex-wrap items-center gap-3 rounded-pannello border border-brand/60 bg-superficie p-3"
                 >
                   <FotoPersona persona={r.persona} className="h-12 w-12 -rotate-3 rounded-2xl" />
                   <div className="min-w-0 flex-1">
@@ -543,12 +541,6 @@ function Contenuto() {
                   Manda il tuo link a chi colleziona con te: vedrete le collezioni l&apos;uno
                   dell&apos;altro e cosa potete scambiarvi.
                 </p>
-                <a
-                  href="#invito"
-                  className="mt-6 inline-flex rounded-full border-2 border-ombra bg-brand px-6 py-3 text-sm font-extrabold text-su-brand shadow-[4px_4px_0_0_var(--ombra)] transition hover:-translate-y-0.5"
-                >
-                  Invita il primo amico
-                </a>
               </Pannello>
             ) : (
               <ul className="grid gap-x-5 gap-y-7 pt-2 sm:grid-cols-2">
@@ -583,20 +575,34 @@ function Contenuto() {
         </div>
       )}
 
-      <div
-        id="invito"
-        className="entra grid scroll-mt-24 gap-6 md:grid-cols-2 [&>*]:min-w-0"
-        style={ordine(3)}
-      >
-        <Invito />
-        <Sezione titolo="Cerca per nome utente">
-          <Ricerca onCambio={aggiornaAmici} />
-          <p className="mt-2 px-1 text-[11px] text-spento">
-            Serve il nome esatto: non c&apos;è un elenco di tutti gli utenti, così nessuno può
-            raccogliere i vostri nomi.
-          </p>
-        </Sezione>
-      </div>
+      {dati && dati.amici.length > 0 && !aggiungi && (
+        <div className="entra" style={ordine(3)}>
+          <button
+            type="button"
+            onClick={() => setAggiungi(true)}
+            className="w-full rounded-pannello border border-dashed border-linea px-4 py-3 text-sm font-bold text-tenue transition hover:border-tenue hover:text-testo"
+          >
+            + Aggiungi un amico
+          </button>
+        </div>
+      )}
+
+      {dati && (dati.amici.length === 0 || aggiungi) && (
+        <div
+          id="invito"
+          className="entra grid scroll-mt-24 gap-6 md:grid-cols-2 [&>*]:min-w-0"
+          style={ordine(3)}
+        >
+          <Invito />
+          <Sezione titolo="Cerca per nome utente">
+            <Ricerca onCambio={aggiornaAmici} />
+            <p className="mt-2 px-1 text-[11px] text-spento">
+              Serve il nome esatto: non c&apos;è un elenco di tutti gli utenti, così nessuno può
+              raccogliere i vostri nomi.
+            </p>
+          </Sezione>
+        </div>
+      )}
 
       {dati && dati.richieste.inviate.length > 0 && (
         <div className="entra" style={ordine(4)}>
@@ -652,7 +658,7 @@ function LinkScambi() {
   return (
     <Link
       href="/scambi"
-      className="grana group relative flex flex-col justify-between rounded-pannello border-2 border-ombra bg-viola p-4 text-white shadow-[4px_4px_0_0_var(--ombra)] transition hover:-translate-y-0.5 hover:rotate-[0.5deg]"
+      className="group relative flex flex-col justify-between rounded-pannello border border-linea bg-superficie p-4 transition hover:border-tenue"
     >
       {n > 0 && (
         <div className="absolute -top-3 right-4">
@@ -664,7 +670,7 @@ function LinkScambi() {
       <div className="font-pennarello text-xl">Scambi</div>
       <div className="mt-6">
         <div className="titolo cifre text-5xl leading-none">{aperti}</div>
-        <div className="text-xs opacity-80">
+        <div className="text-xs text-tenue">
           {aperti === 1 ? "scambio in corso" : "scambi in corso"}
         </div>
       </div>
