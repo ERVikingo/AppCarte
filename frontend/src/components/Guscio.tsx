@@ -111,13 +111,6 @@ function NavLaterale({ percorso }: { percorso: string }) {
           );
         })}
       </nav>
-
-      <div className="mt-auto space-y-3">
-        <div className="grana rotate-1 rounded-2xl bg-viola p-4 text-xs text-white/80">
-          <div className="font-pennarello mb-1 text-base text-white">Versione beta!</div>
-          Dati privati, solo per uso personale.
-        </div>
-      </div>
     </>
   );
 }

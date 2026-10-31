@@ -135,7 +135,7 @@ function Preziose({ righe }: { righe: RigaPortafoglio[] }) {
   );
 }
 
-function AndamentoValore({ valoreOggi }: { valoreOggi: number }) {
+function AndamentoValore({ valoreOggi, pieno }: { valoreOggi: number; pieno: boolean }) {
   const soldi = useSoldi();
   const [periodo, setPeriodo] = useState<Periodo>("30G");
   const { dati, errore, caricamento, ricarica } = useDatiUtente<Andamento>(
@@ -147,7 +147,7 @@ function AndamentoValore({ valoreOggi }: { valoreOggi: number }) {
   return (
     <Pannello
       titolo="Andamento del valore"
-      className="entra sm:col-span-2 lg:col-span-3"
+      className={classi("entra sm:col-span-2", pieno ? "lg:col-span-4" : "lg:col-span-3")}
       style={ordine(6)}
       azione={
         <div className="flex rounded-full bg-superficie-2 p-1">
@@ -250,15 +250,12 @@ function Realizzato() {
   const segnato = useSoldiConSegno();
   const { dati } = useDatiUtente<RiepilogoVendite>("/api/portafoglio/vendite");
   const profitto = numero(dati?.profitto_realizzato ?? null);
+  if (!dati?.n_vendite) return null;
   return (
-    <Pannello tono="pesca" titolo="Realizzato" className="entra" style={ordine(9)}>
-      <div className="cifre titolo text-4xl">
-        {profitto === null || !dati?.n_vendite ? "—" : segnato(profitto)}
-      </div>
-      <p className="mt-1 text-xs opacity-70">
-        {!dati || dati.n_vendite === 0
-          ? "Nessuna vendita registrata: la registri dal dettaglio di un acquisto."
-          : `${dati.n_vendite} vendit${dati.n_vendite === 1 ? "a" : "e"}, tolti costo e spese.`}
+    <Pannello titolo="Realizzato" className="entra" style={ordine(9)}>
+      <div className="cifre titolo text-4xl">{profitto === null ? "—" : segnato(profitto)}</div>
+      <p className="mt-1 text-xs text-tenue">
+        {dati.n_vendite} vendit{dati.n_vendite === 1 ? "a" : "e"}, tolti costo e spese.
       </p>
     </Pannello>
   );
@@ -271,7 +268,6 @@ function RiquadroWishlist() {
   return (
     <Link href="/wishlist" className="entra group block" style={ordine(10)}>
       <Pannello
-        tono="cielo"
         titolo="Wishlist"
         className="flex h-full flex-col transition group-hover:-translate-y-1"
       >
@@ -281,55 +277,19 @@ function RiquadroWishlist() {
           </span>
         ) : (
           <div className="flex items-end gap-3">
-            <span className="titolo text-6xl">{dati.n_sotto_target}</span>
-            <span className="pb-1.5 text-sm font-semibold leading-tight">
+            <span className="titolo text-6xl text-brand-testo">{dati.n_sotto_target}</span>
+            <span className="pb-1.5 text-sm font-semibold leading-tight text-tenue">
               {dati.n_sotto_target === 1 ? "carta sotto" : "carte sotto"}
               <br />
               il tuo prezzo, su {dati.n_voci}
             </span>
           </div>
         )}
-        <span className="mt-auto pt-4 font-pennarello text-base">
-          {vuota ? "inizia →" : "apri la wishlist →"}
+        <span className="mt-auto pt-4 text-xs font-semibold text-tenue transition group-hover:text-testo">
+          {vuota ? "Inizia →" : "Apri la wishlist →"}
         </span>
       </Pannello>
     </Link>
-  );
-}
-
-function Attivita({ righe }: { righe: RigaPortafoglio[] }) {
-  const soldi = useSoldi();
-  const recenti = [...righe]
-    .filter((r) => r.creato_il)
-    .sort((a, b) => (b.creato_il ?? "").localeCompare(a.creato_il ?? ""))
-    .slice(0, 4);
-  return (
-    <Pannello titolo="Ultimi acquisti" className="entra sm:col-span-2" style={ordine(11)}>
-      <ul className="space-y-1">
-        {recenti.map((r) => (
-          <li key={r.posizione_id}>
-            <Link
-              href={`/portafoglio/${r.posizione_id}`}
-              className="flex items-center gap-3 rounded-xl px-1 py-1.5 transition hover:bg-superficie-2"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-viola text-sm font-black text-white">
-                ↓
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-bold">{r.nome}</div>
-                <div className="truncate text-[11px] text-tenue">
-                  Comprata · {r.codice} {etichettaLingua(r.lingua)} · ×{r.copie}
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="cifre text-sm font-bold">−{soldi(numero(r.costo))}</div>
-                <div className="text-[11px] text-spento">{dataBreve(r.data_acquisto)}</div>
-              </div>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </Pannello>
   );
 }
 
@@ -445,12 +405,11 @@ export function DashboardUtente() {
         </div>
         <div className="entra" style={ordine(3)}>
           <Kpi
-            tono="viola"
             etichetta="Costo"
             valore={costo}
             formatta={soldi}
             sotto={
-              <span className="opacity-75">
+              <span className="text-tenue">
                 {r.n_posizioni} {r.n_posizioni === 1 ? "posizione" : "posizioni"}
               </span>
             }
@@ -458,13 +417,12 @@ export function DashboardUtente() {
         </div>
         <div className="entra" style={ordine(4)}>
           <Kpi
-            tono="rosa"
             etichetta={profitto < 0 ? "Perdita" : "Guadagno"}
             valore={profitto}
             formatta={segnato}
             sotto={
               percento !== null && (
-                <span className="font-bold">
+                <span className={classi("font-bold", percento >= 0 ? "text-su" : "text-giu")}>
                   {percento >= 0 ? "↗" : "↘"} {Math.abs(percento).toLocaleString("it-IT")}%
                 </span>
               )
@@ -485,8 +443,8 @@ export function DashboardUtente() {
       )}
 
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <AndamentoValore valoreOggi={valore} />
-        <PerSet righe={r.righe} />
+        <AndamentoValore valoreOggi={valore} pieno={perSet(r.righe).length < 2} />
+        {perSet(r.righe).length >= 2 && <PerSet righe={r.righe} />}
 
         <Pannello
           titolo="Le più preziose"
@@ -507,8 +465,6 @@ export function DashboardUtente() {
         <Realizzato />
 
         <RiquadroWishlist />
-
-        <Attivita righe={r.righe} />
 
         <PannelloVetrina ordine={12} />
       </div>

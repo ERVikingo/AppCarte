@@ -414,7 +414,7 @@ function Notifiche() {
 
   return (
     <Sezione titolo="Notifiche">
-      <div className="quadretti grana relative overflow-hidden rounded-pannello border-2 border-ombra bg-cielo p-4 text-ombra shadow-[4px_4px_0_0_var(--ombra)]">
+      <div className="relative overflow-hidden rounded-pannello border border-linea bg-superficie p-4">
         <div className="flex items-start gap-3">
           <span
             className={classi(
@@ -429,7 +429,7 @@ function Notifiche() {
               Questo dispositivo ·{" "}
               {push === null ? "…" : push === "attive" ? "notifiche attive" : "notifiche spente"}
             </div>
-            <p className="mt-0.5 text-xs leading-snug opacity-80">
+            <p className="mt-0.5 text-xs leading-snug text-tenue">
               {serverSenzaPush && push !== "attive"
                 ? "Le push non sono ancora configurate sul server (VAPID_PRIVATE_KEY): per ora gli avvisi arrivano qui nell'app e via email."
                 : push
@@ -437,7 +437,7 @@ function Notifiche() {
                   : "Controllo…"}
             </p>
             {altri > 0 && (
-              <p className="mt-1 text-[11px] font-semibold opacity-70">
+              <p className="mt-1 text-[11px] font-semibold text-spento">
                 + {altri} {altri === 1 ? "altro dispositivo" : "altri dispositivi"}
               </p>
             )}
@@ -454,7 +454,7 @@ function Notifiche() {
                   return "Fatto! Ti arriverà un avviso quando una carta scende sotto il target.";
                 })
               }
-              className="rounded-full border-2 border-ombra bg-brand px-4 py-2 text-sm font-extrabold text-su-brand shadow-[2px_2px_0_0_var(--ombra)] transition hover:-translate-y-px disabled:opacity-60"
+              className="rounded-full border-2 border-ombra bg-brand px-4 py-2 text-sm font-extrabold text-su-brand shadow-[2px_2px_0_0_var(--ombra)] transition hover:-translate-y-px disabled:text-spento"
             >
               {inCorso === "attiva" ? "Attivo…" : "Attiva le notifiche"}
             </button>
@@ -472,7 +472,7 @@ function Notifiche() {
                       : "Nessun dispositivo l'ha ricevuta: prova a disattivare e riattivare.";
                   })
                 }
-                className="rounded-full border-2 border-ombra bg-superficie px-4 py-2 text-sm font-bold text-testo shadow-[2px_2px_0_0_var(--ombra)] transition hover:-translate-y-px disabled:opacity-60"
+                className="rounded-full border-2 border-ombra bg-superficie px-4 py-2 text-sm font-bold text-testo shadow-[2px_2px_0_0_var(--ombra)] transition hover:-translate-y-px disabled:text-spento"
               >
                 {inCorso === "prova" ? "Mando…" : "Manda una prova"}
               </button>
@@ -480,7 +480,7 @@ function Notifiche() {
                 type="button"
                 disabled={inCorso !== null}
                 onClick={() => esegui("disattiva", disattivaPush)}
-                className="rounded-full px-3 py-2 text-sm font-semibold underline-offset-4 hover:underline disabled:opacity-60"
+                className="rounded-full px-3 py-2 text-sm font-semibold underline-offset-4 hover:underline disabled:text-spento"
               >
                 Disattiva qui
               </button>

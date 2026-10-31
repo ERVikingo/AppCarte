@@ -175,35 +175,26 @@ function Grafico({ punti, lingua }: { punti: PuntoStorico[]; lingua: string | un
   );
 }
 
-/** Barra dal minimo al massimo con il pallino sul valore. Il massimo assurdo esce dalla scala. */
-function Fascia({ riga }: { riga: PrezzoRiga }) {
-  const euro = useSoldi();
-  const tetto = Math.min(riga.massimo, riga.mediana * FUORI_SCALA);
-  const fuori = riga.massimo > tetto;
-  const posizione =
-    tetto > riga.minimo ? ((riga.valore - riga.minimo) / (tetto - riga.minimo)) * 100 : 50;
+/** Un numero piccolo sotto il prezzo: neutro, il colore resta al prezzo grande. */
+function Riquadro({
+  titolo,
+  sotto,
+  children,
+}: {
+  titolo: string;
+  sotto: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div>
-      <div className="relative h-3 rounded-full bg-gradient-to-r from-cielo via-brand to-rosa">
-        <span
-          className="absolute top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-fondo bg-testo shadow-lg"
-          style={{ left: `${posizione}%` }}
-        />
-      </div>
-      <div className="cifre mt-2.5 flex justify-between text-xs">
-        <span className="text-tenue">
-          min <b className="text-testo">{euro(riga.minimo)}</b>
-        </span>
-        <span className={fuori ? "text-giu" : "text-tenue"}>
-          max <b>{euro(riga.massimo)}</b>
-          {fuori && " · fuori scala"}
-        </span>
-      </div>
+    <div className="rounded-2xl border border-linea bg-superficie p-4">
+      <div className="text-[11px] font-semibold uppercase tracking-wider text-tenue">{titolo}</div>
+      <div className="cifre titolo mt-2 text-2xl">{children}</div>
+      <div className="mt-1 text-[11px] text-spento">{sotto}</div>
     </div>
   );
 }
 
-/** In alto a destra: nome, lingue, prezzo grande e i tre riquadri colorati. */
+/** In alto a destra: nome, lingue, prezzo grande e i riquadri con i numeri. */
 function Intestazione({
   carta,
   righe,
@@ -273,42 +264,25 @@ function Intestazione({
                 : riga.n_offerte === 1
                   ? "unica offerta"
                   : `da ${riga.n_offerte} offerte`}{" "}
-              su CardTrader · mediana {euro(riga.mediana)} · {riga.data}
+              su CardTrader · {riga.data}
+            </div>
+            <div className="cifre mt-1 text-xs text-spento">
+              Offerte da {euro(riga.minimo)} a {euro(riga.massimo)} · mediana {euro(riga.mediana)}
             </div>
           </div>
 
-          <Fascia riga={riga} />
-
-          <div className={classi("grid gap-3", carta.vinted ? "grid-cols-3" : "grid-cols-2")}>
-            <div className="grana entra -rotate-1 rounded-2xl bg-viola p-4 text-white transition duration-300 [--ordine:2] hover:-translate-y-1 hover:rotate-1">
-              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-75">
-                Se vendi
-              </div>
-              <div className="cifre titolo mt-2 text-2xl">
-                {euro(riga.valore * (1 - COMMISSIONI))}
-              </div>
-              <div className="mt-1 text-[11px] opacity-75">netto, −{COMMISSIONI * 100}%</div>
-            </div>
-            <div className="grana entra rotate-1 rounded-2xl bg-pesca p-4 text-[#111] transition duration-300 [--ordine:3] hover:-translate-y-1 hover:-rotate-1">
-              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60">
-                Offerte
-              </div>
-              <div className="cifre titolo mt-2 text-2xl">{riga.n_offerte}</div>
-              <div className="mt-1 text-[11px] opacity-60">su CardTrader</div>
-            </div>
-            {/* I giochi senza raccolta degli annunci (Pokémon) non hanno questo riquadro. */}
-            {carta.vinted && (
-              <div className="grana entra -rotate-[0.5deg] rounded-2xl bg-cielo p-4 text-[#111] transition duration-300 [--ordine:4] hover:-translate-y-1 hover:rotate-1">
-                <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60">
-                  Vinted
-                </div>
-                <div className="cifre titolo mt-2 text-2xl">
-                  {vinted ? euro(vinted.minimo) : "—"}
-                </div>
-                <div className="mt-1 text-[11px] opacity-60">
-                  {vinted ? `da · ${vinted.n_annunci} annunci` : "nessun annuncio"}
-                </div>
-              </div>
+          <div className={classi("grid gap-3", vinted ? "grid-cols-3" : "grid-cols-2")}>
+            <Riquadro titolo="Se vendi" sotto={`netto, −${COMMISSIONI * 100}%`}>
+              {euro(riga.valore * (1 - COMMISSIONI))}
+            </Riquadro>
+            <Riquadro titolo="Offerte" sotto="su CardTrader">
+              {riga.n_offerte}
+            </Riquadro>
+            {/* Solo se ci sono annunci (e mai per i giochi senza raccolta, come Pokémon). */}
+            {vinted && (
+              <Riquadro titolo="Vinted" sotto={`da · ${vinted.n_annunci} annunci`}>
+                {euro(vinted.minimo)}
+              </Riquadro>
             )}
           </div>
         </>
@@ -957,6 +931,9 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
   const [scelta, setScelta] = useState<string | null>(null);
   const riga = righe.find((r) => r.lingua === scelta) ?? righe[0];
   const giorni = new Set(carta.storico_nm.map((p) => p.data));
+  // "Per condizione" ha senso solo con almeno due condizioni da confrontare.
+  const piuCondizioni =
+    riga !== undefined && carta.prezzi.filter((p) => p.lingua === riga.lingua).length >= 2;
 
   return (
     <div className="flex flex-col gap-4">
@@ -1013,7 +990,10 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
       </section>
 
       <div
-        className="entra grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
+        className={classi(
+          "entra grid gap-4",
+          piuCondizioni && "lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]",
+        )}
         style={{ "--ordine": 4 } as CSSProperties}
       >
         <Pannello titolo="Storico · Near Mint">
@@ -1026,19 +1006,17 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
           )}
         </Pannello>
 
-        <Pannello
-          titolo={`Per condizione · ${riga ? etichettaLingua(riga.lingua) : ""}`}
-          className="flex flex-col"
-        >
-          {riga ? (
+        {riga && piuCondizioni && (
+          <Pannello
+            titolo={`Per condizione · ${etichettaLingua(riga.lingua)}`}
+            className="flex flex-col"
+          >
             <PerCondizione prezzi={carta.prezzi} lingua={riga.lingua} />
-          ) : (
-            <Avviso>Nessun prezzo.</Avviso>
-          )}
-          <p className="mt-auto pt-4 text-[11px] text-spento">
-            Mediane CardTrader per lingua scelta. Cambia lingua in alto.
-          </p>
-        </Pannello>
+            <p className="mt-auto pt-4 text-[11px] text-spento">
+              Mediane CardTrader per lingua scelta. Cambia lingua in alto.
+            </p>
+          </Pannello>
+        )}
       </div>
 
       {riga && <PrezziGradate gradate={carta.gradate} lingua={riga.lingua} />}

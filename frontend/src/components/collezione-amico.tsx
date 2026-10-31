@@ -187,7 +187,7 @@ function PiuPreziose({ righe }: { righe: RigaCollezione[] }) {
     .slice(0, 3);
   if (prime.length === 0) return null;
   return (
-    <div className="quadretti grana rounded-pannello border-2 border-ombra bg-viola p-4 text-white shadow-[4px_4px_0_0_var(--ombra)]">
+    <div className="rounded-pannello border border-linea bg-superficie p-4">
       <div className="font-pennarello text-xl">Le più preziose</div>
       <ol className="mt-3 grid grid-cols-3 gap-3">
         {prime.map((r, i) => (

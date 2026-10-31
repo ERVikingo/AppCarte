@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { type Tema, VALUTE, usePreferenze } from "@/lib/preferenze";
+import { type Tema, usePreferenze } from "@/lib/preferenze";
 import { useRichiesteInAttesa } from "@/lib/amici";
 import { useScambiDaRispondere } from "@/lib/scambi";
 import { esci, useSessione } from "@/lib/sessione";
@@ -16,24 +16,13 @@ import { Adesivo, classi } from "./ui";
 const TEMI: { valore: Tema; testo: string }[] = [
   { valore: "dark", testo: "Scuro" },
   { valore: "light", testo: "Chiaro" },
-  { valore: "system", testo: "Sistema" },
+  { valore: "system", testo: "Come il sistema" },
 ];
-
-function Sezione({ titolo, children }: { titolo: string; children: React.ReactNode }) {
-  return (
-    <div className="border-t border-linea px-4 py-4">
-      <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue">
-        {titolo}
-      </div>
-      {children}
-    </div>
-  );
-}
 
 export function MenuProfilo() {
   const [aperto, setAperto] = useState(false);
   const contenitore = useRef<HTMLDivElement>(null);
-  const { tema, valuta, dataCambi, impostaTema, impostaValuta } = usePreferenze();
+  const { tema, impostaTema } = usePreferenze();
   const { fase, utente } = useSessione();
   const richieste = useRichiesteInAttesa();
   const scambi = useScambiDaRispondere();
@@ -138,18 +127,6 @@ export function MenuProfilo() {
                     <span aria-hidden>→</span>
                   )}
                 </Link>
-                <Link
-                  href="/benvenuto"
-                  onClick={() => setAperto(false)}
-                  className="flex items-center justify-between rounded-xl px-3 py-2 text-sm transition hover:bg-superficie-2"
-                >
-                  Giochi, lingue e privacy
-                  <span className="text-[11px] text-spento">
-                    {Object.values(utente.privacy).some((livello) => livello !== "io")
-                      ? "in parte pubblico"
-                      : "tutto privato"}
-                  </span>
-                </Link>
               </div>
             </>
           ) : (
@@ -182,53 +159,29 @@ export function MenuProfilo() {
             </div>
           )}
 
-          <Sezione titolo="Tema">
-            <div className="grid grid-cols-3 gap-1 rounded-full bg-superficie-2 p-1">
+          <div className="flex items-center justify-between gap-3 border-t border-linea px-4 py-3">
+            <span className="text-xs font-semibold text-tenue">Tema</span>
+            <div className="flex gap-0.5 rounded-full bg-superficie-2 p-0.5">
               {TEMI.map((t) => (
                 <button
                   key={t.valore}
                   type="button"
                   onClick={() => impostaTema(t.valore)}
+                  aria-label={t.testo}
+                  aria-pressed={tema === t.valore}
+                  title={t.testo}
                   className={classi(
-                    "flex items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-bold transition",
+                    "flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-[11px] font-bold transition",
                     tema === t.valore ? "bg-brand text-su-brand" : "text-tenue hover:text-testo",
                   )}
                 >
-                  {t.valore === "dark" && <IconaLuna className="h-3.5 w-3.5" />}
-                  {t.valore === "light" && <IconaSole className="h-3.5 w-3.5" />}
-                  {t.testo}
+                  {t.valore === "dark" && <IconaLuna className="h-4 w-4" />}
+                  {t.valore === "light" && <IconaSole className="h-4 w-4" />}
+                  {t.valore === "system" && "Auto"}
                 </button>
               ))}
             </div>
-          </Sezione>
-
-          <Sezione titolo="Valuta dei prezzi">
-            <div className="flex flex-wrap gap-1.5">
-              {VALUTE.map((v) => (
-                <button
-                  key={v.codice}
-                  type="button"
-                  onClick={() => impostaValuta(v.codice)}
-                  title={v.nome}
-                  className={classi(
-                    "rounded-full border-2 px-3 py-1 font-mono text-xs font-bold transition",
-                    valuta === v.codice
-                      ? "-rotate-2 border-brand bg-brand text-su-brand"
-                      : "border-linea text-tenue hover:border-tenue hover:text-testo",
-                  )}
-                >
-                  {v.simbolo} {v.codice}
-                </button>
-              ))}
-            </div>
-            <p className="mt-2.5 text-[11px] leading-snug text-spento">
-              {valuta === "EUR"
-                ? "I prezzi arrivano in euro da CardTrader e Vinted."
-                : dataCambi
-                  ? `Convertiti dall'euro con il cambio BCE del ${dataCambi}.`
-                  : "Convertiti dall'euro con un cambio indicativo (BCE non raggiungibile)."}
-            </p>
-          </Sezione>
+          </div>
 
           {utente && (
             <div className="border-t border-linea p-2">

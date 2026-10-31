@@ -20,29 +20,30 @@
   /* Colore dell'ombra piena sfalsata (stile adesivo). */
   --ombra: #000000;
 
-  /* Verde acido: azioni, valore, stato attivo. */
-  --brand: #c8ff2e;
-  --brand-chiaro: #dbff74;
-  --brand-tenue: rgb(200 255 46 / 0.12);
+  /* Verde lime: azioni, valore, stato attivo. Più opaco del lime del logo (#c8ff2e), che
+     resta fisso nel marchio: nell'interfaccia il neon pieno stancava (31/10/2026). */
+  --brand: #b5d943;
+  --brand-chiaro: #c6e46a;
+  --brand-tenue: rgb(181 217 67 / 0.12);
   --su-brand: #0a0a0b;
-  /* Il verde acido come colore del testo: in chiaro serve più scuro per leggersi. */
-  --brand-testo: #c8ff2e;
+  /* Il lime come colore del testo: in chiaro serve più scuro per leggersi. */
+  --brand-testo: #b5d943;
 
-  /* Secondo accento e colori da adesivo. */
-  --viola: #7c5cff;
-  --viola-tenue: rgb(124 92 255 / 0.16);
-  --rosa: #ff9ee5;
-  --pesca: #ffb47a;
-  --cielo: #8fd8ff;
+  /* Secondo accento e colori da adesivo, smorzati come il lime. */
+  --viola: #7e68e0;
+  --viola-tenue: rgb(126 104 224 / 0.16);
+  --rosa: #e3a3d2;
+  --pesca: #e8ae84;
+  --cielo: #93c6e3;
 
-  --su: #c8ff2e;
-  --su-tenue: rgb(200 255 46 / 0.12);
-  --giu: #ff4f6e;
-  --giu-tenue: rgb(255 79 110 / 0.14);
-  --avviso: #ffc94d;
-  --avviso-tenue: rgb(255 201 77 / 0.14);
-  --vinted: #9d86ff;
-  --vinted-tenue: rgb(157 134 255 / 0.16);
+  --su: #b5d943;
+  --su-tenue: rgb(181 217 67 / 0.12);
+  --giu: #e0606f;
+  --giu-tenue: rgb(224 96 111 / 0.14);
+  --avviso: #e3bd5d;
+  --avviso-tenue: rgb(227 189 93 / 0.14);
+  --vinted: #9a8ae0;
+  --vinted-tenue: rgb(154 138 224 / 0.16);
 }
 
 :root[data-theme="light"] {
@@ -57,26 +58,26 @@
   --spento: #8d897f;
   --ombra: #111111;
 
-  --brand: #c8ff2e;
-  --brand-chiaro: #d6ff5c;
-  --brand-tenue: rgb(160 210 0 / 0.18);
+  --brand: #bddf52;
+  --brand-chiaro: #cde67e;
+  --brand-tenue: rgb(150 190 40 / 0.16);
   --su-brand: #111111;
-  --brand-testo: #4a8a00;
+  --brand-testo: #4f7f12;
 
-  --viola: #6a47ff;
-  --viola-tenue: rgb(106 71 255 / 0.12);
-  --rosa: #ff8fdd;
-  --pesca: #ffaa66;
-  --cielo: #7fd0ff;
+  --viola: #6e55d6;
+  --viola-tenue: rgb(110 85 214 / 0.12);
+  --rosa: #e79acd;
+  --pesca: #eba374;
+  --cielo: #86c0df;
 
-  --su: #3d8a00;
-  --su-tenue: rgb(61 138 0 / 0.12);
-  --giu: #e0254a;
-  --giu-tenue: rgb(224 37 74 / 0.1);
-  --avviso: #a86d00;
-  --avviso-tenue: rgb(168 109 0 / 0.12);
-  --vinted: #5b3fe6;
-  --vinted-tenue: rgb(91 63 230 / 0.1);
+  --su: #44801a;
+  --su-tenue: rgb(68 128 26 / 0.12);
+  --giu: #c8404f;
+  --giu-tenue: rgb(200 64 79 / 0.1);
+  --avviso: #9a6a12;
+  --avviso-tenue: rgb(154 106 18 / 0.12);
+  --vinted: #5d48c9;
+  --vinted-tenue: rgb(93 72 201 / 0.1);
 }
 
 @theme inline {

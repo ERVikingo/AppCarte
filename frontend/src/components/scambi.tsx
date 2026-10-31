@@ -826,10 +826,10 @@ export function SezioneScambio({ username, nome }: { username: string; nome: str
   const nomi = (l: Doppione[]) => l.map((d) => d.nome).join(", ");
 
   return (
-    <div className="quadretti grana rounded-pannello border-2 border-ombra bg-pesca p-4 text-ombra shadow-[4px_4px_0_0_var(--ombra)]">
+    <div className="rounded-pannello border border-linea bg-superficie p-4">
       <div className="font-pennarello text-xl">Scambiamo?</div>
       {possibili.caricamento && !dati ? (
-        <Segnaposto className="mt-2 h-10 bg-white/40" />
+        <Segnaposto className="mt-2 h-10 " />
       ) : dati && (dati.da_lui.length > 0 || dati.da_te.length > 0) ? (
         <ul className="mt-1.5 space-y-1 text-sm">
           {dati.da_lui.length > 0 && (
@@ -848,7 +848,7 @@ export function SezioneScambio({ username, nome }: { username: string; nome: str
           )}
         </ul>
       ) : (
-        <p className="mt-1 text-sm opacity-80">
+        <p className="mt-1 text-sm text-tenue">
           {dati && !dati.suoi_doppioni_visibili && !dati.sua_wishlist_visibile
             ? `${nome} non mostra doppioni e wishlist agli amici: proponi lo stesso, scegliendo dalla sua collezione se la mostra.`
             : "Per ora nessun incrocio tra doppioni e wishlist: puoi proporre lo stesso."}
