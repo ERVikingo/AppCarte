@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { type FormEvent, useEffect, useState } from "react";
 import { etichettaLingua, immagine } from "@/lib/api";
-import { CONDIZIONI, LINGUE_ACQUISTO, numero } from "@/lib/portafoglio";
+import { CONDIZIONI, lingueDelGioco, numero } from "@/lib/portafoglio";
 import { useSoldi } from "@/lib/preferenze";
 import { ErroreAccesso, useSessione } from "@/lib/sessione";
 import { type Desiderio, salvaDesiderio, togliDesiderio, useWishlist } from "@/lib/wishlist";
@@ -49,12 +49,14 @@ function Pillola({
 export function ModuloDesiderio({
   cartaId,
   nome,
+  gioco,
   voce,
   prezzoOggi,
   onChiudi,
 }: {
   cartaId: number;
   nome: string;
+  gioco: string;
   voce?: Desiderio;
   prezzoOggi?: number | null;
   onChiudi: () => void;
@@ -151,7 +153,7 @@ export function ModuloDesiderio({
           <Pillola scelta={lingua === null} onClick={() => setLingua(null)}>
             Qualsiasi
           </Pillola>
-          {LINGUE_ACQUISTO.map((l) => (
+          {lingueDelGioco(gioco).map((l) => (
             <Pillola key={l} scelta={lingua === l} onClick={() => setLingua(l)}>
               {etichettaLingua(l)}
             </Pillola>
@@ -266,10 +268,12 @@ export function ModuloDesiderio({
 export function PulsanteWishlist({
   cartaId,
   nome,
+  gioco,
   prezzoOggi,
 }: {
   cartaId: number;
   nome: string;
+  gioco: string;
   prezzoOggi?: number | null;
 }) {
   const { fase } = useSessione();
@@ -311,6 +315,7 @@ export function PulsanteWishlist({
         <ModuloDesiderio
           cartaId={cartaId}
           nome={nome}
+          gioco={gioco}
           voce={voce}
           prezzoOggi={prezzoOggi}
           onChiudi={() => setAperto(false)}
@@ -408,6 +413,7 @@ export function RiquadroDesiderio({ voce, ordine }: { voce: Desiderio; ordine: n
         <ModuloDesiderio
           cartaId={voce.carta_id}
           nome={voce.nome}
+          gioco={voce.gioco}
           voce={voce}
           prezzoOggi={attuale}
           onChiudi={() => setModifica(false)}

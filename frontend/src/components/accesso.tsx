@@ -12,7 +12,7 @@ import { Adesivo, ImmagineCarta, classi } from "./ui";
 /** Pannello colorato a sinistra (solo su schermi larghi): marchio, promessa e carte vere. */
 export function PannelloMarchio() {
   const { dati } = useDati<ListaCarte>(
-    "/api/carte?rarita=Secret%20Rare&ordina=prezzo_alto&prezzo_max=150&limite=3",
+    "/api/carte?gioco=onepiece&rarita=Secret%20Rare&ordina=prezzo_alto&prezzo_max=150&limite=3",
   );
   const carte = dati?.carte ?? [];
   const pose = [

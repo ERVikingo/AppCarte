@@ -139,6 +139,7 @@ class PrezzoGiornaliero(Base):
         CheckConstraint("n_offerte >= 0", name="n_offerte_non_negativo"),
         CheckConstraint("prezzo_min >= 0", name="prezzo_min_non_negativo"),
         Index("ix_prezzi_giornalieri_carta_data", "carta_id", "data"),
+        Index("ix_prezzi_giornalieri_data", "data"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -110,6 +110,7 @@ export type PrezzoGradata = {
 
 export type CartaDettaglio = Omit<CartaInLista, "prezzi_nm" | "vinted"> & {
   gioco: string;
+  gioco_codice: string;
   cardmarket_ids: number[];
   tcgplayer_id: string | null;
   cardtrader_id: number | null;

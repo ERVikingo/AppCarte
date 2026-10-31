@@ -23,12 +23,19 @@ import { useDati } from "@/lib/useDati";
 const IN_ARRIVO = ["Pokémon", "Disney Lorcana", "Dragon Ball"];
 
 // Le lingue in cui One Piece Card Game esiste (giochi.yaml nel backend): non c'è l'italiano.
-const LINGUE = [
+const LINGUE_ONE_PIECE = [
   { codice: "ja", nome: "Giapponese" },
   { codice: "en", nome: "Inglese" },
   { codice: "fr", nome: "Francese" },
   { codice: "zh", nome: "Cinese" },
   { codice: "ko", nome: "Coreano" },
+];
+// Pokémon esce anche in queste.
+const LINGUE_SOLO_POKEMON = [
+  { codice: "it", nome: "Italiano" },
+  { codice: "de", nome: "Tedesco" },
+  { codice: "es", nome: "Spagnolo" },
+  { codice: "pt", nome: "Portoghese" },
 ];
 
 const PASSI = ["Nome", "Gioco", "Lingue", "Privacy"];
@@ -102,8 +109,12 @@ function Passi({ utente }: { utente: Profilo }) {
   const [inCorso, setInCorso] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
 
-  // Finché l'utente non tocca niente è scelto il primo gioco del catalogo (oggi l'unico).
+  // Finché l'utente non tocca niente è scelto il primo gioco del catalogo.
   const giochiScelti = sceltiGiochi ?? (giochi.dati?.[0] ? [giochi.dati[0].codice] : []);
+  const inArrivo = IN_ARRIVO.filter((nome) => !giochi.dati?.some((g) => g.nome === nome));
+  const lingueProposte = giochiScelti.includes("pokemon")
+    ? [...LINGUE_ONE_PIECE, ...LINGUE_SOLO_POKEMON]
+    : LINGUE_ONE_PIECE;
 
   function alterna<T>(lista: T[], valore: T): T[] {
     return lista.includes(valore) ? lista.filter((v) => v !== valore) : [...lista, valore];
@@ -201,7 +212,7 @@ function Passi({ utente }: { utente: Profilo }) {
                 </div>
               </Scelta>
             ))}
-            {IN_ARRIVO.map((nomeGioco) => (
+            {inArrivo.map((nomeGioco) => (
               <Scelta key={nomeGioco} scelta={false} disabilitata>
                 <div className="titolo text-2xl uppercase">{nomeGioco}</div>
                 <div className="mt-2 text-xs text-tenue">presto</div>
@@ -212,7 +223,7 @@ function Passi({ utente }: { utente: Profilo }) {
 
         {passo === 2 && (
           <div className="flex flex-wrap gap-2">
-            {LINGUE.map((l) => {
+            {lingueProposte.map((l) => {
               const scelta = lingue.includes(l.codice);
               return (
                 <button

@@ -297,6 +297,18 @@ export async function esportaCsv(): Promise<void> {
  */
 export const LINGUE_ACQUISTO = ["ja", "en", "fr", "zh", "ko"];
 export const LINGUE_PRINCIPALI = ["ja", "en"];
+
+/** Le lingue in cui esiste un gioco, le stesse di giochi.yaml. */
+export function lingueDelGioco(gioco: string | undefined): string[] {
+  return gioco === "pokemon"
+    ? ["it", "en", "ja", "fr", "de", "es", "pt", "ko", "zh"]
+    : LINGUE_ACQUISTO;
+}
+
+/** Le lingue da proporre subito quando si aggiunge una carta. */
+export function linguePrincipaliDelGioco(gioco: string | undefined): string[] {
+  return gioco === "pokemon" ? ["it", "en", "ja"] : LINGUE_PRINCIPALI;
+}
 export const CONDIZIONI = [
   { codice: "NM", nome: "Near Mint" },
   { codice: "EX", nome: "Excellent" },

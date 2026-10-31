@@ -89,6 +89,7 @@ class CartaDettaglio(BaseModel):
     set: SetRiassunto
     tipo: str = "carta"  # carta, oppure un sigillato: bustina, box, case, tin, mazzo
     gioco: str
+    gioco_codice: str
     cardmarket_ids: list[int]
     tcgplayer_id: str | None
     cardtrader_id: int | None

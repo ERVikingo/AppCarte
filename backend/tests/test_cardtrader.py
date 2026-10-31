@@ -144,3 +144,46 @@ def test_riassumi():
         "en": {"n": 1, "min": 1.0, "mediana": 1.0, "max": 1.0},
         "jp": {"n": 1, "min": 3.0, "mediana": 3.0, "max": 3.0},
     }
+
+
+def test_le_categorie_di_pokemon_si_riconoscono():
+    from app.importazione.cardtrader import e_carta_singola, tipo_sigillato
+
+    assert e_carta_singola("Pokémon Singles") and e_carta_singola("One Piece Single Card")
+    assert not e_carta_singola("Pokémon Sleeves")
+    assert tipo_sigillato("Pokémon Singles") is None
+    assert tipo_sigillato("Pokémon Booster Box") == "box"
+    assert tipo_sigillato("Pokémon Preconstructed Deck") == "mazzo"
+
+
+def test_la_rarita_si_legge_per_ogni_gioco():
+    from app.importazione.cardtrader import _dati_carta
+
+    blueprint = {"name": "Charizard", "fixed_properties": {"pokemon_rarity": "Holo Rare"}}
+    assert _dati_carta(blueprint, [])["rarita"] == "Holo Rare"
+    offerte = [{"properties_hash": {"onepiece_rarity": "Secret Rare"}}]
+    assert _dati_carta({"name": "Shanks"}, offerte)["rarita"] == "Secret Rare"
+
+
+def test_reverse_e_prima_edizione_non_fanno_il_prezzo_base():
+    from app.prezzi.riepilogo import riepiloga_offerte
+
+    def offerta(cents, **varianti):
+        return {
+            "price": {"cents": cents, "currency": "EUR"},
+            "properties_hash": {"pokemon_language": "en", "condition": "Near Mint", **varianti},
+        }
+
+    (riga,) = riepiloga_offerte(
+        [
+            offerta(100, pokemon_reverse=False, first_edition=False),
+            offerta(120),
+            offerta(9000, first_edition=True),
+            offerta(500, pokemon_reverse=True),
+            offerta(700, signed=True),
+            offerta(800, altered=True),
+        ]
+    )
+    assert riga.n_offerte == 2 and float(riga.massimo) == 1.2
+    # Solo varianti: niente prezzo base, meglio di uno sbagliato
+    assert riepiloga_offerte([offerta(9000, first_edition=True)]) == []

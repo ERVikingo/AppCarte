@@ -22,6 +22,7 @@ from app.prezzi.gradate import riepiloga_gradate
 from app.prezzi.riepilogo import riepiloga_offerte
 
 FONTE = "cardtrader"
+LUNGHEZZA_VERSIONE = 100  # la colonna: qualche promo Pokémon ha descrizioni più lunghe
 
 log = logging.getLogger(__name__)
 
@@ -91,15 +92,21 @@ _TIPI_PER_CATEGORIA = (
     ("display", "case"),
     ("starter deck", "mazzo"),
     ("theme deck", "mazzo"),
+    ("preconstructed deck", "mazzo"),
     ("tin", "tin"),
     ("booster", "bustina"),
 )
 
 
+def e_carta_singola(nome_categoria: str) -> bool:
+    """One Piece la chiama "One Piece Single Card", Pokémon "Pokémon Singles"."""
+    return normalizza_testo(nome_categoria).endswith(("single card", "singles"))
+
+
 def tipo_sigillato(nome_categoria: str) -> str | None:
     """bustina, box, case, tin o mazzo, oppure None se la categoria non è un sigillato."""
     nome = normalizza_testo(nome_categoria)
-    if nome.endswith("single card"):
+    if e_carta_singola(nome_categoria):
         return None
     for parola, tipo in _TIPI_PER_CATEGORIA:
         # Parola intera, anche al plurale: "tins" sì, "tinted" no.
@@ -116,6 +123,15 @@ def _prima_proprieta(offerte: list[dict], chiave: str) -> str | None:
     return None
 
 
+def _rarita(fisse: dict, offerte: list[dict]) -> str | None:
+    """Ogni gioco ha la sua proprietà: onepiece_rarity, pokemon_rarity..."""
+    for proprieta in (fisse, *(o.get("properties_hash") or {} for o in offerte)):
+        for chiave, valore in proprieta.items():
+            if chiave.endswith("_rarity") and valore:
+                return valore
+    return None
+
+
 def _dati_carta(blueprint: dict, offerte: list[dict], tipo: str = TIPO_CARTA) -> dict:
     """Campi della carta. Codice e rarità stanno nelle proprietà fisse, altrimenti nelle offerte."""
     fisse = blueprint.get("fixed_properties") or {}
@@ -125,8 +141,8 @@ def _dati_carta(blueprint: dict, offerte: list[dict], tipo: str = TIPO_CARTA) ->
         or _prima_proprieta(offerte, "collector_number")
         or "",
         "nome": blueprint["name"],
-        "rarita": fisse.get("onepiece_rarity") or _prima_proprieta(offerte, "onepiece_rarity"),
-        "versione": blueprint.get("version") or None,
+        "rarita": _rarita(fisse, offerte),
+        "versione": (blueprint.get("version") or "")[:LUNGHEZZA_VERSIONE] or None,
         "immagine_url": blueprint.get("image_url"),
         "cardmarket_ids": blueprint.get("card_market_ids") or [],
         "tcgplayer_id": str(tcg) if tcg else None,
@@ -237,7 +253,12 @@ def importa_set(
     senza_corrispondenza: set[str] = set()
     for bp in blueprint:
         carta = carte[bp["id"]]
-        for riepilogo in riepiloga_offerte(offerte.get(str(bp["id"]), [])):
+        # Due lingue della fonte possono essere una sola per noi (zh-CN e zh-TW sono "zh"): a
+        # parità di lingua e condizione vince la riga con più offerte.
+        riepiloghi = sorted(
+            riepiloga_offerte(offerte.get(str(bp["id"]), [])), key=lambda x: x.n_offerte
+        )
+        for riepilogo in riepiloghi:
             lingua = _lingua_nostra(riepilogo.lingua_fonte, r)
             if carta.tipo == TIPO_CARTA:
                 condizione = _condizione_nostra(
@@ -245,23 +266,24 @@ def importa_set(
                 )
             else:
                 condizione = "NM"  # un sigillato è nuovo: la condizione non esiste
-            prezzo = esistenti.get((carta.id, lingua, riepilogo.condizione_originale))
+            chiave = (carta.id, lingua, riepilogo.condizione_originale)
+            prezzo = esistenti.get(chiave)
             if prezzo is None:
-                db.add(
-                    PrezzoGiornaliero(
-                        carta=carta,
-                        data=oggi,
-                        lingua=lingua,
-                        condizione=condizione,
-                        condizione_originale=riepilogo.condizione_originale,
-                        fonte=FONTE,
-                        n_offerte=riepilogo.n_offerte,
-                        prezzo_min=riepilogo.minimo,
-                        prezzo_mediana=riepilogo.mediana,
-                        prezzo_max=riepilogo.massimo,
-                        prezzo_mercato=riepilogo.mercato,
-                    )
+                prezzo = PrezzoGiornaliero(
+                    carta=carta,
+                    data=oggi,
+                    lingua=lingua,
+                    condizione=condizione,
+                    condizione_originale=riepilogo.condizione_originale,
+                    fonte=FONTE,
+                    n_offerte=riepilogo.n_offerte,
+                    prezzo_min=riepilogo.minimo,
+                    prezzo_mediana=riepilogo.mediana,
+                    prezzo_max=riepilogo.massimo,
+                    prezzo_mercato=riepilogo.mercato,
                 )
+                db.add(prezzo)
+                esistenti[chiave] = prezzo
                 risultato.prezzi_nuovi += 1
             else:
                 prezzo.condizione = condizione
@@ -351,14 +373,10 @@ def importa_gioco(
         if not espansioni:
             raise ErroreCardTrader(f"Set '{solo_set}' non trovato.")
 
-    ids_carte = {
-        c["id"]
-        for c in ct.categorie(gioco_ct["id"])
-        if normalizza_testo(c["name"]).endswith("single card")
-    }
+    ids_carte = {c["id"] for c in ct.categorie(gioco_ct["id"]) if e_carta_singola(c["name"])}
     if not ids_carte:
         raise ErroreCardTrader(
-            f"Nessuna categoria 'Single Card' trovata per {nome_gioco}: "
+            f"Nessuna categoria di carte singole trovata per {nome_gioco}: "
             "senza non so distinguere le carte da bustine e accessori."
         )
 
