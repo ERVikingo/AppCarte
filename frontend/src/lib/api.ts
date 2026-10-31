@@ -130,13 +130,26 @@ export async function leggi<T>(percorso: string, segnale?: AbortSignal): Promise
   return risposta.json() as Promise<T>;
 }
 
+/** Nel database gli indirizzi sono senza "www": ogni immagine perderebbe tempo in un rimando. */
+export function senzaRimando(url: string): string {
+  return url.replace("https://cardtrader.com/", "https://www.cardtrader.com/");
+}
+
 /**
  * Immagine CardTrader in un'altra misura. Nel database c'è la miniatura ("preview_", 180 px);
  * "media" è quella da 500 px, "grande" l'originale (circa 870 px).
  */
 export function immagine(url: string | null, misura: "media" | "grande"): string | null {
-  if (!url || !url.includes("/preview_")) return url;
-  return url.replace("/preview_", misura === "media" ? "/show_" : "/");
+  if (!url) return url;
+  const diretto = senzaRimando(url);
+  if (!diretto.includes("/preview_")) return diretto;
+  return diretto.replace("/preview_", misura === "media" ? "/show_" : "/");
+}
+
+/** Per le griglie: la miniatura pesa un quinto e basta, tranne sugli schermi più densi. */
+export function misureCarta(url: string | null): string | undefined {
+  if (!url?.includes("/preview_")) return undefined;
+  return `${senzaRimando(url)} 180w, ${immagine(url, "media")} 500w`;
 }
 
 const formatoEuro = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });

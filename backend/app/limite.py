@@ -20,6 +20,8 @@ FINESTRA_RICHIESTE = 60
 # Il catalogo è pubblico: per IP. Le API private: per utente, così uno non blocca un altro.
 MAX_RICHIESTE_CATALOGO_IP = 240
 MAX_RICHIESTE_UTENTE = 300
+# Dopo un errore Redis non si richiama per mezzo minuto: ogni tentativo può costare secondi.
+PAUSA_DOPO_ERRORE = 30
 
 
 class Contatori(Protocol):
@@ -59,11 +61,17 @@ class ContatoriRedis:
     def __init__(self, client: redis.Redis, ripiego: Contatori) -> None:
         self._redis = client
         self._ripiego = ripiego
+        self._ferma_fino_a = 0.0
+
+    def _fermo(self) -> bool:
+        return time.monotonic() < self._ferma_fino_a
 
     def _k(self, chiave: str) -> str:
         return f"tcg:limite:{chiave}"
 
     def conta(self, chiave: str) -> tuple[int, int]:
+        if self._fermo():
+            return self._ripiego.conta(chiave)
         try:
             pipe = self._redis.pipeline()
             pipe.get(self._k(chiave))
@@ -72,9 +80,13 @@ class ContatoriRedis:
             return (int(n), max(int(ttl), 1)) if n is not None else (0, 0)
         except redis.RedisError as errore:
             log.warning("Redis non disponibile per il limite tentativi (%s)", errore)
+            self._ferma_fino_a = time.monotonic() + PAUSA_DOPO_ERRORE
             return self._ripiego.conta(chiave)
 
     def aggiungi(self, chiave: str, finestra: int) -> None:
+        if self._fermo():
+            self._ripiego.aggiungi(chiave, finestra)
+            return
         try:
             pipe = self._redis.pipeline()
             pipe.set(self._k(chiave), 0, ex=finestra, nx=True)
@@ -82,9 +94,13 @@ class ContatoriRedis:
             pipe.execute()
         except redis.RedisError as errore:
             log.warning("Redis non disponibile per il limite tentativi (%s)", errore)
+            self._ferma_fino_a = time.monotonic() + PAUSA_DOPO_ERRORE
             self._ripiego.aggiungi(chiave, finestra)
 
     def azzera(self, chiave: str) -> None:
+        if self._fermo():
+            self._ripiego.azzera(chiave)
+            return
         try:
             self._redis.delete(self._k(chiave))
         except redis.RedisError:

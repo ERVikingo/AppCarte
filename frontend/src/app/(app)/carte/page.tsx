@@ -22,11 +22,16 @@ import {
   etichettaLingua,
 } from "@/lib/api";
 import { lingueDelGioco } from "@/lib/portafoglio";
-import { useDati } from "@/lib/useDati";
+import { preleggi, useDati } from "@/lib/useDati";
 
 const PER_PAGINA = 48;
 
 const GIOCO_INIZIALE = "onepiece";
+
+// Le carte della prima riga, anche sullo schermo più largo: la loro immagine ha la precedenza.
+const CARTE_PRIMA_RIGA = 5;
+// Si aspetta un attimo prima di portarsi avanti con la pagina dopo: la precedenza è di questa.
+const ATTESA_PAGINA_DOPO_MS = 400;
 
 // Cosa cambia da un gioco all'altro. Gli annunci Vinted ed eBay per ora ci sono solo per One Piece.
 const PER_GIOCO: Record<string, { esempio: string; annunci: boolean }> = {
@@ -247,8 +252,23 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
   if (filtri.conPrezzi) parametri.set("con_prezzi", "true");
   if (filtri.conVinted) parametri.set("con_vinted", "true");
   if (filtri.sigillati) parametri.set("tipo", "sigillati");
-  const { dati, errore, caricamento } = useDati<ListaCarte>(`/api/carte?${parametri}`);
+  const percorso = `/api/carte?${parametri}`;
+  const { dati, errore, caricamento } = useDati<ListaCarte>(percorso);
   const attivi = contaAttivi(filtri) + (q ? 1 : 0);
+
+  // Mentre arrivano le carte nuove restano quelle di prima, invece di una griglia vuota.
+  const [ultime, setUltime] = useState<ListaCarte | null>(null);
+  if (dati && dati !== ultime) setUltime(dati);
+  const mostrate = dati ?? ultime;
+
+  // "Avanti" è immediato: la pagina dopo è già pronta quando si clicca.
+  const totale = dati?.totale;
+  useEffect(() => {
+    if (totale === undefined || offset + PER_PAGINA >= totale) return;
+    const dopo = percorso.replace(`offset=${offset}`, `offset=${offset + PER_PAGINA}`);
+    const timer = setTimeout(() => preleggi(dopo), ATTESA_PAGINA_DOPO_MS);
+    return () => clearTimeout(timer);
+  }, [percorso, offset, totale]);
 
   return (
     <main className="mx-auto w-full max-w-7xl">
@@ -256,7 +276,8 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
         <h1 className="titolo text-6xl uppercase sm:text-8xl">Catalogo</h1>
         <p className="mt-2 text-sm text-tenue">
           Prezzi CardTrader Near Mint
-          {dati?.ultimo_aggiornamento ? `, aggiornati al ${dati.ultimo_aggiornamento}` : ""}.
+          {mostrate?.ultimo_aggiornamento ? `, aggiornati al ${mostrate.ultimo_aggiornamento}` : ""}
+          .
           {regole.annunci && (
             <>
               {" "}
@@ -424,7 +445,7 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
       <div className="mb-4">
         <Paginazione
           offset={offset}
-          totale={dati?.totale ?? 0}
+          totale={mostrate?.totale ?? 0}
           caricamento={caricamento}
           onVai={setOffset}
         />
@@ -449,20 +470,30 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
         </Avviso>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+      <div
+        className={classi(
+          "grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5",
+          caricamento && mostrate && "opacity-60",
+        )}
+      >
         {caricamento &&
-          !dati &&
+          !mostrate &&
           Array.from({ length: 10 }, (_, i) => <Segnaposto key={i} className="aspect-[3/5]" />)}
-        {dati?.carte.map((carta, i) => (
-          <Tessera key={carta.id} carta={carta} ordine={Math.min(i, 12)} />
+        {mostrate?.carte.map((carta, i) => (
+          <Tessera
+            key={carta.id}
+            carta={carta}
+            ordine={Math.min(i, CARTE_PRIMA_RIGA)}
+            subito={i < CARTE_PRIMA_RIGA}
+          />
         ))}
       </div>
 
-      {dati && dati.carte.length > 0 && (
+      {mostrate && mostrate.carte.length > 0 && (
         <div className="mt-6">
           <Paginazione
             offset={offset}
-            totale={dati.totale}
+            totale={mostrate.totale}
             caricamento={caricamento}
             onVai={(n) => {
               setOffset(n);

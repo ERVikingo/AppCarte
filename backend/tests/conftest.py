@@ -11,6 +11,7 @@ def senza_redis_vero(monkeypatch):
     di richieste non si accumulano tra un test e l'altro.
     """
     monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setattr(cache, "IN_MEMORIA", False)
     monkeypatch.setattr(limite, "_MEMORIA", limite.ContatoriInMemoria())
     cache.cache_predefinita.cache_clear()
     limite.contatori_predefiniti.cache_clear()

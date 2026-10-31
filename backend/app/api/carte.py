@@ -2,12 +2,14 @@
 
 import hashlib
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date, timedelta
+from typing import Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import case, func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.encoders import jsonable_encoder
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.annunci_vinted import (
@@ -27,20 +29,32 @@ from app.api.schemi import (
     SetConConteggio,
     SetRiassunto,
 )
-from app.cache import CacheRedis, get_cache
+from app.cache import Cache, get_cache, ricorda
 from app.db.modelli import TIPO_CARTA, Carta, Gioco, PrezzoGiornaliero, PrezzoGradata, SetCarte
 from app.db.sessione import nuova_sessione
 from app.limite import limite_catalogo
 from app.mercato.vinted import GIOCO_ANNUNCI
 from app.prezzi.gradate import etichetta_grading
 
+
+def _cache_del_browser(risposta: Response) -> None:
+    """Per un minuto il browser non richiede la stessa cosa, per dieci la usa e poi la aggiorna."""
+    risposta.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=600"
+
+
 # Il catalogo è pubblico e uguale per tutti: il limite per IP lo protegge dalle raffiche.
-router = APIRouter(prefix="/api", dependencies=[Depends(limite_catalogo)])
+router = APIRouter(
+    prefix="/api", dependencies=[Depends(limite_catalogo), Depends(_cache_del_browser)]
+)
 
 CONDIZIONE_BASE = "NM"
 # Le risposte pesanti si tengono in cache per qualche minuto. Il giorno dei prezzi è nella chiave,
 # quindi dopo l'aggiornamento giornaliero le risposte vecchie non vengono più usate.
-TTL_RISPOSTE = 300
+TTL_RISPOSTE = 1800
+# Giochi, set e rarità cambiano solo con l'importazione del catalogo.
+TTL_ELENCHI = 3600
+# L'ultimo giorno con prezzi si chiede a ogni richiesta, anche a quelle già in cache.
+TTL_ULTIMO_GIORNO = 60
 
 
 def get_db() -> Iterator[Session]:
@@ -54,17 +68,22 @@ GIORNI_FINESTRA_SENZA_GIOCO = 7
 
 def _ultimo_aggiornamento(db: Session, gioco: str | None = None) -> date | None:
     """L'ultimo giorno con prezzi, del gioco indicato: non tutti si aggiornano lo stesso giorno."""
-    if not gioco:
-        return db.scalar(select(func.max(PrezzoGiornaliero.data)))
-    return db.scalar(
-        select(PrezzoGiornaliero.data)
-        .join(Carta, Carta.id == PrezzoGiornaliero.carta_id)
-        .join(SetCarte, SetCarte.id == Carta.set_id)
-        .join(Gioco, Gioco.id == SetCarte.gioco_id)
-        .where(func.lower(Gioco.codice) == gioco.strip().lower())
-        .order_by(PrezzoGiornaliero.data.desc())
-        .limit(1)
-    )
+    codice = gioco.strip().lower() if gioco else None
+
+    def calcola() -> date | None:
+        if not codice:
+            return db.scalar(select(func.max(PrezzoGiornaliero.data)))
+        return db.scalar(
+            select(PrezzoGiornaliero.data)
+            .join(Carta, Carta.id == PrezzoGiornaliero.carta_id)
+            .join(SetCarte, SetCarte.id == Carta.set_id)
+            .join(Gioco, Gioco.id == SetCarte.gioco_id)
+            .where(func.lower(Gioco.codice) == codice)
+            .order_by(PrezzoGiornaliero.data.desc())
+            .limit(1)
+        )
+
+    return ricorda(("ultimo_giorno", codice), TTL_ULTIMO_GIORNO, calcola)
 
 
 def _migliori_nm(righe: list[PrezzoGiornaliero]) -> dict[str, PrezzoGiornaliero]:
@@ -139,64 +158,99 @@ def _chiave_cache(nome: str, richiesta: Request, ultimo: date | None) -> str:
     return f"risposta:{nome}:{impronta}"
 
 
+def _con_cache(cache: Cache | None, chiave: str, calcola: Callable[[], Any]) -> Any:
+    """La risposta in cache o, se non c'è, quella calcolata adesso (e messa in cache)."""
+    if cache is None:
+        return calcola()
+    in_cache = cache.leggi(chiave)
+    if in_cache is not None:
+        return in_cache
+    risposta = calcola()
+    cache.scrivi(chiave, jsonable_encoder(risposta), TTL_ELENCHI)
+    return risposta
+
+
 def _come_testo_libero(testo: str) -> str:
     """Rende innocui % e _ in un testo da cercare con LIKE."""
     return testo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 @router.get("/giochi", response_model=list[GiocoConConteggio])
-def elenco_giochi(db: Session = Depends(get_db)):
+def elenco_giochi(
+    richiesta: Request,
+    db: Session = Depends(get_db),
+    cache: Cache | None = Depends(get_cache),
+):
     """I giochi attivi nel catalogo, per il filtro della ricerca."""
-    righe = db.execute(
-        select(Gioco, func.count(Carta.id))
-        .join(SetCarte, SetCarte.gioco_id == Gioco.id)
-        .join(Carta, (Carta.set_id == SetCarte.id) & (Carta.tipo == TIPO_CARTA))
-        .where(Gioco.attivo.is_(True))
-        .group_by(Gioco.id)
-        .order_by(Gioco.codice)
-    ).all()
-    return [GiocoConConteggio(codice=g.codice, nome=g.nome, n_carte=n) for g, n in righe]
+
+    def calcola() -> list[GiocoConConteggio]:
+        righe = db.execute(
+            select(Gioco, func.count(Carta.id))
+            .join(SetCarte, SetCarte.gioco_id == Gioco.id)
+            .join(Carta, (Carta.set_id == SetCarte.id) & (Carta.tipo == TIPO_CARTA))
+            .where(Gioco.attivo.is_(True))
+            .group_by(Gioco.id)
+            .order_by(Gioco.codice)
+        ).all()
+        return [GiocoConConteggio(codice=g.codice, nome=g.nome, n_carte=n) for g, n in righe]
+
+    chiave = _chiave_cache("giochi", richiesta, _ultimo_aggiornamento(db))
+    return _con_cache(cache, chiave, calcola)
 
 
 @router.get("/set", response_model=list[SetConConteggio])
 def elenco_set(
+    richiesta: Request,
     gioco: str | None = Query(None, description="solo i set di questo gioco, es. onepiece"),
     ordina: str = Query("codice", pattern="^(codice|popolari)$"),
     db: Session = Depends(get_db),
+    cache: Cache | None = Depends(get_cache),
 ):
-    query = (
-        select(SetCarte, Gioco.codice, func.count(Carta.id))
-        .join(Gioco, Gioco.id == SetCarte.gioco_id)
-        .outerjoin(Carta, (Carta.set_id == SetCarte.id) & (Carta.tipo == TIPO_CARTA))
-        .group_by(SetCarte.id, Gioco.codice)
-        .order_by(Gioco.codice, SetCarte.codice)
-    )
-    if gioco:
-        query = query.where(func.lower(Gioco.codice) == gioco.strip().lower())
-    righe = db.execute(query).all()
-    if ordina == "popolari":
-        punti = _punti_dei_set(db, gioco, _ultimo_aggiornamento(db, gioco))
-        righe = sorted(righe, key=lambda r: -punti.get(r[0].id, 0.0))
-    return [
-        SetConConteggio(codice=s.codice, nome=s.nome, gioco=codice_gioco, n_carte=n)
-        for s, codice_gioco, n in righe
-    ]
+    ultimo = _ultimo_aggiornamento(db, gioco)
+
+    def calcola() -> list[SetConConteggio]:
+        query = (
+            select(SetCarte, Gioco.codice, func.count(Carta.id))
+            .join(Gioco, Gioco.id == SetCarte.gioco_id)
+            .outerjoin(Carta, (Carta.set_id == SetCarte.id) & (Carta.tipo == TIPO_CARTA))
+            .group_by(SetCarte.id, Gioco.codice)
+            .order_by(Gioco.codice, SetCarte.codice)
+        )
+        if gioco:
+            query = query.where(func.lower(Gioco.codice) == gioco.strip().lower())
+        righe = db.execute(query).all()
+        if ordina == "popolari":
+            punti = _punti_dei_set(db, gioco, ultimo)
+            righe = sorted(righe, key=lambda r: -punti.get(r[0].id, 0.0))
+        return [
+            SetConConteggio(codice=s.codice, nome=s.nome, gioco=codice_gioco, n_carte=n)
+            for s, codice_gioco, n in righe
+        ]
+
+    return _con_cache(cache, _chiave_cache("set", richiesta, ultimo), calcola)
 
 
 @router.get("/rarita", response_model=list[str])
 def elenco_rarita(
+    richiesta: Request,
     gioco: str | None = Query(None, description="solo le rarità di questo gioco, es. pokemon"),
     db: Session = Depends(get_db),
+    cache: Cache | None = Depends(get_cache),
 ):
     """Le rarità presenti nel catalogo, per il filtro della ricerca."""
-    query = select(Carta.rarita).where(Carta.rarita.is_not(None), Carta.tipo == TIPO_CARTA)
-    if gioco:
-        query = (
-            query.join(SetCarte, SetCarte.id == Carta.set_id)
-            .join(Gioco, Gioco.id == SetCarte.gioco_id)
-            .where(func.lower(Gioco.codice) == gioco.strip().lower())
-        )
-    return list(db.scalars(query.distinct().order_by(Carta.rarita)))
+
+    def calcola() -> list[str]:
+        query = select(Carta.rarita).where(Carta.rarita.is_not(None), Carta.tipo == TIPO_CARTA)
+        if gioco:
+            query = (
+                query.join(SetCarte, SetCarte.id == Carta.set_id)
+                .join(Gioco, Gioco.id == SetCarte.gioco_id)
+                .where(func.lower(Gioco.codice) == gioco.strip().lower())
+            )
+        return list(db.scalars(query.distinct().order_by(Carta.rarita)))
+
+    chiave = _chiave_cache("rarita", richiesta, _ultimo_aggiornamento(db, gioco))
+    return _con_cache(cache, chiave, calcola)
 
 
 @router.get("/carte", response_model=ListaCarte)
@@ -222,7 +276,7 @@ def cerca_carte(
     limite: int = Query(48, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    cache: CacheRedis | None = Depends(get_cache),
+    cache: Cache | None = Depends(get_cache),
 ):
     ultimo = _ultimo_aggiornamento(db, gioco)
     chiave_cache = _chiave_cache("carte", richiesta, ultimo)
@@ -376,7 +430,7 @@ def scheda_carta(
     carta_id: int,
     richiesta: Request,
     db: Session = Depends(get_db),
-    cache: CacheRedis | None = Depends(get_cache),
+    cache: Cache | None = Depends(get_cache),
 ):
     chiave_cache = _chiave_cache(f"scheda:{carta_id}", richiesta, _ultimo_aggiornamento(db))
     if cache is not None:
@@ -398,9 +452,21 @@ def _scheda_carta(db: Session, carta_id: int) -> CartaDettaglio:
     if carta is None:
         raise HTTPException(status_code=404, detail="Carta non trovata")
 
+    # Dello storico serve solo il Near Mint; le altre condizioni solo dell'ultimo giorno.
+    ultimo_giorno = (
+        select(func.max(PrezzoGiornaliero.data))
+        .where(PrezzoGiornaliero.carta_id == carta.id)
+        .scalar_subquery()
+    )
     tutti = db.scalars(
         select(PrezzoGiornaliero)
-        .where(PrezzoGiornaliero.carta_id == carta.id)
+        .where(
+            PrezzoGiornaliero.carta_id == carta.id,
+            or_(
+                PrezzoGiornaliero.condizione == CONDIZIONE_BASE,
+                PrezzoGiornaliero.data == ultimo_giorno,
+            ),
+        )
         .order_by(PrezzoGiornaliero.data, PrezzoGiornaliero.lingua)
     ).all()
     ultimo = max((p.data for p in tutti), default=None)

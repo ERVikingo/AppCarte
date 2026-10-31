@@ -3,14 +3,16 @@ from decimal import Decimal
 
 import fakeredis
 import pytest
+import redis
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from app import cache as cache_modulo
 from app import limite
 from app.api.carte import get_db
-from app.cache import CacheRedis, get_cache
+from app.cache import CacheMemoria, CacheRedis, get_cache
 from app.db.modelli import Base, Carta, Gioco, PrezzoGiornaliero, SetCarte
 from app.limite import ContatoriInMemoria, get_contatori
 from app.main import app
@@ -150,3 +152,83 @@ def test_limite_per_utente_non_blocca_gli_altri(client, monkeypatch):
 
     # L'altro utente ha il suo contatore.
     assert client.get("/api/accesso/io", headers=intestazione_b).status_code == 200
+
+
+def test_il_browser_puo_tenere_le_risposte_del_catalogo(client):
+    risposta = client.get("/api/giochi")
+    assert risposta.headers["cache-control"].startswith("public, max-age=60")
+
+
+def test_giochi_set_e_rarita_vengono_dalla_cache(con_cache, db):
+    percorsi = (
+        "/api/giochi",
+        "/api/set?gioco=onepiece&ordina=popolari",
+        "/api/rarita?gioco=onepiece",
+    )
+    prima = [con_cache.get(p).json() for p in percorsi]
+    assert prima[0][0]["n_carte"] == 1
+    aggiungi_carta(db, "OP01-099")
+    assert [con_cache.get(p).json() for p in percorsi] == prima
+
+
+def test_senza_redis_le_risposte_stanno_nella_memoria(monkeypatch):
+    monkeypatch.setattr(cache_modulo, "IN_MEMORIA", True)
+    cache_modulo.cache_predefinita.cache_clear()
+    assert isinstance(cache_modulo.cache_predefinita(), CacheMemoria)
+
+
+def test_cache_in_memoria_restituisce_quello_che_ha_salvato():
+    memoria = CacheMemoria()
+    memoria.scrivi("a", {"x": [1, 2]}, 60)
+    assert memoria.leggi("a") == {"x": [1, 2]}
+    assert memoria.leggi("b") is None
+
+
+def test_cache_in_memoria_dimentica_cio_che_e_scaduto():
+    memoria = CacheMemoria()
+    memoria.scrivi("a", 1, -1)
+    assert memoria.leggi("a") is None
+
+
+def test_cache_in_memoria_oltre_il_massimo_toglie_la_meno_usata():
+    memoria = CacheMemoria(massimo=2)
+    memoria.scrivi("a", 1, 60)
+    memoria.scrivi("b", 2, 60)
+    memoria.leggi("a")
+    memoria.scrivi("c", 3, 60)
+    assert memoria.leggi("b") is None
+    assert memoria.leggi("a") == 1
+    assert memoria.leggi("c") == 3
+
+
+def test_ricorda_calcola_una_volta_sola_finche_non_scade(monkeypatch):
+    monkeypatch.setattr(cache_modulo, "IN_MEMORIA", True)
+    monkeypatch.setattr(cache_modulo, "_ricordati", {})
+    calcoli = []
+
+    def calcola():
+        calcoli.append(1)
+        return len(calcoli)
+
+    assert cache_modulo.ricorda("x", 60, calcola) == 1
+    assert cache_modulo.ricorda("x", 60, calcola) == 1
+    assert cache_modulo.ricorda("scaduto", -1, calcola) == 2
+    assert cache_modulo.ricorda("scaduto", -1, calcola) == 3
+
+
+class RedisCheContaGliErrori:
+    def __init__(self):
+        self.chiamate = 0
+
+    def get(self, _):
+        self.chiamate += 1
+        raise redis.ConnectionError("spento")
+
+
+def test_dopo_un_errore_redis_non_si_richiama_subito():
+    client_rotto = RedisCheContaGliErrori()
+    cache = CacheRedis(client_rotto)
+    assert cache.leggi("a") is None
+    assert cache.leggi("a") is None
+    cache.scrivi("a", 1, 60)
+    assert client_rotto.chiamate == 1
