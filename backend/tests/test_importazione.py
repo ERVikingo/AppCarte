@@ -267,7 +267,7 @@ def test_senza_categoria_carte_singole_si_ferma(db):
         def categorie(self, game_id=None):
             return [{"id": 194, "name": "One Piece Boosters"}]
 
-    with pytest.raises(ErroreCardTrader, match="Single Card"):
+    with pytest.raises(ErroreCardTrader, match="carte singole"):
         importa_gioco(SenzaCategoria(BLUEPRINT, OFFERTE), db, "one piece", oggi=OGGI)
     assert conta(db, Carta) == 0
 
@@ -554,3 +554,25 @@ def test_i_sigillati_non_hanno_prezzi_gradati(db):
     extra = {"5": [senza_condizione(805), gradata(9999, "PSA 10")]}
     importa_con_sigillati(db, extra)
     assert conta(db, PrezzoGradata) == 0
+
+
+def test_due_lingue_della_fonte_che_per_noi_sono_una_non_vanno_in_conflitto(db):
+    """Pokémon, set m2: offerte in zh-CN e zh-TW sulla stessa carta. Vince la riga più ricca."""
+    offerte = {
+        "1": [
+            offerta(500, lingua="zh-CN"),
+            offerta(900, lingua="zh-TW"),
+            offerta(1000, lingua="zh-TW"),
+        ]
+    }
+    risultato = importa_gioco(ClientFinto(BLUEPRINT, offerte), db, "one piece", oggi=OGGI)
+    assert risultato.errori == {}
+    (riga,) = db.scalars(select(PrezzoGiornaliero).where(PrezzoGiornaliero.lingua == "zh")).all()
+    assert riga.n_offerte == 2 and float(riga.prezzo_min) == 9.0
+
+
+def test_una_versione_troppo_lunga_si_taglia():
+    from app.importazione.cardtrader import LUNGHEZZA_VERSIONE, _dati_carta
+
+    dati = _dati_carta({"name": "Turtwig", "version": "x" * 300}, [])
+    assert dati["versione"] == "x" * LUNGHEZZA_VERSIONE

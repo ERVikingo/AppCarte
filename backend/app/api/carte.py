@@ -1,12 +1,13 @@
 """API di lettura: elenco set, ricerca carte e scheda carta con prezzi."""
 
 import hashlib
+import math
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.annunci_vinted import (
@@ -30,6 +31,7 @@ from app.cache import CacheRedis, get_cache
 from app.db.modelli import TIPO_CARTA, Carta, Gioco, PrezzoGiornaliero, PrezzoGradata, SetCarte
 from app.db.sessione import nuova_sessione
 from app.limite import limite_catalogo
+from app.mercato.vinted import GIOCO_ANNUNCI
 from app.prezzi.gradate import etichetta_grading
 
 # Il catalogo è pubblico e uguale per tutti: il limite per IP lo protegge dalle raffiche.
@@ -46,8 +48,23 @@ def get_db() -> Iterator[Session]:
         yield db
 
 
-def _ultimo_aggiornamento(db: Session) -> date | None:
-    return db.scalar(select(func.max(PrezzoGiornaliero.data)))
+# Senza un gioco scelto i giochi possono avere ultimi giorni diversi: per ogni carta vale il suo.
+GIORNI_FINESTRA_SENZA_GIOCO = 7
+
+
+def _ultimo_aggiornamento(db: Session, gioco: str | None = None) -> date | None:
+    """L'ultimo giorno con prezzi, del gioco indicato: non tutti si aggiornano lo stesso giorno."""
+    if not gioco:
+        return db.scalar(select(func.max(PrezzoGiornaliero.data)))
+    return db.scalar(
+        select(PrezzoGiornaliero.data)
+        .join(Carta, Carta.id == PrezzoGiornaliero.carta_id)
+        .join(SetCarte, SetCarte.id == Carta.set_id)
+        .join(Gioco, Gioco.id == SetCarte.gioco_id)
+        .where(func.lower(Gioco.codice) == gioco.strip().lower())
+        .order_by(PrezzoGiornaliero.data.desc())
+        .limit(1)
+    )
 
 
 def _migliori_nm(righe: list[PrezzoGiornaliero]) -> dict[str, PrezzoGiornaliero]:
@@ -58,6 +75,61 @@ def _migliori_nm(righe: list[PrezzoGiornaliero]) -> dict[str, PrezzoGiornaliero]
         if attuale is None or riga.n_offerte > attuale.n_offerte:
             migliori[riga.lingua] = riga
     return migliori
+
+
+# ---- Quanto è famosa una carta ----
+#
+# Vendite e visualizzazioni non sono pubbliche: CardTrader non le dà. Si stimano dal mercato: una
+# carta famosa ha tante offerte (chi vende sa che si vende) e vale parecchio.
+#     punti = offerte di ogni condizione x radice del valore
+# La radice perché il prezzo non deve schiacciare il resto, il tetto perché un'offerta sola
+# "parcheggiata" a 2 milioni di euro non vale una classifica.
+TETTO_VALORE_POPOLARITA = 1000
+
+
+def _dati_popolarita(ultimo: date | None):
+    """Per carta: offerte del giorno e valore. Il valore è il più basso tra le condizioni: una sola
+    offerta Near Mint a 10.000 € non fa di una carta comune da pochi euro una carta famosa."""
+    valore = func.min(PrezzoGiornaliero.valore)
+    return (
+        select(
+            PrezzoGiornaliero.carta_id.label("carta_id"),
+            func.sum(PrezzoGiornaliero.n_offerte).label("offerte"),
+            case((valore > TETTO_VALORE_POPOLARITA, TETTO_VALORE_POPOLARITA), else_=valore).label(
+                "valore"
+            ),
+        )
+        .where(PrezzoGiornaliero.data == ultimo)
+        .group_by(PrezzoGiornaliero.carta_id)
+    )
+
+
+# I punti dei set di ogni gioco, ricalcolati quando cambia il suo giorno dei prezzi.
+_punti_set: dict[str | None, tuple[date | None, dict[int, float]]] = {}
+
+
+def _punti_dei_set(db: Session, gioco: str | None, ultimo: date | None) -> dict[int, float]:
+    """Un set è famoso quanto la somma delle sue carte."""
+    giorno, punti = _punti_set.get(gioco, (None, {}))
+    if giorno == ultimo and punti:
+        return punti
+    carte = _dati_popolarita(ultimo).subquery()
+    query = (
+        select(Carta.set_id, carte.c.offerte, carte.c.valore)
+        .join(carte, carte.c.carta_id == Carta.id)
+        .where(Carta.tipo == TIPO_CARTA)
+    )
+    if gioco:
+        query = (
+            query.join(SetCarte, SetCarte.id == Carta.set_id)
+            .join(Gioco, Gioco.id == SetCarte.gioco_id)
+            .where(func.lower(Gioco.codice) == gioco.strip().lower())
+        )
+    punti = {}
+    for set_id, offerte, valore in db.execute(query):
+        punti[set_id] = punti.get(set_id, 0.0) + float(offerte) * math.sqrt(float(valore))
+    _punti_set[gioco] = (ultimo, punti)
+    return punti
 
 
 def _chiave_cache(nome: str, richiesta: Request, ultimo: date | None) -> str:
@@ -89,6 +161,7 @@ def elenco_giochi(db: Session = Depends(get_db)):
 @router.get("/set", response_model=list[SetConConteggio])
 def elenco_set(
     gioco: str | None = Query(None, description="solo i set di questo gioco, es. onepiece"),
+    ordina: str = Query("codice", pattern="^(codice|popolari)$"),
     db: Session = Depends(get_db),
 ):
     query = (
@@ -101,23 +174,29 @@ def elenco_set(
     if gioco:
         query = query.where(func.lower(Gioco.codice) == gioco.strip().lower())
     righe = db.execute(query).all()
+    if ordina == "popolari":
+        punti = _punti_dei_set(db, gioco, _ultimo_aggiornamento(db, gioco))
+        righe = sorted(righe, key=lambda r: -punti.get(r[0].id, 0.0))
     return [
-        SetConConteggio(codice=s.codice, nome=s.nome, gioco=gioco, n_carte=n)
-        for s, gioco, n in righe
+        SetConConteggio(codice=s.codice, nome=s.nome, gioco=codice_gioco, n_carte=n)
+        for s, codice_gioco, n in righe
     ]
 
 
 @router.get("/rarita", response_model=list[str])
-def elenco_rarita(db: Session = Depends(get_db)):
+def elenco_rarita(
+    gioco: str | None = Query(None, description="solo le rarità di questo gioco, es. pokemon"),
+    db: Session = Depends(get_db),
+):
     """Le rarità presenti nel catalogo, per il filtro della ricerca."""
-    return list(
-        db.scalars(
-            select(Carta.rarita)
-            .where(Carta.rarita.is_not(None), Carta.tipo == TIPO_CARTA)
-            .distinct()
-            .order_by(Carta.rarita)
+    query = select(Carta.rarita).where(Carta.rarita.is_not(None), Carta.tipo == TIPO_CARTA)
+    if gioco:
+        query = (
+            query.join(SetCarte, SetCarte.id == Carta.set_id)
+            .join(Gioco, Gioco.id == SetCarte.gioco_id)
+            .where(func.lower(Gioco.codice) == gioco.strip().lower())
         )
-    )
+    return list(db.scalars(query.distinct().order_by(Carta.rarita)))
 
 
 @router.get("/carte", response_model=ListaCarte)
@@ -137,7 +216,7 @@ def cerca_carte(
     lingua: str | None = Query(None, description="solo carte con un prezzo NM in questa lingua"),
     prezzo_min: float | None = Query(None, ge=0, description="prezzo NM minimo in euro"),
     prezzo_max: float | None = Query(None, ge=0, description="prezzo NM massimo in euro"),
-    ordina: str = Query("set", pattern="^(set|nome|prezzo_alto|prezzo_basso)$"),
+    ordina: str = Query("set", pattern="^(set|nome|prezzo_alto|prezzo_basso|popolari)$"),
     con_prezzi: bool = Query(False, description="solo carte con almeno un prezzo"),
     con_vinted: bool = Query(False, description="solo carte con annunci Vinted abbinati"),
     limite: int = Query(48, ge=1, le=200),
@@ -145,7 +224,7 @@ def cerca_carte(
     db: Session = Depends(get_db),
     cache: CacheRedis | None = Depends(get_cache),
 ):
-    ultimo = _ultimo_aggiornamento(db)
+    ultimo = _ultimo_aggiornamento(db, gioco)
     chiave_cache = _chiave_cache("carte", richiesta, ultimo)
     if cache is not None:
         in_cache = cache.leggi(chiave_cache)
@@ -198,7 +277,13 @@ def cerca_carte(
         filtro = filtro.where(Carta.id.in_(carte_con_annunci()))
 
     totale = db.scalar(select(func.count()).select_from(filtro.subquery()))
-    if ordina == "prezzo_alto" and prezzo is not None:
+    if ordina == "popolari":
+        famosa = _dati_popolarita(ultimo).subquery()
+        filtro = filtro.outerjoin(famosa, famosa.c.carta_id == Carta.id)
+        # offerte² x valore: stesso ordine di offerte x radice del valore, senza la radice in SQL
+        punti = famosa.c.offerte * famosa.c.offerte * famosa.c.valore
+        ordine = (punti.desc().nulls_last(), Carta.id)
+    elif ordina == "prezzo_alto" and prezzo is not None:
         ordine = (prezzo.c.valore.desc(), Carta.id)
     elif ordina == "prezzo_basso" and prezzo is not None:
         ordine = (prezzo.c.valore.asc(), Carta.id)
@@ -212,14 +297,19 @@ def cerca_carte(
 
     prezzi_per_carta: dict[int, list[PrezzoGiornaliero]] = {}
     if carte and ultimo:
+        dal_giorno = ultimo if gioco else ultimo - timedelta(days=GIORNI_FINESTRA_SENZA_GIOCO)
         for riga in db.scalars(
             select(PrezzoGiornaliero).where(
                 PrezzoGiornaliero.carta_id.in_([c.id for c in carte]),
-                PrezzoGiornaliero.data == ultimo,
+                PrezzoGiornaliero.data >= dal_giorno,
+                PrezzoGiornaliero.data <= ultimo,
                 PrezzoGiornaliero.condizione == CONDIZIONE_BASE,
             )
         ):
             prezzi_per_carta.setdefault(riga.carta_id, []).append(riga)
+        for carta_id, righe in prezzi_per_carta.items():
+            piu_recente = max(r.data for r in righe)
+            prezzi_per_carta[carta_id] = [r for r in righe if r.data == piu_recente]
 
     riassunti = riassunti_per_carta(db, {c.id for c in carte})
 
@@ -340,7 +430,8 @@ def _scheda_carta(db: Session, carta_id: int) -> CartaDettaglio:
         for migliore in [max(righe, key=lambda r: r.n_offerte)]
     ]
 
-    con_annunci = bool(carta.codice) and carta.tipo == TIPO_CARTA
+    gioco = carta.set_carte.gioco
+    con_annunci = bool(carta.codice) and carta.tipo == TIPO_CARTA and gioco.codice == GIOCO_ANNUNCI
     return CartaDettaglio(
         id=carta.id,
         codice=carta.codice,
@@ -350,7 +441,8 @@ def _scheda_carta(db: Session, carta_id: int) -> CartaDettaglio:
         immagine_url=carta.immagine_url,
         set=SetRiassunto(codice=carta.set_carte.codice, nome=carta.set_carte.nome),
         tipo=carta.tipo,
-        gioco=carta.set_carte.gioco.nome,
+        gioco=gioco.nome,
+        gioco_codice=gioco.codice,
         cardmarket_ids=carta.cardmarket_ids or [],
         tcgplayer_id=carta.tcgplayer_id,
         cardtrader_id=carta.cardtrader_id,

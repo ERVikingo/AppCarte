@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -512,3 +512,143 @@ def test_gioco_con_prezzo_e_ordinamento_insieme(client):
     ).json()
     # In inglese Law (1,10 €) costa più di Kid (1,08 €); Nami non ha prezzi NM
     assert [c["codice"] for c in corpo["carte"]] == ["OP01-047", "OP01-051"]
+
+
+def _carta_pokemon(db, *, giorno, codice="004", nome="Charizard", rarita="Holo Rare"):
+    from app.db.modelli import Carta, Gioco, PrezzoGiornaliero, SetCarte
+
+    gioco = Gioco(codice="pokemon", nome="Pokémon", cardtrader_id=5)
+    set_carte = SetCarte(gioco=gioco, codice="bs", nome="Base Set", cardtrader_id=9001)
+    carta = Carta(set_carte=set_carte, codice=codice, nome=nome, rarita=rarita, cardtrader_id=90001)
+    db.add(
+        PrezzoGiornaliero(
+            carta=carta,
+            data=giorno,
+            lingua="it",
+            condizione="NM",
+            condizione_originale="Near Mint",
+            fonte="cardtrader",
+            n_offerte=5,
+            prezzo_min=Decimal("100"),
+            prezzo_mediana=Decimal("120"),
+            prezzo_max=Decimal("200"),
+            prezzo_mercato=Decimal("110"),
+        )
+    )
+    db.commit()
+    return carta
+
+
+def test_il_catalogo_tiene_separati_i_giochi(client, db):
+    from datetime import date
+
+    _carta_pokemon(db, giorno=date(2020, 1, 1))  # prezzi più vecchi di quelli di One Piece
+    assert {g["codice"] for g in client.get("/api/giochi").json()} >= {"onepiece", "pokemon"}
+    assert [s["codice"] for s in client.get("/api/set", params={"gioco": "pokemon"}).json()] == [
+        "bs"
+    ]
+    assert client.get("/api/rarita", params={"gioco": "pokemon"}).json() == ["Holo Rare"]
+    assert "Holo Rare" not in client.get("/api/rarita", params={"gioco": "onepiece"}).json()
+
+    pokemon = client.get("/api/carte", params={"gioco": "pokemon"}).json()
+    assert [c["nome"] for c in pokemon["carte"]] == ["Charizard"]
+    # Ogni gioco ha il suo ultimo giorno: One Piece è più avanti, ma Charizard ha il suo prezzo
+    assert pokemon["ultimo_aggiornamento"] == "2020-01-01"
+    assert pokemon["carte"][0]["prezzi_nm"] == {"it": 110.0}
+    filtrate = client.get("/api/carte", params={"gioco": "pokemon", "prezzo_min": 100}).json()
+    assert filtrate["totale"] == 1
+    onepiece = client.get("/api/carte", params={"gioco": "onepiece"}).json()
+    assert all(c["nome"] != "Charizard" for c in onepiece["carte"])
+
+
+def test_la_scheda_pokemon_non_ha_annunci(client, db):
+    from datetime import date
+
+    carta = _carta_pokemon(db, giorno=date(2020, 1, 1))
+    scheda = client.get(f"/api/carte/{carta.id}").json()
+    assert scheda["gioco_codice"] == "pokemon"
+    assert scheda["vinted"] is None and scheda["ebay"] is None
+
+
+def _set_con_carte(db, codice_set, cardtrader_id, *carte):
+    """carte = (nome, offerte, valore): il prezzo è tutto nella riga Near Mint del giorno."""
+    from datetime import date
+
+    from app.db.modelli import Carta, Gioco, PrezzoGiornaliero, SetCarte
+
+    gioco = db.scalar(select(Gioco).where(Gioco.codice == "pokemon")) or Gioco(
+        codice="pokemon", nome="Pokémon", cardtrader_id=5
+    )
+    set_carte = SetCarte(
+        gioco=gioco, codice=codice_set, nome=codice_set, cardtrader_id=cardtrader_id
+    )
+    for i, (nome, offerte, valore) in enumerate(carte):
+        carta = Carta(
+            set_carte=set_carte,
+            codice=f"{i:03}",
+            nome=nome,
+            cardtrader_id=cardtrader_id * 100 + i,
+        )
+        db.add(
+            PrezzoGiornaliero(
+                carta=carta,
+                data=date(2020, 1, 1),
+                lingua="en",
+                condizione="NM",
+                condizione_originale="Near Mint",
+                fonte="cardtrader",
+                n_offerte=offerte,
+                prezzo_min=Decimal(valore),
+                prezzo_mediana=Decimal(valore),
+                prezzo_max=Decimal(valore),
+                prezzo_mercato=Decimal(valore),
+            )
+        )
+    db.commit()
+
+
+def test_le_carte_piu_famose_vengono_prima(client, db):
+    _set_con_carte(
+        db,
+        "aaa",
+        70,
+        ("Comune sconosciuta", 40, "0.10"),  # tante offerte ma da pochi centesimi
+        ("Charizard", 60, "300"),
+        ("Offerta parcheggiata", 1, "2000000"),  # il prezzo assurdo non basta
+        ("Rara media", 20, "50"),
+    )
+    risposta = client.get("/api/carte", params={"gioco": "pokemon", "ordina": "popolari"}).json()
+    assert [c["nome"] for c in risposta["carte"]] == [
+        "Charizard",
+        "Rara media",
+        "Offerta parcheggiata",
+        "Comune sconosciuta",
+    ]
+
+
+def test_le_carte_senza_prezzi_stanno_in_fondo(client, db):
+    from app.db.modelli import Carta, SetCarte
+
+    _set_con_carte(db, "aaa", 70, ("Con prezzi", 2, "1"))
+    set_carte = db.scalar(select(SetCarte).where(SetCarte.codice == "aaa"))
+    db.add(Carta(set_carte=set_carte, codice="999", nome="Senza prezzi", cardtrader_id=7777))
+    db.commit()
+    risposta = client.get("/api/carte", params={"gioco": "pokemon", "ordina": "popolari"}).json()
+    assert [c["nome"] for c in risposta["carte"]] == ["Con prezzi", "Senza prezzi"]
+    assert risposta["totale"] == 2
+
+
+def test_i_set_piu_famosi_vengono_prima(client, db):
+    from app.api import carte
+
+    carte._punti_set.clear()
+    _set_con_carte(db, "aaa-oscuro", 70, ("Comune", 3, "0.10"))
+    _set_con_carte(db, "zzz-famoso", 71, ("Charizard", 60, "300"), ("Pikachu", 50, "100"))
+    parametri = {"gioco": "pokemon", "ordina": "popolari"}
+    assert [s["codice"] for s in client.get("/api/set", params=parametri).json()] == [
+        "zzz-famoso",
+        "aaa-oscuro",
+    ]
+    # Senza chiedere la fama resta l'ordine per codice
+    per_codice = client.get("/api/set", params={"gioco": "pokemon"}).json()
+    assert [s["codice"] for s in per_codice] == ["aaa-oscuro", "zzz-famoso"]

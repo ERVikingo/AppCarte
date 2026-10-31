@@ -116,7 +116,7 @@ const PER_SET = [
 
 // Le carte "più preziose" di esempio: le più care del catalogo sotto questa soglia, per
 // evitare le offerte assurde finché non c'è lo scarto degli outlier.
-const PERCORSO_PREZIOSE = "/api/carte?ordina=prezzo_alto&prezzo_max=400&limite=8";
+const PERCORSO_PREZIOSE = "/api/carte?gioco=onepiece&ordina=prezzo_alto&prezzo_max=400&limite=8";
 
 // Andamenti di esempio, uno per riga.
 const ANDAMENTI = [

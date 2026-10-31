@@ -973,3 +973,13 @@ def test_la_riclassifica_rifa_anche_il_controllo_dei_gruppi(db):
     assert db.scalar(select(Annuncio).where(Annuncio.id_esterno == "6")).abbinamento == (
         "fuori_gruppo"
     )
+
+
+def test_la_scansione_non_tocca_gli_altri_giochi(db):
+    pokemon = Gioco(codice="pokemon", nome="Pokémon")
+    set_pokemon = SetCarte(gioco=pokemon, codice="xx", nome="Finto")
+    # Un codice che sembra di One Piece e il nome di un personaggio: non devono contare
+    db.add(Carta(set_carte=set_pokemon, codice="OP09-999", nome="Pikachu", tipo="carta"))
+    db.commit()
+    assert "OP09-999" not in vinted.codici_del_catalogo(db)
+    assert "Pikachu" not in vinted.nomi_del_gioco(db)

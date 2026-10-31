@@ -65,6 +65,7 @@ class Desiderio(BaseModel):
     rarita: str | None
     versione: str | None
     set_nome: str
+    gioco: str  # codice: dice in quali lingue si può volere la carta
     lingua: str | None  # None = qualsiasi
     condizione: str | None  # None = Near Mint
     prezzo_target: Decimal | None
@@ -156,6 +157,7 @@ def _desiderio(voce: DesiderioWishlist, prezzi: dict[ChiavePrezzo, PrezzoRiferim
         rarita=voce.carta.rarita,
         versione=voce.carta.versione,
         set_nome=voce.carta.set_carte.nome,
+        gioco=voce.carta.set_carte.gioco.codice,
         lingua=voce.lingua,
         condizione=voce.condizione,
         prezzo_target=target,

@@ -279,7 +279,7 @@ function Intestazione({
 
           <Fascia riga={riga} />
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className={classi("grid gap-3", carta.vinted ? "grid-cols-3" : "grid-cols-2")}>
             <div className="grana entra -rotate-1 rounded-2xl bg-viola p-4 text-white transition duration-300 [--ordine:2] hover:-translate-y-1 hover:rotate-1">
               <div className="text-[11px] font-semibold uppercase tracking-wider opacity-75">
                 Se vendi
@@ -296,15 +296,20 @@ function Intestazione({
               <div className="cifre titolo mt-2 text-2xl">{riga.n_offerte}</div>
               <div className="mt-1 text-[11px] opacity-60">su CardTrader</div>
             </div>
-            <div className="grana entra -rotate-[0.5deg] rounded-2xl bg-cielo p-4 text-[#111] transition duration-300 [--ordine:4] hover:-translate-y-1 hover:rotate-1">
-              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60">
-                Vinted
+            {/* I giochi senza raccolta degli annunci (Pokémon) non hanno questo riquadro. */}
+            {carta.vinted && (
+              <div className="grana entra -rotate-[0.5deg] rounded-2xl bg-cielo p-4 text-[#111] transition duration-300 [--ordine:4] hover:-translate-y-1 hover:rotate-1">
+                <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60">
+                  Vinted
+                </div>
+                <div className="cifre titolo mt-2 text-2xl">
+                  {vinted ? euro(vinted.minimo) : "—"}
+                </div>
+                <div className="mt-1 text-[11px] opacity-60">
+                  {vinted ? `da · ${vinted.n_annunci} annunci` : "nessun annuncio"}
+                </div>
               </div>
-              <div className="cifre titolo mt-2 text-2xl">{vinted ? euro(vinted.minimo) : "—"}</div>
-              <div className="mt-1 text-[11px] opacity-60">
-                {vinted ? `da · ${vinted.n_annunci} annunci` : "nessun annuncio"}
-              </div>
-            </div>
+            )}
           </div>
         </>
       )}
@@ -315,6 +320,7 @@ function Intestazione({
           <PulsanteWishlist
             cartaId={carta.id}
             nome={carta.nome}
+            gioco={carta.gioco_codice}
             prezzoOggi={riga?.valore ?? null}
           />
         }

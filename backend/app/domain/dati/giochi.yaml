@@ -14,9 +14,6 @@
 #   lingue    Lingue in cui il gioco è stampato (codici di lingue.yaml). Vuoto = tutte.
 #             Una carta in una lingua che non esiste (es. One Piece in italiano) viene rifiutata.
 #
-# Il primo TCG dell'MVP va ancora scelto (Pokémon o One Piece): tieni "attivo: true"
-# solo sul gioco scelto.
-
 giochi:
   - codice: pokemon
     nome: Pokémon

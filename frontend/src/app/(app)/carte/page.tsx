@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { IconaCerca } from "@/components/icone";
@@ -14,15 +15,27 @@ import {
   Selettore,
   classi,
 } from "@/components/ui";
-import { type ListaCarte, type SetConConteggio, etichettaLingua } from "@/lib/api";
+import {
+  type GiocoConConteggio,
+  type ListaCarte,
+  type SetConConteggio,
+  etichettaLingua,
+} from "@/lib/api";
+import { lingueDelGioco } from "@/lib/portafoglio";
 import { useDati } from "@/lib/useDati";
 
 const PER_PAGINA = 48;
 
-// Lingue in cui One Piece Card Game esiste (l'italiano no).
-const LINGUE = ["en", "ja", "fr", "zh", "ko"];
+const GIOCO_INIZIALE = "onepiece";
+
+// Cosa cambia da un gioco all'altro. Gli annunci Vinted ed eBay per ora ci sono solo per One Piece.
+const PER_GIOCO: Record<string, { esempio: string; annunci: boolean }> = {
+  onepiece: { esempio: "Luffy, OP01-051", annunci: true },
+  pokemon: { esempio: "Charizard, Pikachu", annunci: false },
+};
 
 const ORDINAMENTI = [
+  { valore: "popolari", testo: "Più famose" },
   { valore: "set", testo: "Set e numero" },
   { valore: "nome", testo: "Nome A-Z" },
   { valore: "prezzo_alto", testo: "Prezzo: dal più alto" },
@@ -48,7 +61,7 @@ const NESSUN_FILTRO: Filtri = {
   lingua: "",
   prezzoMin: "",
   prezzoMax: "",
-  ordina: "set",
+  ordina: "popolari",
   conPrezzi: true,
   conVinted: false,
   sigillati: false,
@@ -117,8 +130,61 @@ export default function PaginaCatalogo() {
 }
 
 function Catalogo() {
-  // La ricerca della home arriva come /carte?q=shanks.
-  const iniziale = useSearchParams().get("q")?.trim() ?? "";
+  // La ricerca della home arriva come /carte?q=shanks, il gioco come /carte?gioco=pokemon.
+  const parametri = useSearchParams();
+  const iniziale = parametri.get("q")?.trim() ?? "";
+  const gioco = parametri.get("gioco") ?? GIOCO_INIZIALE;
+  // key: cambiando gioco i filtri ripartono da zero (set e rarità sono di un gioco solo).
+  return <CatalogoDelGioco key={gioco} gioco={gioco} iniziale={iniziale} />;
+}
+
+/** Le schede dei giochi, con le carte di ciascuno. La ricerca scritta resta cambiando scheda. */
+function SchedeGiochi({
+  giochi,
+  gioco,
+  q,
+}: {
+  giochi: GiocoConConteggio[];
+  gioco: string;
+  q: string;
+}) {
+  if (giochi.length < 2) return null;
+  return (
+    <nav aria-label="Giochi" className="entra mb-6 flex flex-wrap gap-2 [--ordine:1]">
+      {giochi.map((g) => {
+        const scelto = g.codice === gioco;
+        return (
+          <Link
+            key={g.codice}
+            href={percorsoGioco(g.codice, q)}
+            aria-current={scelto ? "page" : undefined}
+            className={classi(
+              "rounded-full border-2 px-4 py-2 transition",
+              scelto
+                ? "-rotate-1 border-brand bg-brand text-su-brand"
+                : "border-linea text-tenue hover:border-tenue hover:text-testo",
+            )}
+          >
+            <span className="font-bold">{g.nome}</span>
+            <span className="cifre ml-2 text-xs opacity-70">
+              {g.n_carte.toLocaleString("it-IT")}
+            </span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function percorsoGioco(gioco: string, q: string): string {
+  const parametri = new URLSearchParams({ gioco });
+  if (q) parametri.set("q", q);
+  return `/carte?${parametri}`;
+}
+
+function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string }) {
+  const regole = PER_GIOCO[gioco] ?? { esempio: "nome o codice", annunci: false };
+  const lingue = lingueDelGioco(gioco);
   const [testo, setTesto] = useState(iniziale);
   const [q, setQ] = useState(iniziale);
   const [filtri, setFiltri] = useState<Filtri>(NESSUN_FILTRO);
@@ -159,17 +225,25 @@ function Catalogo() {
     setOffset(0);
   }
 
-  const elencoSet = useDati<SetConConteggio[]>("/api/set");
-  const elencoRarita = useDati<string[]>("/api/rarita");
+  const giochi = useDati<GiocoConConteggio[]>("/api/giochi");
+  const elencoSet = useDati<SetConConteggio[]>(
+    `/api/set?gioco=${encodeURIComponent(gioco)}&ordina=popolari`,
+  );
+  const elencoRarita = useDati<string[]>(`/api/rarita?gioco=${encodeURIComponent(gioco)}`);
+  const altriGiochi = (giochi.dati ?? []).filter((g) => g.codice !== gioco);
 
-  const parametri = new URLSearchParams({ limite: String(PER_PAGINA), offset: String(offset) });
+  const parametri = new URLSearchParams({
+    gioco,
+    limite: String(PER_PAGINA),
+    offset: String(offset),
+  });
   if (q) parametri.set("q", q);
   if (filtri.set) parametri.set("set", filtri.set);
   if (filtri.rarita) parametri.set("rarita", filtri.rarita);
   if (filtri.lingua) parametri.set("lingua", filtri.lingua);
   if (filtri.prezzoMin) parametri.set("prezzo_min", filtri.prezzoMin.replace(",", "."));
   if (filtri.prezzoMax) parametri.set("prezzo_max", filtri.prezzoMax.replace(",", "."));
-  if (filtri.ordina !== "set") parametri.set("ordina", filtri.ordina);
+  parametri.set("ordina", filtri.ordina);
   if (filtri.conPrezzi) parametri.set("con_prezzi", "true");
   if (filtri.conVinted) parametri.set("con_vinted", "true");
   if (filtri.sigillati) parametri.set("tipo", "sigillati");
@@ -183,9 +257,18 @@ function Catalogo() {
         <p className="mt-2 text-sm text-tenue">
           Prezzi CardTrader Near Mint
           {dati?.ultimo_aggiornamento ? `, aggiornati al ${dati.ultimo_aggiornamento}` : ""}.
-          Vinted: prezzi <b className="text-testo">richiesti</b>, non venduti.
+          {regole.annunci && (
+            <>
+              {" "}
+              Vinted: prezzi <b className="text-testo">richiesti</b>, non venduti.
+            </>
+          )}
+          {gioco === "pokemon" &&
+            " Senza reverse holo e prime edizioni, che costano un'altra cifra."}
         </p>
       </div>
+
+      <SchedeGiochi giochi={giochi.dati ?? []} gioco={gioco} q={q} />
 
       <div className="entra relative mb-6 flex flex-col gap-5 rounded-pannello border border-linea bg-superficie p-5 [--ordine:1]">
         {attivi > 0 && (
@@ -202,7 +285,7 @@ function Catalogo() {
             <Campo
               value={testo}
               onChange={(e) => setTesto(e.target.value)}
-              placeholder="Cerca per nome o codice (es. Luffy, OP01-051)"
+              placeholder={`Cerca per nome o codice (es. ${regole.esempio})`}
               className="pl-11"
             />
           </div>
@@ -228,7 +311,7 @@ function Catalogo() {
               onChange={(e) => cambia("set", e.target.value)}
               className="w-full"
             >
-              <option value="">Tutti i set</option>
+              <option value="">Tutti i set (dai più famosi)</option>
               {elencoSet.dati?.map((s) => (
                 <option key={s.codice} value={s.codice}>
                   {s.nome} ({s.n_carte})
@@ -279,7 +362,7 @@ function Catalogo() {
           <div>
             <Titoletto>Lingua</Titoletto>
             <div className="flex flex-wrap gap-1.5">
-              {["", ...LINGUE].map((l) => (
+              {["", ...lingue].map((l) => (
                 <button
                   key={l || "tutte"}
                   type="button"
@@ -300,9 +383,11 @@ function Catalogo() {
             <Filtro attivo={filtri.conPrezzi} onCambio={(v) => cambia("conPrezzi", v)}>
               Con prezzo
             </Filtro>
-            <Filtro attivo={filtri.conVinted} onCambio={(v) => cambia("conVinted", v)}>
-              Su Vinted
-            </Filtro>
+            {regole.annunci && (
+              <Filtro attivo={filtri.conVinted} onCambio={(v) => cambia("conVinted", v)}>
+                Su Vinted
+              </Filtro>
+            )}
             <Filtro attivo={filtri.sigillati} onCambio={(v) => cambia("sigillati", v)}>
               Sigillati
             </Filtro>
@@ -313,6 +398,12 @@ function Catalogo() {
             )}
           </div>
         </div>
+        {filtri.ordina === "popolari" && (
+          <p className="-mt-2 text-[11px] text-spento">
+            Vendite e visite non sono pubbliche: la fama è una stima, da quante offerte ha una carta
+            su CardTrader e da quanto vale.
+          </p>
+        )}
         {filtri.ordina.startsWith("prezzo") && (
           <p className="-mt-2 text-[11px] text-spento">
             Si ordina per il valore Near Mint più basso tra le lingue (o della lingua scelta): la
@@ -345,6 +436,16 @@ function Catalogo() {
           <button type="button" onClick={azzera} className="font-bold text-testo underline">
             Azzera i filtri
           </button>
+          {q &&
+            altriGiochi.map((g) => (
+              <span key={g.codice}>
+                {" "}
+                oppure{" "}
+                <Link href={percorsoGioco(g.codice, q)} className="font-bold text-testo underline">
+                  cerca in {g.nome}
+                </Link>
+              </span>
+            ))}
         </Avviso>
       )}
 

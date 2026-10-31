@@ -4,6 +4,7 @@ Esempi (nella cartella backend, con Postgres acceso, migrazioni applicate e toke
 
     python -m scripts.importa_catalogo --set op01       # un solo set, per provare
     python -m scripts.importa_catalogo                  # tutti i set di One Piece
+    python -m scripts.importa_catalogo --gioco pokemon  # tutti i set di Pokémon (circa 860)
 
 Si può rilanciare ogni giorno: aggiorna le carte e aggiunge il prezzo del giorno.
 """

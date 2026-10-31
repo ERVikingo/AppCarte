@@ -15,7 +15,7 @@ import statistics
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal
 
-from app.prezzi.riepilogo import CENTESIMO, prezzo_di_mercato
+from app.prezzi.riepilogo import CENTESIMO, prezzo_di_mercato, variante_a_parte
 
 # Società di grading che riconosciamo (maiuscole). "AP" è Authentic Pro, "GRAAD" è olandese.
 SOCIETA_GRADING = ("PSA", "BGS", "CGC", "SGC", "GRAAD", "AP")
@@ -103,9 +103,10 @@ def riepiloga_gradate(offerte: list[dict]) -> EsitoGradate:
         prezzo = offerta.get("price") or {}
         if prezzo.get("currency") != "EUR" or prezzo.get("cents") is None:
             continue
-        lingua = _lingua(offerta.get("properties_hash") or {})
+        proprieta = offerta.get("properties_hash") or {}
+        lingua = _lingua(proprieta)
         grading = leggi_grading(offerta.get("description"))
-        if not lingua:
+        if not lingua or variante_a_parte(proprieta):
             continue
         if grading is None:
             non_riconosciute += 1

@@ -20,8 +20,8 @@ import {
 import {
   CONDIZIONI,
   type DettaglioAcquisto,
-  LINGUE_ACQUISTO,
-  LINGUE_PRINCIPALI,
+  lingueDelGioco,
+  linguePrincipaliDelGioco,
   SOCIETA_GRADING,
   TIPI_SIGILLATO,
   type Ubicazione,
@@ -222,8 +222,10 @@ function Modulo({
 
   const lingue = [
     ...new Set([
-      ...LINGUE_PRINCIPALI,
-      ...carta.prezzi.map((p) => p.lingua).filter((l) => LINGUE_ACQUISTO.includes(l)),
+      ...linguePrincipaliDelGioco(carta.gioco_codice),
+      ...carta.prezzi
+        .map((p) => p.lingua)
+        .filter((l) => lingueDelGioco(carta.gioco_codice).includes(l)),
       lingua,
     ]),
   ];
@@ -660,7 +662,9 @@ function ContenutoNuovo() {
   }
 
   const m = modifica.dati;
-  const preferita = utente?.lingue.find((l) => LINGUE_ACQUISTO.includes(l));
+  const preferita = utente?.lingue.find((l) =>
+    lingueDelGioco(carta.dati?.gioco_codice).includes(l),
+  );
   const iniziale: Iniziale = m
     ? {
         lingua: m.lingua,

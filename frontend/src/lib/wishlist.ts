@@ -17,6 +17,7 @@ export type Desiderio = {
   rarita: string | null;
   versione: string | null;
   set_nome: string;
+  gioco: string;
   lingua: string | null; // null = qualsiasi
   condizione: string | null; // null = Near Mint
   prezzo_target: Importo | null;

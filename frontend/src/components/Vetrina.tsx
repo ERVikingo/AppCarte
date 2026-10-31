@@ -172,7 +172,7 @@ export function Vetrina({ carte }: { carte: CartaInLista[] }) {
 // Secret Rare care ma non assurde: finché non c'è lo scarto degli outlier il prezzo massimo
 // tiene fuori le offerte senza senso.
 const PERCORSO_VETRINA =
-  "/api/carte?rarita=Secret%20Rare&ordina=prezzo_alto&prezzo_max=150&limite=9";
+  "/api/carte?gioco=onepiece&rarita=Secret%20Rare&ordina=prezzo_alto&prezzo_max=150&limite=9";
 
 /** Il pannello "In vetrina" a tutta larghezza, uguale per ospiti e utenti. */
 export function PannelloVetrina({ ordine = 12 }: { ordine?: number }) {

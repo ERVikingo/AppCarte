@@ -17,6 +17,9 @@ from decimal import ROUND_HALF_EVEN, Decimal
 
 CENTESIMO = Decimal("0.01")
 OFFERTE_PER_IL_MERCATO = 3
+# Stanno nelle offerte della stessa carta ma costano altro: una prima edizione del Set Base vale
+# anche 10 volte la normale, una reverse holo di Paldean Fates il doppio. Non fanno il suo prezzo.
+_VARIANTI_A_PARTE = ("first_edition", "pokemon_reverse", "signed", "altered")
 
 
 @dataclass(frozen=True)
@@ -45,10 +48,16 @@ def _lingua(proprieta: dict) -> str | None:
     return next((v for k, v in proprieta.items() if k.endswith("language")), None)
 
 
+def variante_a_parte(proprieta: dict) -> bool:
+    """True se l'offerta è una variante con un altro prezzo (prima edizione, reverse...)."""
+    return any(proprieta.get(chiave) is True for chiave in _VARIANTI_A_PARTE)
+
+
 def riepiloga_offerte(offerte: list[dict]) -> list[RiepilogoPrezzo]:
     """Raggruppa le offerte per lingua e condizione e ne calcola il riepilogo.
 
-    Sono escluse le carte gradate, i bundle (più copie in un'offerta) e i prezzi non in euro.
+    Sono escluse le carte gradate, i bundle (più copie in un'offerta), i prezzi non in euro e le
+    varianti con un altro prezzo (prima edizione, reverse holo, firmate, alterate).
     """
     gruppi: dict[tuple[str, str], list[Decimal]] = {}
     for offerta in offerte:
@@ -59,7 +68,7 @@ def riepiloga_offerte(offerte: list[dict]) -> list[RiepilogoPrezzo]:
             continue
         proprieta = offerta.get("properties_hash") or {}
         lingua = _lingua(proprieta)
-        if not lingua:
+        if not lingua or variante_a_parte(proprieta):
             continue
         chiave = (lingua, proprieta.get("condition") or "")
         gruppi.setdefault(chiave, []).append(Decimal(prezzo["cents"]) / 100)

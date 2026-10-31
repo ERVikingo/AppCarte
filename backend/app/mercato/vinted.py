@@ -34,6 +34,7 @@ from app.db.modelli import (
     TIPO_CARTA,
     Annuncio,
     Carta,
+    Gioco,
     PrezzoGiornaliero,
     RicercaVinted,
     SetCarte,
@@ -57,6 +58,7 @@ from app.mercato.stampe import (
 log = logging.getLogger(__name__)
 
 PIATTAFORMA = "vinted_it"
+GIOCO_ANNUNCI = "onepiece"  # le regole sui titoli conoscono solo i codici di One Piece
 URL_CATALOGO = f"{URL_SITO}/catalog"
 USER_AGENT_ONESTO = "AppCarte-pilota/0.1 (uso privato; progetto personale)"
 MODALITA_VALIDE = ("auto", "onesto", "browser")
@@ -277,6 +279,19 @@ class MemoriaStampe(dict[str, list[Stampa]]):
     indice: IndiceNomi | None = None
 
 
+def nomi_del_gioco(db: Session) -> list[str]:
+    """I nomi delle carte con annunci: "Nami" non deve confondersi con un nome di un altro gioco."""
+    return list(
+        db.scalars(
+            select(Carta.nome)
+            .join(SetCarte, SetCarte.id == Carta.set_id)
+            .join(Gioco, Gioco.id == SetCarte.gioco_id)
+            .where(Carta.tipo == TIPO_CARTA, Gioco.codice == GIOCO_ANNUNCI)
+            .distinct()
+        )
+    )
+
+
 def _stampe_con_codice(db: Session, codice: str, memoria: MemoriaStampe) -> list[Stampa]:
     """Le stampe con quel codice, comprese le versioni con lettera finale (OP01-064b)."""
     if codice not in memoria:
@@ -286,7 +301,12 @@ def _stampe_con_codice(db: Session, codice: str, memoria: MemoriaStampe) -> list
             for c, codice_set, nome_set in db.execute(
                 select(Carta, SetCarte.codice, SetCarte.nome)
                 .join(SetCarte, SetCarte.id == Carta.set_id)
-                .where(Carta.codice.ilike(f"{codice}%"), Carta.tipo == TIPO_CARTA)
+                .join(Gioco, Gioco.id == SetCarte.gioco_id)
+                .where(
+                    Carta.codice.ilike(f"{codice}%"),
+                    Carta.tipo == TIPO_CARTA,
+                    Gioco.codice == GIOCO_ANNUNCI,
+                )
             )
             if modello.match(c.codice)
         ]
@@ -320,9 +340,7 @@ def _abbina(
     # altro personaggio: il codice è probabilmente sbagliato o è un'altra carta
     if scelta.esito in (PRESUNTA, DEDOTTA) and scelta.stampa and scelta.stampa.nome:
         if memoria.indice is None:
-            memoria.indice = IndiceNomi(
-                db.scalars(select(Carta.nome).where(Carta.tipo == TIPO_CARTA).distinct())
-            )
+            memoria.indice = IndiceNomi(nomi_del_gioco(db))
         if memoria.indice.nome_nel_titolo(titolo, scelta.stampa.nome) == ALTRO:
             scelta = Scelta(NOME_DIVERSO, scelta.stampa, scelta.candidate)
     return analisi, scelta
@@ -488,7 +506,12 @@ def codici_del_catalogo(db: Session) -> dict[str, float]:
 
     Il prezzo serve solo a decidere l'ordine: prima le carte che valgono di più.
     """
-    righe = db.execute(select(Carta.id, Carta.codice).where(Carta.tipo == TIPO_CARTA)).all()
+    righe = db.execute(
+        select(Carta.id, Carta.codice)
+        .join(SetCarte, SetCarte.id == Carta.set_id)
+        .join(Gioco, Gioco.id == SetCarte.gioco_id)
+        .where(Carta.tipo == TIPO_CARTA, Gioco.codice == GIOCO_ANNUNCI)
+    ).all()
     prezzi = _prezzi_nm(db, [id_ for id_, _ in righe])
     codici: dict[str, float] = {}
     for id_, codice in righe:
