@@ -26,6 +26,7 @@ from app.api.schemi import (
     RiassuntoVinted,
     VintedPerLingua,
 )
+from app.cache import ricorda
 from app.db.modelli import Annuncio, Carta
 from app.mercato.abbinamento import indizi_versione
 from app.mercato.nomi import ALTRO, GIUSTO, IndiceNomi
@@ -35,6 +36,8 @@ from app.mercato.vinted import nomi_del_gioco
 PIATTAFORMA = "vinted_it"
 PIATTAFORMA_EBAY = "ebay_it"
 MASSIMO_ANNUNCI_MOSTRATI = 30
+# Servono a ogni scheda e sono lenti da leggere, ma cambiano di rado: scansioni e catalogo.
+TTL_DATI_ANNUNCI = 3600
 
 
 def codice_base(codice: str) -> str:
@@ -154,10 +157,14 @@ def dettaglio_vinted(db: Session, carta: Carta, piattaforma: str = PIATTAFORMA) 
             .group_by(Annuncio.scartato_motivo)
         ).all()
     )
-    ultima: datetime | None = db.scalar(
-        select(func.max(Annuncio.ultima_vista)).where(Annuncio.piattaforma == piattaforma)
+    ultima: datetime | None = ricorda(
+        ("ultima_passata", piattaforma),
+        TTL_DATI_ANNUNCI,
+        lambda: db.scalar(
+            select(func.max(Annuncio.ultima_vista)).where(Annuncio.piattaforma == piattaforma)
+        ),
     )
-    indice = IndiceNomi(nomi_del_gioco(db))
+    indice = ricorda("indice_nomi", TTL_DATI_ANNUNCI, lambda: IndiceNomi(nomi_del_gioco(db)))
     mostrati = _ordinati(list(righe), carta.nome, indice)
     return DettaglioVinted(
         codice=codice,

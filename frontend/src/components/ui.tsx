@@ -9,6 +9,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { senzaRimando } from "@/lib/api";
 
 /** Unisce classi CSS saltando quelle vuote. */
 export function classi(...valori: (string | false | null | undefined)[]): string {
@@ -234,10 +235,18 @@ export function ImmagineCarta({
   src,
   alt,
   className,
+  srcSet,
+  sizes,
+  subito = false,
 }: {
   src: string | null;
   alt: string;
   className?: string;
+  /** Le misure disponibili, con `sizes` quanto è larga sullo schermo: il browser sceglie. */
+  srcSet?: string;
+  sizes?: string;
+  /** Per le prime carte della pagina: si scaricano prima di tutto il resto. */
+  subito?: boolean;
 }) {
   const [caricata, setCaricata] = useState(false);
   return (
@@ -251,9 +260,13 @@ export function ImmagineCarta({
       {src && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={src}
+          src={senzaRimando(src)}
+          srcSet={srcSet}
+          sizes={sizes}
           alt={alt}
-          loading="lazy"
+          loading={subito ? "eager" : "lazy"}
+          fetchPriority={subito ? "high" : undefined}
+          decoding="async"
           draggable={false}
           onLoad={() => setCaricata(true)}
           ref={(img) => {
@@ -261,8 +274,8 @@ export function ImmagineCarta({
             if (img?.complete && img.naturalWidth > 0) setCaricata(true);
           }}
           className={classi(
-            "h-full w-full object-cover transition duration-500",
-            caricata ? "scale-100 opacity-100" : "scale-105 opacity-0",
+            "h-full w-full object-cover transition-opacity duration-200",
+            caricata ? "opacity-100" : "opacity-0",
           )}
         />
       )}

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Geist, Geist_Mono, Permanent_Marker } from "next/font/google";
+import { API_URL } from "@/lib/api";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -10,6 +11,7 @@ const geistSans = Geist({
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  preload: false,
 });
 
 // Titoli e numeri grandi: font variabile, lo usiamo stretto e pesantissimo (classe .titolo).
@@ -24,6 +26,7 @@ const marker = Permanent_Marker({
   variable: "--font-marker",
   subsets: ["latin"],
   weight: "400",
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -50,6 +53,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA }} />
+        {/* La connessione è già aperta quando partono le prime richieste di dati e immagini. */}
+        <link rel="preconnect" href={API_URL} crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://www.cardtrader.com" />
       </head>
       <body className="min-h-full">{children}</body>
     </html>

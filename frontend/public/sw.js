@@ -2,8 +2,9 @@
 // 1. Mostra le notifiche push degli avvisi di prezzo, anche ad app chiusa. Il backend
 //    (app/notifiche/push.py) manda JSON: { titolo, testo, url, tag }.
 // 2. Modalità fiera senza rete: tiene una copia della pagina /fiera, del codice del sito e delle
-//    immagini delle carte. Sempre prima la rete (così non si vede mai una versione vecchia del
-//    sito), la copia solo quando la rete non c'è. I dati della lista li tiene la pagina stessa
+//    immagini delle carte. Le pagine prima dalla rete (così non si vede mai una versione vecchia
+//    del sito), la copia solo quando la rete non c'è. Il codice compilato e le immagini non cambiano
+//    mai a parità di indirizzo: prima la copia. I dati della lista li tiene la pagina stessa
 //    (localStorage, vedi src/lib/fiera.ts); le API del backend qui non passano.
 
 const PAGINE = "carte-pagine-v1";
@@ -12,6 +13,8 @@ const IMMAGINI = "carte-immagini-v1";
 const CACHE_ATTIVE = [PAGINE, STATICI, IMMAGINI];
 const MAX_STATICI = 300;
 const MAX_IMMAGINI = 400;
+// Controllare quante copie ci sono costa: lo si fa una volta ogni tanto.
+const SALVATAGGI_TRA_POTATURE = 25;
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (evento) =>
@@ -33,33 +36,50 @@ async function pota(nome, massimo) {
   }
 }
 
+const salvataggi = {};
+
+/**
+ * Tiene una copia senza far aspettare la pagina: la risposta le arriva mentre si scarica. Un errore
+ * qui (per esempio lo spazio finito) toglie solo la copia, non quello che la pagina ha chiesto.
+ */
+function salvaDietro(evento, nomeCache, richiesta, risposta, massimo) {
+  evento.waitUntil(
+    (async () => {
+      const cache = await caches.open(nomeCache);
+      await cache.put(richiesta, risposta);
+      salvataggi[nomeCache] = (salvataggi[nomeCache] ?? 0) + 1;
+      if (massimo && salvataggi[nomeCache] % SALVATAGGI_TRA_POTATURE === 0) {
+        await pota(nomeCache, massimo);
+      }
+    })().catch(() => null),
+  );
+}
+
 /** Prima la rete; se risponde si aggiorna la copia, se non c'è si usa la copia. */
-async function primaLaRete(richiesta, nomeCache, massimo) {
-  const cache = await caches.open(nomeCache);
+async function primaLaRete(evento, nomeCache, massimo) {
+  const richiesta = evento.request;
   try {
     const risposta = await fetch(richiesta);
-    if (risposta.ok) {
-      await cache.put(richiesta, risposta.clone());
-      if (massimo) pota(nomeCache, massimo);
-    }
+    if (risposta.ok) salvaDietro(evento, nomeCache, richiesta, risposta.clone(), massimo);
     return risposta;
   } catch (errore) {
+    const cache = await caches.open(nomeCache);
     const copia = await cache.match(richiesta, { ignoreVary: true });
     if (copia) return copia;
     throw errore;
   }
 }
 
-/** Immagini delle carte: non cambiano mai, quindi prima la copia. */
-async function primaLaCopia(richiesta) {
-  const cache = await caches.open(IMMAGINI);
+/** Per ciò che a parità di indirizzo non cambia mai: prima la copia. */
+async function primaLaCopia(evento, nomeCache, massimo) {
+  const richiesta = evento.request;
+  const cache = await caches.open(nomeCache);
   const copia = await cache.match(richiesta);
   if (copia) return copia;
   const risposta = await fetch(richiesta);
   // Le immagini di CardTrader arrivano "opache" (altro sito): si possono tenere lo stesso.
   if (risposta.ok || risposta.type === "opaque") {
-    await cache.put(richiesta, risposta.clone());
-    pota(IMMAGINI, MAX_IMMAGINI);
+    salvaDietro(evento, nomeCache, richiesta, risposta.clone(), massimo);
   }
   return risposta;
 }
@@ -78,7 +98,7 @@ self.addEventListener("fetch", (evento) => {
     evento.respondWith(
       (async () => {
         try {
-          return paginaFiera(url) ? await primaLaRete(richiesta, PAGINE) : await fetch(richiesta);
+          return paginaFiera(url) ? await primaLaRete(evento, PAGINE) : await fetch(richiesta);
         } catch (errore) {
           // Senza rete qualsiasi pagina porta alla fiera, se è già stata aperta una volta.
           const fiera = await (await caches.open(PAGINE)).match("/fiera", { ignoreSearch: true });
@@ -91,19 +111,22 @@ self.addEventListener("fetch", (evento) => {
   }
 
   if (url.origin === self.location.origin) {
-    if (
+    // In sviluppo il codice cambia senza cambiare indirizzo.
+    if (url.pathname.startsWith("/_next/static/") && url.hostname !== "localhost") {
+      evento.respondWith(primaLaCopia(evento, STATICI, MAX_STATICI));
+    } else if (
       url.pathname.startsWith("/_next/static/") ||
       url.pathname.startsWith("/icone/") ||
       url.pathname === "/manifest.webmanifest" ||
       url.pathname === "/icon.svg"
     ) {
-      evento.respondWith(primaLaRete(richiesta, STATICI, MAX_STATICI));
+      evento.respondWith(primaLaRete(evento, STATICI, MAX_STATICI));
     }
     return;
   }
 
   if (richiesta.destination === "image" && url.hostname.endsWith("cardtrader.com")) {
-    evento.respondWith(primaLaCopia(richiesta));
+    evento.respondWith(primaLaCopia(evento, IMMAGINI, MAX_IMMAGINI));
   }
 });
 

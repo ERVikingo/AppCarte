@@ -118,7 +118,7 @@ function NavLaterale({ percorso }: { percorso: string }) {
 /** Barra in basso (telefono): Home, Cerca, Portafoglio. */
 function NavMobile({ percorso }: { percorso: string }) {
   return (
-    <nav className="fixed inset-x-3 bottom-3 z-30 flex justify-around rounded-2xl border border-linea bg-superficie/95 p-1.5 backdrop-blur lg:hidden">
+    <nav className="fixed inset-x-3 bottom-3 z-30 flex justify-around rounded-2xl border border-linea bg-superficie p-1.5 lg:hidden">
       {VOCI.filter((v) => !v.presto && !v.soloPc).map((v) => {
         const Ico = v.icona;
         const acceso = attiva(percorso, v.href);
@@ -194,7 +194,7 @@ export function Guscio({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-linea bg-fondo/80 px-4 py-3 backdrop-blur lg:px-8">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-linea bg-fondo px-4 py-3 lg:px-8">
           <div className="lg:hidden">
             <Logo />
           </div>
