@@ -3,6 +3,10 @@
 Ogni esecuzione scrive il prezzo del giorno di ogni carta, quindi eseguita ogni giorno costruisce
 lo storico per i grafici. È sicuro lanciarla più volte nello stesso giorno: non duplica nulla.
 
+Per i giochi con lo storico ridotto (STORICO_RIDOTTO, di default Pokémon: un giorno di prezzi
+pesa decine di MB) dopo l'import si tiene solo l'ultimo giorno di ogni carta, più lo storico Near
+Mint delle carte che qualcuno ha in portafoglio o in wishlist.
+
 Per non sovrapporre due esecuzioni (per esempio un lancio a mano mentre gira quello notturno)
 prende un blocco su Redis. I set andati in errore vengono ritentati una volta alla fine.
 """
@@ -15,10 +19,19 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import date
 
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, delete, func, not_, select, union
+from sqlalchemy.orm import Session, aliased
 
 from app.cache import CacheRedis
 from app.cardtrader.client import ClientCardTrader, ErroreCardTrader
+from app.db.modelli import (
+    Carta,
+    DesiderioWishlist,
+    Gioco,
+    PosizionePortafoglio,
+    PrezzoGiornaliero,
+    SetCarte,
+)
 from app.db.sessione import nuova_sessione
 from app.importazione.cardtrader import importa_gioco
 
@@ -26,6 +39,7 @@ log = logging.getLogger(__name__)
 
 # Dopo questo tempo un blocco rimasto per un processo morto si libera da solo.
 DURATA_MASSIMA_BLOCCO = 6 * 3600
+CONDIZIONE_STORICO = "NM"
 
 
 @dataclass
@@ -34,6 +48,7 @@ class EsitoLavoro:
     set_importati: int = 0
     carte_nuove: int = 0
     prezzi: int = 0
+    prezzi_tolti: int = 0  # storico ridotto
     errori: dict[str, str] = field(default_factory=dict)  # "gioco/set" -> motivo
 
     @property
@@ -48,6 +63,7 @@ def esegui_import_giornaliero(
     crea_sessione: Callable[[], AbstractContextManager[Session]] = nuova_sessione,
     cache: CacheRedis | None = None,
     oggi: date | None = None,
+    storico_ridotto: tuple[str, ...] = (),
     pausa_prima_di_riprovare: float = 60.0,
     attendi: Callable[[float], None] = time.sleep,
 ) -> EsitoLavoro:
@@ -87,11 +103,19 @@ def esegui_import_giornaliero(
                     else:
                         _somma(esito, riuscito)
 
+                codice = _codice_gioco_nel_db(db, gioco)
+                if codice in storico_ridotto:
+                    tolti = riduci_storico(db, codice)
+                    esito.prezzi_tolti += tolti
+                    log.info("Storico ridotto di '%s': tolte %s righe di prezzo", codice, tolti)
+
         log.info(
-            "Import giornaliero finito: %s set, %s carte nuove, %s prezzi, %s set in errore",
+            "Import giornaliero finito: %s set, %s carte nuove, %s prezzi (%s tolti), "
+            "%s set in errore",
             esito.set_importati,
             esito.carte_nuove,
             esito.prezzi,
+            esito.prezzi_tolti,
             len(esito.errori),
         )
         return esito
@@ -102,6 +126,57 @@ def _somma(esito: EsitoLavoro, risultato) -> None:
         esito.set_importati += 1
         esito.carte_nuove += s.carte_nuove
         esito.prezzi += s.prezzi_nuovi + s.prezzi_aggiornati
+
+
+def _codice_gioco_nel_db(db: Session, nome: str) -> str:
+    """ "one piece" (come lo chiama CardTrader) -> "onepiece" (il nostro codice), se c'è."""
+    compatto = nome.replace(" ", "").replace("é", "e").lower()
+    for codice in db.scalars(select(Gioco.codice)):
+        if codice.replace(" ", "").lower() == compatto:
+            return codice
+    return compatto
+
+
+def riduci_storico(db: Session, codice_gioco: str) -> int:
+    """Toglie i prezzi dei giorni passati di un gioco: di ogni carta resta il suo ultimo giorno
+    (anche se oggi il suo set è andato in errore) e, per le carte in un portafoglio o in una
+    wishlist, lo storico Near Mint che fa il loro grafico. Restituisce le righe tolte."""
+    carte_del_gioco = (
+        select(Carta.id)
+        .join(SetCarte, SetCarte.id == Carta.set_id)
+        .join(Gioco, Gioco.id == SetCarte.gioco_id)
+        .where(Gioco.codice == codice_gioco)
+    )
+    usate = union(select(PosizionePortafoglio.carta_id), select(DesiderioWishlist.carta_id))
+    altro = aliased(PrezzoGiornaliero)
+    ultimo_della_carta = (
+        select(func.max(altro.data))
+        .where(altro.carta_id == PrezzoGiornaliero.carta_id)
+        .scalar_subquery()
+    )
+    risultato = db.execute(
+        delete(PrezzoGiornaliero)
+        .where(
+            PrezzoGiornaliero.carta_id.in_(carte_del_gioco),
+            PrezzoGiornaliero.data < ultimo_della_carta,
+            not_(
+                and_(
+                    PrezzoGiornaliero.condizione == CONDIZIONE_STORICO,
+                    PrezzoGiornaliero.carta_id.in_(usate),
+                )
+            ),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    return risultato.rowcount or 0
+
+
+def storico_ridotto_da_ambiente() -> tuple[str, ...]:
+    """Giochi con lo storico ridotto: STORICO_RIDOTTO, codici separati da virgola (default
+    pokemon). Vuoto = storico completo per tutti."""
+    valore = os.environ.get("STORICO_RIDOTTO", "pokemon")
+    return tuple(g.strip().lower() for g in valore.split(",") if g.strip())
 
 
 def giochi_da_ambiente() -> list[str]:
@@ -117,4 +192,5 @@ def esegui_da_ambiente() -> EsitoLavoro:
         giochi_da_ambiente(),
         crea_client=lambda: ClientCardTrader(cache=cache),
         cache=cache,
+        storico_ridotto=storico_ridotto_da_ambiente(),
     )

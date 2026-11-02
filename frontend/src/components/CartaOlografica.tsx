@@ -1,14 +1,55 @@
 "use client";
 
-// Immagine della carta che si inclina seguendo il puntatore (mouse o dito), con un riflesso
-// olografico.
+// Immagine della carta che si inclina, con un riflesso olografico. Col mouse segue il puntatore;
+// sul telefono segue il telefono stesso (giroscopio), così il dito resta libero di scorrere la
+// pagina anche partendo dalla carta.
 // Lo stato non passa da React: si scrivono variabili CSS sugli elementi, così niente ridisegni.
 //
 // Il mouse si legge su un contenitore che NON si muove: se lo si misurasse sulla carta inclinata,
 // la sua forma cambierebbe a ogni movimento e l'effetto tremerebbe, e ai bordi la carta
 // "scapperebbe" da sotto il cursore accendendo e spegnendo il riflesso di continuo.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { senzaRimando } from "@/lib/api";
+
+// Di quanti gradi va inclinato il telefono, rispetto a come lo si tiene, per l'inclinazione massima.
+const GRADI_PIENI = 25;
+// Quanto in fretta "come lo si tiene" segue il telefono (per evento, circa 60 al secondo): la carta
+// risponde ai movimenti e, se il telefono resta fermo inclinato, torna piano dritta.
+const ADATTAMENTO = 0.01;
+
+type DeviceOrientationConPermesso = typeof DeviceOrientationEvent & {
+  requestPermission?: () => Promise<"granted" | "denied">;
+};
+
+function conGiroscopio(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    "DeviceOrientationEvent" in window &&
+    window.matchMedia("(pointer: coarse)").matches &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+/** Su iPhone il giroscopio va chiesto con un tocco; altrove si legge e basta. */
+function chiedePermesso(): boolean {
+  return (
+    conGiroscopio() &&
+    typeof (DeviceOrientationEvent as DeviceOrientationConPermesso).requestPermission === "function"
+  );
+}
+
+const nessunaIscrizione = () => () => {};
+
+/** Inclinazione del telefono come (destra-sinistra, avanti-indietro), qualunque sia il verso. */
+function inclinazione(e: DeviceOrientationEvent): [number, number] | null {
+  if (e.beta === null || e.gamma === null) return null;
+  const verso = screen.orientation?.angle ?? 0;
+  if (verso === 90) return [e.beta, -e.gamma];
+  if (verso === 270 || verso === -90) return [-e.beta, e.gamma];
+  if (verso === 180) return [-e.gamma, -e.beta];
+  return [e.gamma, e.beta];
+}
 
 /**
  * `src` è l'immagine grande (pesa qualche centinaio di KB): finché non arriva si vede
@@ -28,12 +69,13 @@ export function CartaOlografica({
   const riflesso = useRef<HTMLDivElement>(null);
   const fotogramma = useRef(0);
   const [caricata, setCaricata] = useState(false);
+  const serveTocco = useSyncExternalStore(nessunaIscrizione, chiedePermesso, () => false);
+  // Il giroscopio manda dati: su iPhone solo dopo il permesso, altrove subito.
+  const [arriva, setArriva] = useState(false);
+  const giroscopioAcceso = useSyncExternalStore(nessunaIscrizione, conGiroscopio, () => false);
 
-  function muovi(evento: React.PointerEvent<HTMLDivElement>) {
-    if (!area.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const r = area.current.getBoundingClientRect();
-    const x = Math.min(Math.max((evento.clientX - r.left) / r.width, 0), 1);
-    const y = Math.min(Math.max((evento.clientY - r.top) / r.height, 0), 1);
+  /** x e y da 0 a 1: dove sta la luce. La carta si inclina verso di lì. */
+  function inclina(x: number, y: number) {
     // Al massimo un aggiornamento per fotogramma.
     cancelAnimationFrame(fotogramma.current);
     fotogramma.current = requestAnimationFrame(() => {
@@ -47,76 +89,122 @@ export function CartaOlografica({
     });
   }
 
-  function lascia() {
+  useEffect(() => {
+    if (!giroscopioAcceso) return;
+    let riposo: [number, number] | null = null;
+    function ascolta(e: DeviceOrientationEvent) {
+      const ora = inclinazione(e);
+      if (!ora) return;
+      if (riposo === null) setArriva(true);
+      riposo ??= ora;
+      riposo = [
+        riposo[0] + (ora[0] - riposo[0]) * ADATTAMENTO,
+        riposo[1] + (ora[1] - riposo[1]) * ADATTAMENTO,
+      ];
+      const dx = Math.min(Math.max((ora[0] - riposo[0]) / GRADI_PIENI, -1), 1);
+      const dy = Math.min(Math.max((ora[1] - riposo[1]) / GRADI_PIENI, -1), 1);
+      inclina(0.5 + dx / 2, 0.5 + dy / 2);
+    }
+    window.addEventListener("deviceorientation", ascolta);
+    return () => {
+      window.removeEventListener("deviceorientation", ascolta);
+      cancelAnimationFrame(fotogramma.current);
+    };
+  }, [giroscopioAcceso]);
+
+  async function attivaGiroscopio() {
+    if (!serveTocco || arriva) return;
+    const richiesta = (DeviceOrientationEvent as DeviceOrientationConPermesso).requestPermission;
+    try {
+      await richiesta?.();
+    } catch {
+      // Negato o chiesto fuori da un tocco: la carta resta ferma.
+    }
+  }
+
+  function muovi(evento: React.PointerEvent<HTMLDivElement>) {
+    // Il dito scorre la pagina: sul telefono la carta segue il giroscopio.
+    if (evento.pointerType === "touch") return;
+    if (!area.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const r = area.current.getBoundingClientRect();
+    const x = Math.min(Math.max((evento.clientX - r.left) / r.width, 0), 1);
+    const y = Math.min(Math.max((evento.clientY - r.top) / r.height, 0), 1);
+    inclina(x, y);
+  }
+
+  function lascia(evento: React.PointerEvent<HTMLDivElement>) {
+    if (evento.pointerType === "touch") return;
     cancelAnimationFrame(fotogramma.current);
     if (carta.current) carta.current.style.transform = "";
     if (riflesso.current) riflesso.current.style.opacity = "0";
   }
 
   return (
-    // Sul telefono il dito sulla carta muove il riflesso invece di scorrere la pagina
-    // (touch-action: none); la pagina si scorre dai margini ai lati della carta.
-    <div
-      ref={area}
-      onPointerDown={muovi}
-      onPointerMove={muovi}
-      onPointerLeave={lascia}
-      onPointerCancel={lascia}
-      className="touch-none [perspective:1200px]"
-    >
-      {/* All'arrivo la carta "gira" come se la stessi sfilando dal mazzo. */}
-      <div className="gira">
-        <div
-          ref={carta}
-          className="relative w-full transition-transform duration-300 ease-out will-change-transform"
-        >
-          {src ? (
-            <>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={anteprima ?? src}
-                alt={alt}
-                draggable={false}
-                className="block aspect-[868/1212] w-full select-none rounded-[4.5%/3.2%] object-cover shadow-[0_30px_60px_-15px_rgb(0_0_0/0.7)]"
-              />
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={src}
-                alt=""
-                aria-hidden
-                draggable={false}
-                onLoad={() => setCaricata(true)}
-                className={`absolute inset-0 h-full w-full select-none rounded-[4.5%/3.2%] object-cover transition-opacity duration-500 ${caricata ? "opacity-100" : "opacity-0"}`}
-              />
-            </>
-          ) : (
-            <div className="aspect-[5/7] w-full rounded-2xl bg-superficie-3" />
-          )}
-          {/* Riflesso: una fascia arcobaleno che scorre col mouse più un punto di luce. */}
+    <div>
+      <div
+        ref={area}
+        onPointerMove={muovi}
+        onPointerLeave={lascia}
+        onClick={attivaGiroscopio}
+        className="[perspective:1200px]"
+      >
+        {/* All'arrivo la carta "gira" come se la stessi sfilando dal mazzo. */}
+        <div className="gira">
           <div
-            ref={riflesso}
-            aria-hidden
-            className="pointer-events-none absolute inset-0 overflow-hidden rounded-[4.5%/3.2%] opacity-0 transition-opacity duration-300"
+            ref={carta}
+            className="relative w-full transition-transform duration-300 ease-out will-change-transform"
           >
+            {src ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={anteprima ? senzaRimando(anteprima) : src}
+                  alt={alt}
+                  draggable={false}
+                  className="block aspect-[868/1212] w-full select-none rounded-[4.5%/3.2%] object-cover shadow-[0_30px_60px_-15px_rgb(0_0_0/0.7)]"
+                />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={src}
+                  alt=""
+                  aria-hidden
+                  draggable={false}
+                  onLoad={() => setCaricata(true)}
+                  className={`absolute inset-0 h-full w-full select-none rounded-[4.5%/3.2%] object-cover transition-opacity duration-500 ${caricata ? "opacity-100" : "opacity-0"}`}
+                />
+              </>
+            ) : (
+              <div className="aspect-[5/7] w-full rounded-2xl bg-superficie-3" />
+            )}
+            {/* Riflesso: una fascia arcobaleno che scorre col movimento più un punto di luce. */}
             <div
-              className="absolute inset-0 opacity-35 mix-blend-color-dodge"
-              style={{
-                background:
-                  "linear-gradient(115deg, transparent 22%, #ff9ee5 38%, #8fd8ff 50%, #c8ff2e 62%, transparent 78%)",
-                backgroundSize: "250% 250%",
-                backgroundPosition: "var(--px, 50%) var(--py, 50%)",
-              }}
-            />
-            <div
-              className="absolute inset-0 mix-blend-soft-light"
-              style={{
-                background:
-                  "radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgb(255 255 255 / 0.8), transparent 50%)",
-              }}
-            />
+              ref={riflesso}
+              aria-hidden
+              className="pointer-events-none absolute inset-0 overflow-hidden rounded-[4.5%/3.2%] opacity-0 transition-opacity duration-300"
+            >
+              <div
+                className="absolute inset-0 opacity-35 mix-blend-color-dodge"
+                style={{
+                  background:
+                    "linear-gradient(115deg, transparent 22%, #ff9ee5 38%, #8fd8ff 50%, #c8ff2e 62%, transparent 78%)",
+                  backgroundSize: "250% 250%",
+                  backgroundPosition: "var(--px, 50%) var(--py, 50%)",
+                }}
+              />
+              <div
+                className="absolute inset-0 mix-blend-soft-light"
+                style={{
+                  background:
+                    "radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgb(255 255 255 / 0.8), transparent 50%)",
+                }}
+              />
+            </div>
           </div>
         </div>
       </div>
+      {serveTocco && !arriva && (
+        <p className="mt-3 text-center text-xs text-spento">Tocca la carta e inclina il telefono</p>
+      )}
     </div>
   );
 }

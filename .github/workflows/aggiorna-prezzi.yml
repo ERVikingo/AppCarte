@@ -1,11 +1,13 @@
 name: Aggiorna prezzi
 
-# Ogni notte scarica da CardTrader catalogo e prezzi del giorno nel database di PRODUZIONE e poi
-# manda gli avvisi di prezzo della wishlist. Si può lanciare anche a mano da Actions > Run workflow.
+# Il lunedì e il giovedì notte scarica da CardTrader catalogo e prezzi del giorno di One Piece e
+# Pokémon nel database di PRODUZIONE e poi manda gli avvisi di prezzo della wishlist. Due volte a
+# settimana e non ogni giorno per lo spazio del piano gratuito di Supabase (500 MB): un giorno di
+# prezzi Pokémon pesa circa 68 MB. Si può lanciare anche a mano da Actions > Run workflow.
 on:
   schedule:
     # 02:30 UTC = 03:30 (inverno) o 04:30 (estate) in Italia. GitHub può ritardare di qualche minuto.
-    - cron: "30 2 * * *"
+    - cron: "30 2 * * 1,4"
   workflow_dispatch:
 
 # Mai due aggiornamenti insieme.
@@ -16,7 +18,8 @@ concurrency:
 jobs:
   prezzi:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Pokémon da solo sono circa 860 set: un quarto d'ora abbondante.
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: backend
@@ -37,7 +40,10 @@ jobs:
           ENVIRONMENT: production
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CARDTRADER_TOKEN: ${{ secrets.CARDTRADER_TOKEN }}
-          IMPORT_GIOCHI: one piece
+          IMPORT_GIOCHI: one piece, pokemon
+          # Dei giorni passati di Pokémon resta solo lo storico Near Mint delle carte in
+          # portafoglio o in wishlist (vedi app/lavori/import_giornaliero.py).
+          STORICO_RIDOTTO: pokemon
           # Servono solo agli avvisi di prezzo (email e notifiche push).
           APP_URL: ${{ secrets.APP_URL }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
