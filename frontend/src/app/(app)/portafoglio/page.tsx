@@ -3,18 +3,17 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { IconaPiu } from "@/components/icone";
+import { IconaCerca, IconaChiudi, IconaPiu } from "@/components/icone";
 import {
+  CartaPortafoglio,
   ErroreConRiprova,
   IllustrazioneCarte,
-  RigaPosizione,
+  PiuPreziose,
   SoloConAccesso,
-  TesseraPosizione,
   ordine,
   useSoldiConSegno,
 } from "@/components/portafoglio";
-import { StrumentiPortafoglio } from "@/components/strumenti-csv";
-import { Filtro, Pannello, Segnaposto, Selettore, classi } from "@/components/ui";
+import { Campo, Filtro, Pannello, Segnaposto, Selettore, classi } from "@/components/ui";
 import { RigaVendita } from "@/components/vendite";
 import {
   type RigaPortafoglio,
@@ -136,7 +135,7 @@ function Conferma({ riga }: { riga: RigaPortafoglio }) {
   );
 }
 
-function Vuoto({ onImportato }: { onImportato: () => void }) {
+function Vuoto() {
   return (
     <>
       <Pannello className="quadretti entra py-12 text-center" style={ordine(1)}>
@@ -153,28 +152,106 @@ function Vuoto({ onImportato }: { onImportato: () => void }) {
           <IconaPiu className="h-4 w-4" /> Aggiungi una carta
         </Link>
       </Pannello>
-      <div className="mt-5">
-        <StrumentiPortafoglio onImportato={onImportato} />
-      </div>
     </>
   );
 }
 
-function Riquadro({
-  etichetta,
-  valore,
-  classe,
-}: {
-  etichetta: string;
-  valore: string;
-  classe?: string;
-}) {
+/** Senza accenti e in minuscolo, per cercare "pokemon" e trovare "Pokémon". */
+function normalizza(testo: string): string {
+  return testo
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+/** Una barra orizzontale del riepilogo: quanto vale e quanto hai speso, sulla stessa scala. */
+function Barra({ etichetta, quota, classe }: { etichetta: string; quota: number; classe: string }) {
   return (
-    <div className={classi("rounded-2xl border border-linea bg-superficie p-3.5 sm:p-5", classe)}>
-      <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-tenue">
+    <div className="flex items-center gap-3">
+      <span className="w-12 shrink-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-tenue">
         {etichetta}
+      </span>
+      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-superficie-2">
+        <div
+          className={classi("h-full rounded-full transition-[width] duration-700 ease-out", classe)}
+          style={{ width: `${Math.max(2, Math.min(100, quota * 100))}%` }}
+        />
       </div>
-      <div className="cifre titolo mt-1.5 truncate text-xl sm:text-3xl">{valore}</div>
+    </div>
+  );
+}
+
+/** In alto: quanto vale la collezione, quanto hai speso finora e quanto ci guadagni. */
+function QuadroCollezione({
+  valore,
+  costo,
+  profitto,
+  percento,
+  eVendite,
+}: {
+  valore: number;
+  costo: number;
+  profitto: number;
+  percento: number | null;
+  eVendite: boolean;
+}) {
+  const soldi = useSoldi();
+  const segnato = useSoldiConSegno();
+  const massimo = Math.max(valore, costo, 1);
+  const su = profitto >= 0;
+  return (
+    <div
+      className="entra grid gap-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"
+      style={ordine(1)}
+    >
+      <div className="quadretti rounded-pannello border border-linea bg-superficie p-5">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue">
+          {eVendite ? "Incassato dalle vendite" : "Valore della collezione"}
+        </div>
+        <div className="cifre titolo mt-2 truncate text-5xl sm:text-6xl">{soldi(valore)}</div>
+        <div className="mt-5 space-y-2">
+          <Barra
+            etichetta={eVendite ? "Incasso" : "Vale"}
+            quota={valore / massimo}
+            classe="bg-brand"
+          />
+          <Barra etichetta="Speso" quota={costo / massimo} classe="bg-tenue" />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-1">
+        <div className="rounded-pannello border border-linea bg-superficie p-4 sm:p-5">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue">
+            {eVendite ? "Costo delle copie vendute" : "Speso finora"}
+          </div>
+          <div className="cifre titolo mt-1.5 truncate text-2xl sm:text-3xl">{soldi(costo)}</div>
+        </div>
+        <div
+          className={classi(
+            "rounded-pannello border p-4 sm:p-5",
+            su ? "border-su/30 bg-su-tenue" : "border-giu/30 bg-giu-tenue",
+          )}
+        >
+          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue">
+            {eVendite ? "Guadagno realizzato" : su ? "Sei in guadagno" : "Sei in perdita"}
+          </div>
+          <div
+            className={classi(
+              "cifre titolo mt-1.5 truncate text-2xl sm:text-3xl",
+              su ? "text-su" : "text-giu",
+            )}
+          >
+            {segnato(profitto)}
+          </div>
+          {percento !== null && (
+            <div className={classi("cifre mt-1 text-xs font-bold", su ? "text-su" : "text-giu")}>
+              {su ? "↗" : "↘"} {percento >= 0 ? "+" : "−"}
+              {Math.abs(percento).toLocaleString("it-IT", { maximumFractionDigits: 1 })}% su quanto
+              hai speso
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -183,18 +260,16 @@ function Elenco({
   riepilogo,
   aggiunta,
   vista,
-  onImportato,
 }: {
   riepilogo: Riepilogo;
   aggiunta: number | null;
   vista: Vista;
-  onImportato: () => void;
 }) {
   const soldi = useSoldi();
-  const segnato = useSoldiConSegno();
   const adesso = useAdesso();
   const router = useRouter();
   const [come, setCome] = useState<Ordinamento>("valore");
+  const [testo, setTesto] = useState("");
   const venditeDati = useDatiUtente<RiepilogoVendite>("/api/portafoglio/vendite").dati;
   const eVendite = vista === "vendite";
 
@@ -212,10 +287,15 @@ function Elenco({
     : posizioni;
   const nuova = idUltimaAggiunta(riepilogo.righe, adesso);
   const appenaAggiunta = riepilogo.righe.find((r) => r.posizione_id === aggiunta);
-  const righe = ordina(nelleViste, come);
+  const cerca = normalizza(testo);
+  const righe = ordina(
+    nelleViste.filter(
+      (r) => !cerca || normalizza(`${r.nome} ${r.codice} ${r.set_nome ?? ""}`).includes(cerca),
+    ),
+    come,
+  );
   const senzaPrezzo = nelleViste.filter((r) => r.valore === null);
   const costoSenzaPrezzo = senzaPrezzo.reduce((somma, r) => somma + numero(r.costo), 0);
-  const aGriglia = vista === "gradate" || vista === "sigillati";
 
   function vaiA(nuovaVista: Vista) {
     router.replace(nuovaVista === "tutto" ? "/portafoglio" : `/portafoglio?vista=${nuovaVista}`, {
@@ -226,67 +306,94 @@ function Elenco({
   return (
     <>
       {appenaAggiunta && <Conferma riga={appenaAggiunta} />}
-      <h1 className="entra titolo mb-5 text-5xl uppercase sm:text-7xl">Portafoglio</h1>
-      <StrumentiPortafoglio onImportato={onImportato} />
-
-      <div className="entra grid grid-cols-3 gap-2 sm:gap-3" style={ordine(1)}>
-        <Riquadro etichetta={eVendite ? "Incassato" : "Valore"} valore={soldi(valore)} />
-        <Riquadro etichetta="Costo" valore={soldi(costo)} />
-        <Riquadro
-          etichetta={eVendite ? "Realizzato" : profitto < 0 ? "Perdita" : "Guadagno"}
-          valore={segnato(profitto)}
-          classe={profitto >= 0 ? "[&_.cifre]:text-su" : "[&_.cifre]:text-giu"}
-        />
+      <div className="entra mb-5 flex flex-wrap items-end justify-between gap-3">
+        <h1 className="titolo text-5xl uppercase sm:text-7xl">Portafoglio</h1>
+        <Link
+          href="/portafoglio/nuovo"
+          className="flex items-center gap-2 rounded-full border-2 border-ombra bg-brand px-5 py-2.5 text-sm font-extrabold text-su-brand shadow-[3px_3px_0_0_var(--ombra)] transition hover:-translate-y-0.5"
+        >
+          <IconaPiu className="h-4 w-4" /> Aggiungi
+        </Link>
       </div>
-      {percento !== null && (
-        <p className="mt-2 text-right text-[11px] text-spento">
-          {percento >= 0 ? "+" : ""}
-          {percento.toLocaleString("it-IT", { maximumFractionDigits: 1 })}%{" "}
-          {eVendite ? "sul costo delle copie vendute" : "sul costo di ciò che ha un prezzo"}
-        </p>
-      )}
 
-      <div
-        className="entra mt-5 flex flex-wrap items-center gap-1.5 sm:gap-2"
-        style={ordine(2)}
-        role="group"
-        aria-label="Vista del portafoglio"
-      >
-        {VISTE.map((v) => {
-          const quante =
-            v.chiave === "vendite"
-              ? (venditeDati?.n_vendite ?? 0)
-              : riepilogo.righe.filter((r) => inVista(r, v.chiave)).length;
-          return (
-            <Filtro key={v.chiave} attivo={vista === v.chiave} onCambio={() => vaiA(v.chiave)}>
-              {v.testo} · {quante}
-            </Filtro>
-          );
-        })}
-        {!eVendite && (
-          <Selettore
-            aria-label="Ordina"
-            value={come}
-            onChange={(e) => setCome(e.target.value as Ordinamento)}
-            className="ml-auto px-3 py-1.5 text-xs font-bold"
-          >
-            {Object.entries(ORDINAMENTI).map(([valore, o]) => (
-              <option key={valore} value={valore}>
-                {o.testo}
-              </option>
-            ))}
-          </Selettore>
-        )}
-      </div>
+      <QuadroCollezione
+        valore={valore}
+        costo={costo}
+        profitto={profitto}
+        percento={percento}
+        eVendite={eVendite}
+      />
 
       {senzaPrezzo.length > 0 && !eVendite && (
-        <p className="mt-3 text-xs text-tenue">
+        <p className="mt-2 text-xs text-tenue">
           {senzaPrezzo.length === 1
             ? "Una posizione non ha ancora un prezzo"
             : `${senzaPrezzo.length} posizioni non hanno ancora un prezzo`}{" "}
           ({soldi(costoSenzaPrezzo)} di costo): restano fuori da valore e guadagno.
         </p>
       )}
+
+      {!eVendite && vista !== "sigillati" && (
+        <div className="entra mt-5" style={ordine(2)}>
+          <PiuPreziose righe={nelleViste} />
+        </div>
+      )}
+
+      <div className="entra mt-5 space-y-3" style={ordine(3)}>
+        <div
+          className="flex flex-wrap items-center gap-1.5 sm:gap-2"
+          role="group"
+          aria-label="Vista del portafoglio"
+        >
+          {VISTE.map((v) => {
+            const quante =
+              v.chiave === "vendite"
+                ? (venditeDati?.n_vendite ?? 0)
+                : riepilogo.righe.filter((r) => inVista(r, v.chiave)).length;
+            return (
+              <Filtro key={v.chiave} attivo={vista === v.chiave} onCambio={() => vaiA(v.chiave)}>
+                {v.testo} · {quante}
+              </Filtro>
+            );
+          })}
+        </div>
+        {!eVendite && (
+          <div className="flex flex-wrap gap-2">
+            <div className="relative min-w-0 flex-[1_1_14rem]">
+              <IconaCerca className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-spento" />
+              <Campo
+                value={testo}
+                onChange={(e) => setTesto(e.target.value)}
+                placeholder="Cerca nel portafoglio"
+                aria-label="Cerca nel portafoglio per nome, codice o set"
+                className="py-2.5 pl-10 pr-9"
+              />
+              {testo && (
+                <button
+                  type="button"
+                  onClick={() => setTesto("")}
+                  aria-label="Cancella la ricerca"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-spento transition hover:rotate-90 hover:text-testo"
+                >
+                  <IconaChiudi className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+            <Selettore
+              aria-label="Ordina"
+              value={come}
+              onChange={(e) => setCome(e.target.value as Ordinamento)}
+              className="py-2.5"
+            >
+              {Object.entries(ORDINAMENTI).map(([valore, o]) => (
+                <option key={valore} value={valore}>
+                  {o.testo}
+                </option>
+              ))}
+            </Selettore>
+          </div>
+        )}
+      </div>
 
       {eVendite ? (
         venditeDati === undefined || venditeDati === null ? (
@@ -304,23 +411,12 @@ function Elenco({
         )
       ) : righe.length === 0 ? (
         <p className="mt-4 rounded-2xl border border-dashed border-linea p-6 text-center text-sm text-tenue">
-          {VUOTA[vista]}
+          {cerca ? "Nessuna carta del portafoglio con questo nome o codice." : VUOTA[vista]}
         </p>
-      ) : aGriglia ? (
-        <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {righe.map((r, i) => (
-            <TesseraPosizione
-              key={r.posizione_id}
-              riga={r}
-              nuova={r.posizione_id === nuova}
-              posizione={i}
-            />
-          ))}
-        </ul>
       ) : (
-        <ul className="mt-4 space-y-2">
+        <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {righe.map((r, i) => (
-            <RigaPosizione
+            <CartaPortafoglio
               key={r.posizione_id}
               riga={r}
               nuova={r.posizione_id === nuova}
@@ -370,16 +466,16 @@ function ContenutoPortafoglio() {
     return (
       <>
         <h1 className="entra titolo mb-5 text-5xl uppercase sm:text-7xl">Portafoglio</h1>
-        <Vuoto onImportato={ricarica} />
+        <Vuoto />
       </>
     );
   }
-  return <Elenco riepilogo={dati} aggiunta={aggiunta} vista={vista} onImportato={ricarica} />;
+  return <Elenco riepilogo={dati} aggiunta={aggiunta} vista={vista} />;
 }
 
 export default function PaginaPortafoglio() {
   return (
-    <main className="mx-auto w-full max-w-3xl">
+    <main className="mx-auto w-full max-w-5xl">
       <SoloConAccesso prossima="/portafoglio">
         {/* useSearchParams() è noto solo a richiesta: Next.js vuole che stia dentro <Suspense>. */}
         <Suspense fallback={<Segnaposto className="h-96" />}>

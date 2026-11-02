@@ -286,6 +286,178 @@ export function TesseraPosizione({
   );
 }
 
+/** Guadagno o perdita in una pillola colorata: "↗ +4,50 € · +35%". */
+export function PillolaGuadagno({
+  profitto,
+  percento,
+  className,
+}: {
+  profitto: number;
+  percento: number | null;
+  className?: string;
+}) {
+  const segnato = useSoldiConSegno();
+  const su = profitto >= 0;
+  return (
+    <span
+      className={classi(
+        "cifre inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-extrabold",
+        su ? "bg-su-tenue text-su" : "bg-giu-tenue text-giu",
+        className,
+      )}
+    >
+      {su ? "↗" : "↘"} {segnato(profitto)}
+      {percento !== null && (
+        <span className="opacity-75">
+          · {percento >= 0 ? "+" : "−"}
+          {Math.abs(percento).toLocaleString("it-IT", { maximumFractionDigits: 0 })}%
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Una posizione del portafoglio a griglia, come la collezione sul profilo: la carta, poi quanto
+ * vale oggi, quanto l'hai pagata e quanto ci guadagni (o perdi).
+ */
+export function CartaPortafoglio({
+  riga,
+  nuova = false,
+  posizione = 0,
+}: {
+  riga: RigaPortafoglio;
+  nuova?: boolean;
+  posizione?: number;
+}) {
+  const soldi = useSoldi();
+  const valore = numero(riga.valore);
+  const costo = numero(riga.costo);
+  const profitto = numero(riga.profitto);
+  return (
+    <li className="entra" style={ordine(Math.min(posizione, 8) + 3)}>
+      <Link
+        href={`/portafoglio/${riga.posizione_id}`}
+        className={classi(
+          "group flex h-full flex-col rounded-2xl border bg-superficie p-2 transition duration-300 hover:-translate-y-1",
+          nuova
+            ? "border-brand shadow-[3px_3px_0_0_var(--brand)]"
+            : "border-linea hover:border-tenue",
+        )}
+      >
+        <div className="relative">
+          <ImmagineArticolo
+            tipo={riga.tipo}
+            grading={riga.grading}
+            src={riga.immagine_url}
+            alt={riga.nome}
+            nome={riga.nome}
+            codice={riga.codice}
+            classeProdotto="aspect-square"
+            className={classi(
+              "w-full transition duration-300 group-hover:rotate-0 group-hover:scale-[1.02]",
+              posizione % 3 === 0 ? "-rotate-1" : posizione % 3 === 1 ? "rotate-1" : "",
+            )}
+          />
+          {riga.copie > 1 && (
+            <span className="absolute right-1 top-1 rounded-lg border-2 border-ombra bg-pesca px-1.5 py-0.5 text-[11px] font-extrabold text-[#111]">
+              ×{riga.copie}
+            </span>
+          )}
+          {nuova && (
+            <span className="absolute left-1 top-1">
+              <Etichetta tono="brand" className="text-[10px] uppercase">
+                Nuova
+              </Etichetta>
+            </span>
+          )}
+        </div>
+        <div className="flex flex-1 flex-col px-0.5 pt-2">
+          <div className="truncate text-[13px] font-bold leading-tight">{riga.nome}</div>
+          <div className="mt-0.5 truncate font-mono text-[10px] text-spento">
+            {riga.codice} · {etichettaLingua(riga.lingua)}
+            {riga.grading
+              ? ` · ${riga.grading}`
+              : eSigillato(riga.tipo)
+                ? ` · ${TIPI_SIGILLATO[riga.tipo] ?? riga.tipo}`
+                : riga.condizione
+                  ? ` · ${riga.condizione}`
+                  : ""}
+          </div>
+          <div className="mt-auto pt-2">
+            <div className="cifre titolo text-xl leading-none">
+              {valore === null ? "—" : soldi(valore)}
+            </div>
+            <div className="cifre mt-1 text-[11px] text-tenue">pagata {soldi(costo)}</div>
+            <div className="mt-1.5">
+              {profitto === null ? (
+                <span className="text-[11px] text-spento">ancora senza prezzo</span>
+              ) : (
+                <PillolaGuadagno profitto={profitto} percento={numero(riga.profitto_percentuale)} />
+              )}
+            </div>
+          </div>
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+/** Il podio delle tre posizioni che valgono di più, con quanto ci guadagni. */
+export function PiuPreziose({ righe }: { righe: RigaPortafoglio[] }) {
+  const soldi = useSoldi();
+  const prime = righe
+    .filter((r) => r.valore !== null)
+    .sort((a, b) => numero(b.valore)! - numero(a.valore)!)
+    .slice(0, 3);
+  if (prime.length < 3) return null;
+  return (
+    <div className="rounded-pannello border border-linea bg-superficie p-4">
+      <div className="font-pennarello text-xl">Le più preziose</div>
+      <ol className="mt-3 grid grid-cols-3 gap-3 sm:gap-5">
+        {prime.map((r, i) => {
+          const profitto = numero(r.profitto);
+          return (
+            <li key={r.posizione_id}>
+              <Link href={`/portafoglio/${r.posizione_id}`} className="group block">
+                <div className="relative">
+                  <ImmagineArticolo
+                    tipo={r.tipo}
+                    grading={r.grading}
+                    src={r.immagine_url}
+                    alt={r.nome}
+                    nome={r.nome}
+                    codice={r.codice}
+                    classeProdotto="aspect-square"
+                    className={classi(
+                      "w-full shadow-[3px_3px_0_0_var(--ombra)] transition duration-300 group-hover:-translate-y-1 group-hover:rotate-0",
+                      ["-rotate-3", "rotate-2", "-rotate-1"][i],
+                    )}
+                  />
+                  <span className="titolo absolute -left-2 -top-2 flex h-8 w-8 items-center justify-center rounded-full border-2 border-ombra bg-brand text-lg text-su-brand">
+                    {i + 1}
+                  </span>
+                </div>
+                <div className="mt-2 truncate text-xs font-bold">{r.nome}</div>
+                <div className="cifre titolo text-lg leading-none text-brand">
+                  {soldi(numero(r.valore)!)}
+                </div>
+                {profitto !== null && (
+                  <PillolaGuadagno
+                    profitto={profitto}
+                    percento={numero(r.profitto_percentuale)}
+                    className="mt-1 max-w-full truncate"
+                  />
+                )}
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 /** Messaggio d'errore con il bottone per riprovare. */
 export function ErroreConRiprova({ errore, onRiprova }: { errore: string; onRiprova: () => void }) {
   return (

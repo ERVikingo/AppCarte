@@ -17,7 +17,6 @@ import {
   SegniCarta,
   SezionePrivata,
 } from "@/components/collezione-amico";
-import { ConfrontoAmico } from "@/components/confronti";
 import { SezioneScambio } from "@/components/scambi";
 import { TestaPagina, ordine } from "@/components/portafoglio";
 import { Adesivo, Avviso, Pannello, Segnaposto, classi } from "@/components/ui";
@@ -74,7 +73,6 @@ type CartaLista = {
   grading?: string | null;
   copie?: number;
 };
-type Attivita = { codice: string; nome: string; immagine_url: string | null; quando: string };
 
 type Stato<T> = { chiave: string; dati: T | null; errore: string | null };
 
@@ -436,12 +434,6 @@ function Contenuto() {
             </div>
           )}
 
-          {fase === "utente" && !profilo.e_il_mio && sez?.portafoglio && (
-            <Pannello titolo={`Tu e ${chi}`} className="entra">
-              <ConfrontoAmico username={profilo.username} nome={chi} />
-            </Pannello>
-          )}
-
           {sez?.portafoglio && (
             <Pannello titolo="Collezione" className="entra">
               {portafoglio.caricamento && <Segnaposto className="h-64" />}
@@ -493,32 +485,6 @@ function Contenuto() {
                       riga={c}
                       segni={<SegniCarta cartaId={c.carta_id} segni={segni} doppioneTuo />}
                     />
-                  ))
-                }
-              />
-            </Pannello>
-          )}
-
-          {sez?.attivita && (
-            <Pannello titolo="Ultime aggiunte" className="entra">
-              <ElencoCaricato<Attivita[]>
-                percorso={sezione("attivita")}
-                chiave={chiave}
-                vuoto="Ancora nessuna attività."
-                render={(l) =>
-                  l.map((a, i) => (
-                    <li key={`${a.codice}-${i}`} className="flex items-center gap-3 py-2">
-                      <Miniatura riga={a} />
-                      <div className="min-w-0 flex-1 truncate text-sm">
-                        Ha aggiunto <b>{a.nome}</b>
-                      </div>
-                      <span className="text-[11px] text-spento">
-                        {new Date(a.quando).toLocaleDateString("it-IT", {
-                          day: "numeric",
-                          month: "short",
-                        })}
-                      </span>
-                    </li>
                   ))
                 }
               />
