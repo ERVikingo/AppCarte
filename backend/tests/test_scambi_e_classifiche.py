@@ -211,7 +211,7 @@ def test_scambio_accettato_aggiorna_i_due_portafogli(client, db, mercato):
     assert vendita_ada.piattaforma == "scambio"
     nami_ada = _posizioni(db, ada.id)[-1]
     assert nami_ada.carta_id == _carta(db, "OP01-016").id
-    assert nami_ada.costo_unitario == Decimal("45.00")  # 40 di Shanks + 5 di conguaglio
+    assert nami_ada.costo_unitario == Decimal("10.00")  # entra al suo valore di oggi
 
     # Bruno: ha dato la Nami, ha ricevuto Shanks e 5 €.
     vendita_bruno = (
@@ -224,7 +224,7 @@ def test_scambio_accettato_aggiorna_i_due_portafogli(client, db, mercato):
     shanks_bruno = _posizioni(db, bruno.id)[-1]
     assert shanks_bruno.carta_id == _carta(db, "OP01-120").id
     assert (shanks_bruno.quantita, shanks_bruno.condizione) == (1, "NM")
-    assert shanks_bruno.costo_unitario == Decimal("5.00")  # 10 di Nami - 5 ricevuti
+    assert shanks_bruno.costo_unitario == Decimal("40.00")  # entra al suo valore di oggi
 
     storico = ada.chiama("GET", "/api/scambi").json()["storico"][0]
     assert [e["azione"] for e in storico["eventi"]] == ["inviata", "accettata"]

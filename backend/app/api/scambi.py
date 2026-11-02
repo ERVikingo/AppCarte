@@ -12,10 +12,17 @@ Come funziona una proposta:
   della copia che arriva.
 
 Prezzi all'accordo: ogni carta vale il prezzo di mercato del giorno. Per ognuno dei due:
-- il costo delle carte ricevute = valore delle carte date + conguaglio pagato (o - ricevuto);
-- il ricavo delle carte date = valore delle carte ricevute - conguaglio pagato (o + ricevuto);
-divisi tra le carte in proporzione al loro valore. Così il guadagno dello scambio è zero ai
-prezzi di oggi, e il portafoglio parte dal valore vero di ciò che si è dato.
+- le carte ricevute entrano nel portafoglio al loro valore di oggi, quindi senza guadagno né
+  perdita latente per il solo fatto di averle ricevute;
+- le carte date sono una vendita che incassa il valore delle carte ricevute meno il conguaglio
+  pagato (o più quello ricevuto): è lì che si vede se lo scambio è andato bene o male;
+divisi tra le carte in proporzione al loro valore. Il risultato (realizzato + latente) è così
+valore ricevuto - costo delle carte date - conguaglio pagato, qualunque sia lo scambio. Se il
+conguaglio pagato supera il valore ricevuto la vendita non può incassare meno di zero: la
+parte che manca si aggiunge al costo delle carte ricevute, e la perdita resta.
+Se non si conosce il prezzo di ciò che si riceve, lo scambio vale come alla pari: il valore
+delle carte date più il conguaglio pagato. Se non si conosce nessuno dei due prezzi, le carte
+date escono al loro costo (nessun guadagno né perdita) e le ricevute prendono quel costo.
 
 L'app non gestisce pagamenti né spedizioni: registra solo l'accordo e lo storico.
 """
@@ -413,6 +420,21 @@ def _valore(carte: list[CartaScambio]) -> Decimal:
     return sum(((c.valore_unitario or Decimal("0")) * c.quantita for c in carte), Decimal("0"))
 
 
+def _importi(date_: list[CartaScambio], ricevute: list[CartaScambio], pagato: Decimal):
+    """Per una parte dello scambio: (incasso delle carte date, costo delle carte ricevute).
+
+    `pagato` è il conguaglio che quella parte paga (negativo se lo riceve).
+    """
+    valore_ricevuto = _valore(ricevute)
+    if ricevute and valore_ricevuto == 0:
+        # Nessun prezzo per ciò che arriva: si considera uno scambio alla pari.
+        valore_ricevuto = max(_valore(date_) + pagato, Decimal("0"))
+    incasso = max(valore_ricevuto - pagato, Decimal("0"))
+    # La vendita non incassa meno di zero: quello che manca resta come costo delle carte ricevute
+    mancante = incasso - (valore_ricevuto - pagato)
+    return incasso, valore_ricevuto + mancante
+
+
 def _concludi(db: Session, scambio: Scambio) -> None:
     """Esegue l'accordo sui due portafogli. Chiamato con lo scambio aperto e già controllato."""
     oggi = date.today()
@@ -437,22 +459,32 @@ def _concludi(db: Session, scambio: Scambio) -> None:
 
     # Copie che arrivano a chi riceve, carta per carta: (quante, condizione della copia data).
     arrivi: dict[int, list[tuple[int, str | None]]] = defaultdict(list)
+    # Senza prezzi da nessuna parte i conti si fanno sul costo delle carte date.
+    costo_ceduto: dict[int, Decimal] = defaultdict(Decimal)
+
+    def senza_prezzi(date_: list[CartaScambio], ricevute: list[CartaScambio]) -> bool:
+        return bool(date_ and ricevute) and _valore(date_) == 0 and _valore(ricevute) == 0
 
     # 1. Chi dà: una vendita per ogni posizione da cui escono le copie (le più vecchie prima).
     for chi in parti:
         date_, ricevute, pagato, nota = conti(chi)
-        prezzi_vendita = _ripartisci(max(_valore(ricevute) - pagato, Decimal("0")), date_)
+        incasso, _ = _importi(date_, ricevute, pagato)
+        prezzi_vendita = _ripartisci(incasso, date_)
+        al_costo = senza_prezzi(date_, ricevute)
         for c in date_:
             da_prendere = c.quantita
             for posizione, libere in _posizioni_libere(
                 db, chi.id, c.carta_id, c.lingua, c.condizione
             ):
                 n = min(libere, da_prendere)
+                costo_ceduto[chi.id] += posizione.costo_unitario * n
                 db.add(
                     Vendita(
                         posizione=posizione,
                         quantita=n,
-                        prezzo_unitario=prezzi_vendita[c.id],
+                        prezzo_unitario=posizione.costo_unitario
+                        if al_costo
+                        else prezzi_vendita[c.id],
                         data_vendita=oggi,
                         piattaforma="scambio",
                         note=nota,
@@ -467,7 +499,10 @@ def _concludi(db: Session, scambio: Scambio) -> None:
     # 2. Chi riceve: un acquisto nuovo, nella condizione vera della copia che arriva.
     for chi in parti:
         date_, ricevute, pagato, nota = conti(chi)
-        costi = _ripartisci(max(_valore(date_) + pagato, Decimal("0")), ricevute)
+        _, costo = _importi(date_, ricevute, pagato)
+        if senza_prezzi(date_, ricevute):
+            costo = max(costo_ceduto[chi.id] + pagato, Decimal("0"))
+        costi = _ripartisci(costo, ricevute)
         for c in ricevute:
             for n, condizione in arrivi[c.id]:
                 db.add(
