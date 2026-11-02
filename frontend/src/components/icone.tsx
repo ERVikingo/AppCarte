@@ -127,3 +127,46 @@ export const IconaPiu = (p: Props) => (
     <path d="M12 5v14M5 12h14" />
   </Icona>
 );
+
+export const IconaChiudi = (p: Props) => (
+  <Icona {...p}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </Icona>
+);
+
+/** Ordinamento: una freccia su e una giù. */
+export const IconaOrdina = (p: Props) => (
+  <Icona {...p}>
+    <path d="M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4" />
+  </Icona>
+);
+
+/** Filtri: tre cursori. */
+export const IconaFiltri = (p: Props) => (
+  <Icona {...p}>
+    <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" />
+    <circle cx="16" cy="6" r="2" />
+    <circle cx="10" cy="12" r="2" />
+    <circle cx="18" cy="18" r="2" />
+  </Icona>
+);
+
+// Icone dei giochi: disegni nostri, non i loghi ufficiali.
+
+/** One Piece: un cappello di paglia. */
+export const IconaOnePiece = (p: Props) => (
+  <Icona {...p}>
+    <ellipse cx="12" cy="15.5" rx="10" ry="3.5" />
+    <path d="M6 14.6C6 9.8 8.7 7 12 7s6 2.8 6 7.6" />
+    <path d="M6.2 12.4c3.7 1.1 7.9 1.1 11.6 0" />
+  </Icona>
+);
+
+/** Pokémon: una sfera divisa a metà. */
+export const IconaPokemon = (p: Props) => (
+  <Icona {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h6M15 12h6" />
+    <circle cx="12" cy="12" r="3" />
+  </Icona>
+);

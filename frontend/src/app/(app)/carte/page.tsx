@@ -2,19 +2,18 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
-import { IconaCerca } from "@/components/icone";
-import { Tessera } from "@/components/Tessera";
+import { type ReactNode, Suspense, useEffect, useState } from "react";
 import {
-  Adesivo,
-  Avviso,
-  Bottone,
-  Campo,
-  Filtro,
-  Segnaposto,
-  Selettore,
-  classi,
-} from "@/components/ui";
+  IconaCarte,
+  IconaCerca,
+  IconaChiudi,
+  IconaFiltri,
+  IconaOnePiece,
+  IconaOrdina,
+  IconaPokemon,
+} from "@/components/icone";
+import { Tessera } from "@/components/Tessera";
+import { Avviso, Bottone, Campo, Filtro, Segnaposto, Selettore, classi } from "@/components/ui";
 import {
   type GiocoConConteggio,
   type ListaCarte,
@@ -33,11 +32,14 @@ const CARTE_PRIMA_RIGA = 5;
 // Si aspetta un attimo prima di portarsi avanti con la pagina dopo: la precedenza è di questa.
 const ATTESA_PAGINA_DOPO_MS = 400;
 
+type IconaGioco = (p: { className?: string }) => ReactNode;
+
 // Cosa cambia da un gioco all'altro. Gli annunci Vinted ed eBay per ora ci sono solo per One Piece.
-const PER_GIOCO: Record<string, { esempio: string; annunci: boolean }> = {
-  onepiece: { esempio: "Luffy, OP01-051", annunci: true },
-  pokemon: { esempio: "Charizard, Pikachu", annunci: false },
+const PER_GIOCO: Record<string, { esempio: string; annunci: boolean; icona: IconaGioco }> = {
+  onepiece: { esempio: "Luffy, OP01-051", annunci: true, icona: IconaOnePiece },
+  pokemon: { esempio: "Charizard, Pikachu", annunci: false, icona: IconaPokemon },
 };
+const GIOCO_SCONOSCIUTO = { esempio: "nome o codice", annunci: false, icona: IconaCarte };
 
 const ORDINAMENTI = [
   { valore: "popolari", testo: "Più famose" },
@@ -72,10 +74,19 @@ const NESSUN_FILTRO: Filtri = {
   sigillati: false,
 };
 
-/** Quanti filtri sono diversi da quelli di partenza (per il pulsante "azzera"). */
-function contaAttivi(f: Filtri): number {
-  return (Object.keys(NESSUN_FILTRO) as (keyof Filtri)[]).filter((k) => f[k] !== NESSUN_FILTRO[k])
-    .length;
+/** Un filtro acceso, mostrato sotto la barra: un tocco lo toglie. */
+function Gettone({ children, onTogli }: { children: ReactNode; onTogli: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onTogli}
+      aria-label={`Togli il filtro ${typeof children === "string" ? children : ""}`.trim()}
+      className="group flex animate-pop items-center gap-1.5 rounded-full border border-brand/40 bg-brand-tenue py-1 pl-3 pr-2 text-xs font-bold text-testo transition hover:border-brand"
+    >
+      {children}
+      <IconaChiudi className="h-3.5 w-3.5 text-tenue transition group-hover:rotate-90 group-hover:text-testo" />
+    </button>
+  );
 }
 
 function Paginazione({
@@ -143,7 +154,7 @@ function Catalogo() {
   return <CatalogoDelGioco key={gioco} gioco={gioco} iniziale={iniziale} />;
 }
 
-/** Le schede dei giochi, con le carte di ciascuno. La ricerca scritta resta cambiando scheda. */
+/** Le schede dei giochi, con icona e carte di ciascuno. La ricerca scritta resta cambiando scheda. */
 function SchedeGiochi({
   giochi,
   gioco,
@@ -155,23 +166,33 @@ function SchedeGiochi({
 }) {
   if (giochi.length < 2) return null;
   return (
-    <nav aria-label="Giochi" className="entra mb-6 flex flex-wrap gap-2 [--ordine:1]">
+    <nav
+      aria-label="Giochi"
+      className="flex w-fit gap-1 rounded-full border border-linea bg-superficie p-1"
+    >
       {giochi.map((g) => {
         const scelto = g.codice === gioco;
+        const Icona = (PER_GIOCO[g.codice] ?? GIOCO_SCONOSCIUTO).icona;
         return (
           <Link
             key={g.codice}
             href={percorsoGioco(g.codice, q)}
             aria-current={scelto ? "page" : undefined}
             className={classi(
-              "rounded-full border-2 px-4 py-2 transition",
+              "group flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm transition duration-300",
               scelto
-                ? "-rotate-1 border-brand bg-brand text-su-brand"
-                : "border-linea text-tenue hover:border-tenue hover:text-testo",
+                ? "bg-brand text-su-brand"
+                : "text-tenue hover:bg-superficie-2 hover:text-testo",
             )}
           >
+            <Icona
+              className={classi(
+                "h-[18px] w-[18px] transition duration-300",
+                scelto ? "-rotate-12" : "group-hover:-rotate-12 group-hover:scale-110",
+              )}
+            />
             <span className="font-bold">{g.nome}</span>
-            <span className="cifre ml-2 text-xs opacity-70">
+            <span className="cifre hidden text-xs opacity-70 sm:inline">
               {g.n_carte.toLocaleString("it-IT")}
             </span>
           </Link>
@@ -188,13 +209,14 @@ function percorsoGioco(gioco: string, q: string): string {
 }
 
 function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string }) {
-  const regole = PER_GIOCO[gioco] ?? { esempio: "nome o codice", annunci: false };
+  const regole = PER_GIOCO[gioco] ?? GIOCO_SCONOSCIUTO;
   const lingue = lingueDelGioco(gioco);
   const [testo, setTesto] = useState(iniziale);
   const [q, setQ] = useState(iniziale);
   const [filtri, setFiltri] = useState<Filtri>(NESSUN_FILTRO);
   const [fascia, setFascia] = useState({ min: "", max: "" });
   const [offset, setOffset] = useState(0);
+  const [aperti, setAperti] = useState(false);
 
   // La ricerca parte mezzo secondo dopo l'ultimo tasto premuto.
   useEffect(() => {
@@ -254,7 +276,45 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
   if (filtri.sigillati) parametri.set("tipo", "sigillati");
   const percorso = `/api/carte?${parametri}`;
   const { dati, errore, caricamento } = useDati<ListaCarte>(percorso);
-  const attivi = contaAttivi(filtri) + (q ? 1 : 0);
+
+  // I filtri accesi, uno per gettone. L'ordine e la ricerca hanno già il loro posto nella barra.
+  const nomeSet = elencoSet.dati?.find((s) => s.codice === filtri.set)?.nome;
+  const gettoni: { chiave: string; testo: string; togli: () => void }[] = [];
+  if (filtri.set) {
+    gettoni.push({ chiave: "set", testo: nomeSet ?? filtri.set, togli: () => cambia("set", "") });
+  }
+  if (filtri.rarita) {
+    gettoni.push({ chiave: "rarita", testo: filtri.rarita, togli: () => cambia("rarita", "") });
+  }
+  if (filtri.lingua) {
+    const testo = `Lingua ${etichettaLingua(filtri.lingua)}`;
+    gettoni.push({ chiave: "lingua", testo, togli: () => cambia("lingua", "") });
+  }
+  if (filtri.prezzoMin || filtri.prezzoMax) {
+    gettoni.push({
+      chiave: "prezzo",
+      testo: `${filtri.prezzoMin || "0"} – ${filtri.prezzoMax || "∞"} €`,
+      togli: () => {
+        setFascia({ min: "", max: "" });
+        setFiltri((f) => ({ ...f, prezzoMin: "", prezzoMax: "" }));
+        setOffset(0);
+      },
+    });
+  }
+  if (filtri.sigillati) {
+    gettoni.push({
+      chiave: "sigillati",
+      testo: "Sigillati",
+      togli: () => cambia("sigillati", false),
+    });
+  }
+  if (filtri.conVinted) {
+    gettoni.push({ chiave: "vinted", testo: "Su Vinted", togli: () => cambia("conVinted", false) });
+  }
+  if (!filtri.conPrezzi) {
+    const testo = "Anche senza prezzo";
+    gettoni.push({ chiave: "prezzi", testo, togli: () => cambia("conPrezzi", true) });
+  }
 
   // Mentre arrivano le carte nuove restano quelle di prima, invece di una griglia vuota.
   const [ultime, setUltime] = useState<ListaCarte | null>(null);
@@ -272,165 +332,226 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
 
   return (
     <main className="mx-auto w-full max-w-7xl">
-      <div className="entra mb-6">
-        <h1 className="titolo text-6xl uppercase sm:text-8xl">Catalogo</h1>
-        <p className="mt-2 text-sm text-tenue">
-          Prezzi CardTrader Near Mint
-          {mostrate?.ultimo_aggiornamento ? `, aggiornati al ${mostrate.ultimo_aggiornamento}` : ""}
-          .
-          {regole.annunci && (
-            <>
-              {" "}
-              Vinted: prezzi <b className="text-testo">richiesti</b>, non venduti.
-            </>
-          )}
-          {gioco === "pokemon" &&
-            " Senza reverse holo e prime edizioni, che costano un'altra cifra."}
-        </p>
+      <div className="entra mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <h1 className="titolo text-5xl uppercase sm:text-7xl">Catalogo</h1>
+          <p className="mt-1.5 text-sm text-tenue">
+            Prezzi CardTrader Near Mint
+            {mostrate?.ultimo_aggiornamento
+              ? `, aggiornati al ${mostrate.ultimo_aggiornamento}`
+              : ""}
+            .
+            {regole.annunci && (
+              <>
+                {" "}
+                Vinted: prezzi <b className="text-testo">richiesti</b>, non venduti.
+              </>
+            )}
+            {gioco === "pokemon" &&
+              " Senza reverse holo e prime edizioni, che costano un'altra cifra."}
+          </p>
+        </div>
+        <SchedeGiochi giochi={giochi.dati ?? []} gioco={gioco} q={q} />
       </div>
 
-      <SchedeGiochi giochi={giochi.dati ?? []} gioco={gioco} q={q} />
-
-      <div className="entra relative mb-6 flex flex-col gap-5 rounded-pannello border border-linea bg-superficie p-5 [--ordine:1]">
-        {attivi > 0 && (
-          <div className="absolute -right-2 -top-3">
-            <Adesivo tono="rosa" inclinazione={6}>
-              {attivi} filtr{attivi === 1 ? "o" : "i"}
-            </Adesivo>
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-3">
-          <div className="relative min-w-64 flex-[2]">
-            <IconaCerca className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-spento" />
+      {/* Barra compatta: ricerca, ordine e il pulsante dei filtri. Su PC resta in vista scorrendo. */}
+      <div className="entra mb-5 rounded-pannello border border-linea bg-superficie p-2 [--ordine:1] lg:sticky lg:top-[4.5rem] lg:z-10 lg:shadow-[0_12px_24px_-16px_rgb(0_0_0/0.6)]">
+        <div className="flex flex-wrap gap-2">
+          <div className="relative min-w-0 flex-[1_1_16rem]">
+            <IconaCerca className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-spento" />
             <Campo
               value={testo}
               onChange={(e) => setTesto(e.target.value)}
-              placeholder={`Cerca per nome o codice (es. ${regole.esempio})`}
-              className="pl-11"
+              placeholder={`Cerca (es. ${regole.esempio})`}
+              aria-label="Cerca per nome o codice"
+              className="py-2.5 pl-10 pr-9"
             />
+            {testo && (
+              <button
+                type="button"
+                onClick={() => setTesto("")}
+                aria-label="Cancella la ricerca"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-spento transition hover:rotate-90 hover:text-testo"
+              >
+                <IconaChiudi className="h-4 w-4" />
+              </button>
+            )}
           </div>
-          <Selettore
-            value={filtri.ordina}
-            onChange={(e) => cambia("ordina", e.target.value)}
-            aria-label="Ordina"
-            className="flex-1"
+          <div className="relative min-w-0 flex-[1_1_11rem] sm:flex-none">
+            <IconaOrdina className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-spento" />
+            <Selettore
+              value={filtri.ordina}
+              onChange={(e) => cambia("ordina", e.target.value)}
+              aria-label="Ordina"
+              title={
+                filtri.ordina === "popolari"
+                  ? "La fama è una stima: quante offerte ha una carta su CardTrader e quanto vale"
+                  : undefined
+              }
+              className="w-full py-2.5 pl-9 sm:w-auto"
+            >
+              {ORDINAMENTI.map((o) => (
+                <option key={o.valore} value={o.valore}>
+                  {o.testo}
+                </option>
+              ))}
+            </Selettore>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAperti((a) => !a)}
+            aria-expanded={aperti}
+            aria-controls="pannello-filtri"
+            className={classi(
+              "flex shrink-0 items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-bold transition",
+              aperti
+                ? "border-brand bg-brand text-su-brand"
+                : "border-linea bg-superficie-2 text-testo hover:border-tenue",
+            )}
           >
-            {ORDINAMENTI.map((o) => (
-              <option key={o.valore} value={o.valore}>
-                Ordina: {o.testo}
-              </option>
+            <IconaFiltri
+              className={classi("h-[18px] w-[18px] transition duration-300", aperti && "rotate-90")}
+            />
+            Filtri
+            {gettoni.length > 0 && (
+              <span
+                key={gettoni.length}
+                className={classi(
+                  "cifre flex h-5 min-w-5 animate-pop items-center justify-center rounded-full px-1 text-[11px] leading-none",
+                  aperti ? "bg-su-brand text-brand" : "bg-brand text-su-brand",
+                )}
+              >
+                {gettoni.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {gettoni.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 px-1 pt-2">
+            {gettoni.map((g) => (
+              <Gettone key={g.chiave} onTogli={g.togli}>
+                {g.testo}
+              </Gettone>
             ))}
-          </Selettore>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]">
-          <label>
-            <Titoletto>Set</Titoletto>
-            <Selettore
-              value={filtri.set}
-              onChange={(e) => cambia("set", e.target.value)}
-              className="w-full"
+            <button
+              type="button"
+              onClick={azzera}
+              className="px-2 py-1 text-xs font-bold text-tenue underline-offset-2 transition hover:text-testo hover:underline"
             >
-              <option value="">Tutti i set (dai più famosi)</option>
-              {elencoSet.dati?.map((s) => (
-                <option key={s.codice} value={s.codice}>
-                  {s.nome} ({s.n_carte})
-                </option>
-              ))}
-            </Selettore>
-          </label>
-          <label>
-            <Titoletto>Rarità</Titoletto>
-            <Selettore
-              value={filtri.rarita}
-              onChange={(e) => cambia("rarita", e.target.value)}
-              className="w-full"
-            >
-              <option value="">Tutte le rarità</option>
-              {elencoRarita.dati?.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </Selettore>
-          </label>
-          <div className="sm:col-span-2 lg:col-span-1">
-            <Titoletto>Prezzo NM in euro</Titoletto>
-            <div className="flex items-center gap-2">
-              <Campo
-                inputMode="decimal"
-                value={fascia.min}
-                onChange={(e) => setFascia((f) => ({ ...f, min: e.target.value }))}
-                placeholder="da"
-                className="w-24 text-center"
-                aria-label="Prezzo minimo in euro"
-              />
-              <span className="text-spento">—</span>
-              <Campo
-                inputMode="decimal"
-                value={fascia.max}
-                onChange={(e) => setFascia((f) => ({ ...f, max: e.target.value }))}
-                placeholder="a"
-                className="w-24 text-center"
-                aria-label="Prezzo massimo in euro"
-              />
-            </div>
+              Azzera tutto
+            </button>
           </div>
-        </div>
+        )}
 
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <Titoletto>Lingua</Titoletto>
-            <div className="flex flex-wrap gap-1.5">
-              {["", ...lingue].map((l) => (
-                <button
-                  key={l || "tutte"}
-                  type="button"
-                  onClick={() => cambia("lingua", l)}
-                  className={classi(
-                    "rounded-full border-2 px-3 py-1 font-mono text-xs font-bold transition",
-                    filtri.lingua === l
-                      ? "-rotate-2 border-brand bg-brand text-su-brand"
-                      : "border-linea text-tenue hover:border-tenue hover:text-testo",
-                  )}
+        {/* Il pannello si apre e si chiude scorrendo: righe della griglia da 0 a 1fr. */}
+        <div
+          id="pannello-filtri"
+          inert={!aperti}
+          style={{ gridTemplateRows: aperti ? "1fr" : "0fr" }}
+          className={classi(
+            "grid transition-[grid-template-rows,opacity] duration-300 ease-out",
+            aperti ? "opacity-100" : "opacity-0",
+          )}
+        >
+          <div className="overflow-hidden">
+            <div className="mt-2 grid gap-x-4 gap-y-3 border-t border-linea px-2 pb-1 pt-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_13rem]">
+              <label className="min-w-0">
+                <Titoletto>Set</Titoletto>
+                <Selettore
+                  value={filtri.set}
+                  onChange={(e) => cambia("set", e.target.value)}
+                  className="w-full py-2"
                 >
-                  {l ? etichettaLingua(l) : "Tutte"}
-                </button>
-              ))}
+                  <option value="">Tutti i set (dai più famosi)</option>
+                  {elencoSet.dati?.map((s) => (
+                    <option key={s.codice} value={s.codice}>
+                      {s.nome} ({s.n_carte})
+                    </option>
+                  ))}
+                </Selettore>
+              </label>
+              <label className="min-w-0">
+                <Titoletto>Rarità</Titoletto>
+                <Selettore
+                  value={filtri.rarita}
+                  onChange={(e) => cambia("rarita", e.target.value)}
+                  className="w-full py-2"
+                >
+                  <option value="">Tutte le rarità</option>
+                  {elencoRarita.dati?.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </Selettore>
+              </label>
+              <div className="sm:col-span-2 lg:col-span-1">
+                <Titoletto>Prezzo NM in euro</Titoletto>
+                <div className="flex w-52 items-center gap-2">
+                  <Campo
+                    inputMode="decimal"
+                    value={fascia.min}
+                    onChange={(e) => setFascia((f) => ({ ...f, min: e.target.value }))}
+                    placeholder="da"
+                    className="min-w-0 flex-1 py-2 text-center"
+                    aria-label="Prezzo minimo in euro"
+                  />
+                  <span className="text-spento">—</span>
+                  <Campo
+                    inputMode="decimal"
+                    value={fascia.max}
+                    onChange={(e) => setFascia((f) => ({ ...f, max: e.target.value }))}
+                    placeholder="a"
+                    className="min-w-0 flex-1 py-2 text-center"
+                    aria-label="Prezzo massimo in euro"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-end justify-between gap-3 sm:col-span-2 lg:col-span-3">
+                <div>
+                  <Titoletto>Lingua</Titoletto>
+                  <div className="flex flex-wrap gap-1.5">
+                    {["", ...lingue].map((l) => (
+                      <button
+                        key={l || "tutte"}
+                        type="button"
+                        onClick={() => cambia("lingua", l)}
+                        aria-pressed={filtri.lingua === l}
+                        className={classi(
+                          "rounded-full border-2 px-2.5 py-0.5 font-mono text-xs font-bold transition",
+                          filtri.lingua === l
+                            ? "-rotate-2 border-brand bg-brand text-su-brand"
+                            : "border-linea text-tenue hover:border-tenue hover:text-testo",
+                        )}
+                      >
+                        {l ? etichettaLingua(l) : "Tutte"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Filtro attivo={filtri.conPrezzi} onCambio={(v) => cambia("conPrezzi", v)}>
+                    Con prezzo
+                  </Filtro>
+                  {regole.annunci && (
+                    <Filtro attivo={filtri.conVinted} onCambio={(v) => cambia("conVinted", v)}>
+                      Su Vinted
+                    </Filtro>
+                  )}
+                  <Filtro attivo={filtri.sigillati} onCambio={(v) => cambia("sigillati", v)}>
+                    Sigillati
+                  </Filtro>
+                </div>
+              </div>
+              <p className="text-[11px] text-spento sm:col-span-2 lg:col-span-3">
+                {filtri.ordina.startsWith("prezzo")
+                  ? "Si ordina per il valore Near Mint più basso tra le lingue (o della lingua scelta): la mediana delle 3 offerte più basse su CardTrader."
+                  : "Vendite e visite non sono pubbliche: la fama è una stima, da quante offerte ha una carta su CardTrader e da quanto vale."}
+              </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Filtro attivo={filtri.conPrezzi} onCambio={(v) => cambia("conPrezzi", v)}>
-              Con prezzo
-            </Filtro>
-            {regole.annunci && (
-              <Filtro attivo={filtri.conVinted} onCambio={(v) => cambia("conVinted", v)}>
-                Su Vinted
-              </Filtro>
-            )}
-            <Filtro attivo={filtri.sigillati} onCambio={(v) => cambia("sigillati", v)}>
-              Sigillati
-            </Filtro>
-            {attivi > 0 && (
-              <Bottone variante="fantasma" onClick={azzera} className="px-3 py-1.5 text-xs">
-                ✕ Azzera
-              </Bottone>
-            )}
-          </div>
         </div>
-        {filtri.ordina === "popolari" && (
-          <p className="-mt-2 text-[11px] text-spento">
-            Vendite e visite non sono pubbliche: la fama è una stima, da quante offerte ha una carta
-            su CardTrader e da quanto vale.
-          </p>
-        )}
-        {filtri.ordina.startsWith("prezzo") && (
-          <p className="-mt-2 text-[11px] text-spento">
-            Si ordina per il valore Near Mint più basso tra le lingue (o della lingua scelta): la
-            mediana delle 3 offerte più basse su CardTrader.
-          </p>
-        )}
       </div>
 
       {errore && (
