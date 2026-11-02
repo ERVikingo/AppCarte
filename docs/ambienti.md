@@ -89,7 +89,9 @@ usando (il nome utente dell'URL contiene il codice del progetto).
 - **Guardia sugli script.** Gli script di scansione e di copia dovrebbero rifiutarsi di partire se la
   `DATABASE_URL` è di produzione e `ENVIRONMENT` non è `production` (e viceversa). Non è ancora fatto.
 - **Catalogo e prezzi in produzione.** Il primo riempimento è stato fatto con una copia una tantum dal database
-  locale. Da qui in poi i prezzi li aggiorna un job notturno in produzione (fase di messa online).
+  locale. Da qui in poi i prezzi li aggiorna un job in produzione, il lunedì e il giovedì notte. Di Pokémon
+  si tiene solo l'ultimo giorno, più lo storico Near Mint delle carte in portafoglio o in wishlist: un
+  giorno di prezzi Pokémon pesa circa 68 MB (`STORICO_RIDOTTO`, vedi `backend/app/db/LEGGIMI.md`).
 - **Piano e backup.** Il piano gratuito non fa backup e mette in pausa il progetto dopo circa una settimana senza
   traffico. Prima di mandare l'app alle prime persone si passa al piano Pro, oppure a un VPS (per esempio
   Hetzner) con un dump/ripristino: si cambia solo `DATABASE_URL`, il codice non cambia.

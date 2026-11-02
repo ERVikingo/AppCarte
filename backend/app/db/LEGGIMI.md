@@ -75,6 +75,7 @@ Impostazioni nel `.env` (tutte facoltative):
 | `IMPORT_ORARIO` | ora di esecuzione, formato `HH:MM` | `03:30` |
 | `IMPORT_FUSO` | fuso orario | `Europe/Rome` |
 | `IMPORT_GIOCHI` | giochi da aggiornare, separati da virgola | `one piece` |
+| `STORICO_RIDOTTO` | giochi di cui si tiene solo l'ultimo giorno di prezzi, più lo storico Near Mint delle carte in portafoglio o in wishlist (codici separati da virgola, vuoto = storico completo per tutti) | `pokemon` |
 | `IMPORT_AL_AVVIO` | `true` = esegue subito all'avvio dello scheduler | `false` |
 
 Lo scheduler va tenuto acceso: sul PC finché non lo chiudi, in produzione come servizio sempre

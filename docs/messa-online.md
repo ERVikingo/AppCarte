@@ -7,7 +7,7 @@ Per l'MVP il sito sta online a costo zero:
 | Database | Supabase `appcarte-prod` (vedi [ambienti.md](ambienti.md)) | 0 € (piano gratuito) |
 | Backend (FastAPI) | Render, servizio web gratuito, descritto da `render.yaml` | 0 € |
 | Frontend (Next.js) | Vercel Hobby, cartella `frontend` | 0 € |
-| Aggiornamento notturno dei prezzi | GitHub Actions, `.github/workflows/aggiorna-prezzi.yml` | 0 € |
+| Aggiornamento dei prezzi (lunedì e giovedì notte, One Piece e Pokémon) | GitHub Actions, `.github/workflows/aggiorna-prezzi.yml` | 0 € |
 | Tenere sveglio il backend | Il backend si chiama da solo (`backend/app/mantieni_sveglio.py`) | 0 € |
 
 ## Limiti da conoscere

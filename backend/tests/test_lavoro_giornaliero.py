@@ -1,5 +1,6 @@
 from contextlib import nullcontext
 from datetime import date
+from decimal import Decimal
 
 import fakeredis
 import pytest
@@ -8,10 +9,20 @@ from sqlalchemy.orm import Session
 
 from app.cache import CacheRedis
 from app.cardtrader.client import ErroreCardTrader
-from app.db.modelli import Base, Carta, PrezzoGiornaliero
+from app.db.modelli import (
+    Base,
+    Carta,
+    DesiderioWishlist,
+    Gioco,
+    PrezzoGiornaliero,
+    SetCarte,
+    Utente,
+)
 from app.lavori.import_giornaliero import (
     esegui_import_giornaliero,
     giochi_da_ambiente,
+    riduci_storico,
+    storico_ridotto_da_ambiente,
 )
 from scripts.scheduler import crea_scheduler, leggi_orario
 from tests.test_importazione import BLUEPRINT, OFFERTE, ClientFinto
@@ -182,3 +193,84 @@ def test_con_l_interruttore_pianifica_le_passate_vinted(monkeypatch):
     monkeypatch.setenv("VINTED_ORARI", "09:30, 15:30")
     ids = {j.id for j in crea_scheduler().get_jobs()}
     assert ids == {"import_giornaliero", "vinted_0930", "vinted_1530"}
+
+
+def _prezzo(carta, giorno, condizione="NM", lingua="en"):
+    return PrezzoGiornaliero(
+        carta=carta,
+        data=giorno,
+        lingua=lingua,
+        condizione=condizione,
+        condizione_originale=condizione,
+        fonte="cardtrader",
+        n_offerte=3,
+        prezzo_min=Decimal("1"),
+        prezzo_mediana=Decimal("2"),
+        prezzo_max=Decimal("3"),
+    )
+
+
+def test_storico_ridotto_tiene_ultimo_giorno_e_near_mint_delle_carte_usate(db):
+    pokemon = Gioco(codice="pokemon", nome="Pokémon", cardtrader_id=5)
+    onepiece = Gioco(codice="onepiece", nome="One Piece", cardtrader_id=15)
+    base = SetCarte(gioco=pokemon, codice="base", nome="Base Set")
+    op01 = SetCarte(gioco=onepiece, codice="op01", nome="Romance Dawn")
+    pikachu = Carta(set_carte=base, codice="58", nome="Pikachu")
+    charizard = Carta(set_carte=base, codice="4", nome="Charizard")
+    errore = Carta(set_carte=base, codice="1", nome="Set in errore oggi")
+    luffy = Carta(set_carte=op01, codice="OP01-024", nome="Luffy")
+    utente = Utente(email="a@example.com", password_hash="x")
+    ieri, oggi = date(2026, 11, 1), date(2026, 11, 2)
+    db.add_all([pokemon, onepiece, base, op01, pikachu, charizard, errore, luffy, utente])
+    db.flush()
+    db.add(DesiderioWishlist(utente_id=utente.id, carta_id=charizard.id))
+    for carta in (pikachu, charizard, luffy):
+        db.add_all([_prezzo(carta, ieri), _prezzo(carta, ieri, "EX"), _prezzo(carta, oggi)])
+    db.add(_prezzo(errore, ieri))
+    db.commit()
+
+    assert riduci_storico(db, "pokemon") == 3
+
+    rimasti = {(p.carta.nome, p.data, p.condizione) for p in db.scalars(select(PrezzoGiornaliero))}
+    assert rimasti == {
+        ("Pikachu", oggi, "NM"),
+        ("Charizard", ieri, "NM"),
+        ("Charizard", oggi, "NM"),
+        ("Set in errore oggi", ieri, "NM"),
+        ("Luffy", ieri, "NM"),
+        ("Luffy", ieri, "EX"),
+        ("Luffy", oggi, "NM"),
+    }
+
+
+def test_il_lavoro_riduce_lo_storico_solo_dei_giochi_indicati(db):
+    esegui_import_giornaliero(
+        ["one piece"],
+        crea_client=lambda: nullcontext(ClientFinto(BLUEPRINT, OFFERTE)),
+        crea_sessione=lambda: nullcontext(db),
+        oggi=date(2026, 10, 24),
+        pausa_prima_di_riprovare=0,
+        attendi=lambda _: None,
+    )
+    prima = conta(db, PrezzoGiornaliero)
+    esito = esegui_import_giornaliero(
+        ["one piece"],
+        crea_client=lambda: nullcontext(ClientFinto(BLUEPRINT, OFFERTE)),
+        crea_sessione=lambda: nullcontext(db),
+        oggi=OGGI,
+        storico_ridotto=("onepiece",),
+        pausa_prima_di_riprovare=0,
+        attendi=lambda _: None,
+    )
+    assert esito.prezzi_tolti == prima
+    assert conta(db, PrezzoGiornaliero) == prima
+    assert {p.data for p in db.scalars(select(PrezzoGiornaliero))} == {OGGI}
+
+
+def test_storico_ridotto_da_ambiente(monkeypatch):
+    monkeypatch.delenv("STORICO_RIDOTTO", raising=False)
+    assert storico_ridotto_da_ambiente() == ("pokemon",)
+    monkeypatch.setenv("STORICO_RIDOTTO", "")
+    assert storico_ridotto_da_ambiente() == ()
+    monkeypatch.setenv("STORICO_RIDOTTO", " Pokemon , onepiece ")
+    assert storico_ridotto_da_ambiente() == ("pokemon", "onepiece")
