@@ -11,9 +11,8 @@ import {
   PiuPreziose,
   SoloConAccesso,
   ordine,
-  useSoldiConSegno,
 } from "@/components/portafoglio";
-import { Campo, Filtro, Pannello, Segnaposto, Selettore, classi } from "@/components/ui";
+import { Campo, Filtro, Pannello, Segnaposto, Selettore } from "@/components/ui";
 import { RigaVendita } from "@/components/vendite";
 import {
   type RigaPortafoglio,
@@ -23,7 +22,6 @@ import {
   useAdesso,
   useDatiUtente,
 } from "@/lib/portafoglio";
-import { useSoldi } from "@/lib/preferenze";
 
 /**
  * Le "pagine" del portafoglio: tutto, solo carte raw, solo gradate, solo sigillati. Stanno
@@ -48,21 +46,6 @@ function inVista(riga: RigaPortafoglio, vista: Vista): boolean {
   if (vista === "sigillati") return riga.tipo !== "carta";
   if (vista === "raw") return riga.tipo === "carta" && riga.grading === null;
   return true;
-}
-
-/** Valore, costo e guadagno delle sole posizioni di una vista (solo quelle con un prezzo). */
-function totali(righe: RigaPortafoglio[]) {
-  let valore = 0;
-  let costo = 0;
-  let profitto = 0;
-  for (const r of righe) {
-    const v = numero(r.valore);
-    if (v === null) continue;
-    valore += v;
-    costo += numero(r.costo);
-    profitto += numero(r.profitto) ?? 0;
-  }
-  return { valore, costo, profitto, percento: costo > 0 ? (profitto / costo) * 100 : null };
 }
 
 const VUOTA: Record<Vista, string> = {
@@ -165,97 +148,6 @@ function normalizza(testo: string): string {
     .trim();
 }
 
-/** Una barra orizzontale del riepilogo: quanto vale e quanto hai speso, sulla stessa scala. */
-function Barra({ etichetta, quota, classe }: { etichetta: string; quota: number; classe: string }) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="w-12 shrink-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-tenue">
-        {etichetta}
-      </span>
-      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-superficie-2">
-        <div
-          className={classi("h-full rounded-full transition-[width] duration-700 ease-out", classe)}
-          style={{ width: `${Math.max(2, Math.min(100, quota * 100))}%` }}
-        />
-      </div>
-    </div>
-  );
-}
-
-/** In alto: quanto vale la collezione, quanto hai speso finora e quanto ci guadagni. */
-function QuadroCollezione({
-  valore,
-  costo,
-  profitto,
-  percento,
-  eVendite,
-}: {
-  valore: number;
-  costo: number;
-  profitto: number;
-  percento: number | null;
-  eVendite: boolean;
-}) {
-  const soldi = useSoldi();
-  const segnato = useSoldiConSegno();
-  const massimo = Math.max(valore, costo, 1);
-  const su = profitto >= 0;
-  return (
-    <div
-      className="entra grid gap-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]"
-      style={ordine(1)}
-    >
-      <div className="quadretti rounded-pannello border border-linea bg-superficie p-5">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue">
-          {eVendite ? "Incassato dalle vendite" : "Valore della collezione"}
-        </div>
-        <div className="cifre titolo mt-2 truncate text-5xl sm:text-6xl">{soldi(valore)}</div>
-        <div className="mt-5 space-y-2">
-          <Barra
-            etichetta={eVendite ? "Incasso" : "Vale"}
-            quota={valore / massimo}
-            classe="bg-brand"
-          />
-          <Barra etichetta="Speso" quota={costo / massimo} classe="bg-tenue" />
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-1">
-        <div className="rounded-pannello border border-linea bg-superficie p-4 sm:p-5">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue">
-            {eVendite ? "Costo delle copie vendute" : "Speso finora"}
-          </div>
-          <div className="cifre titolo mt-1.5 truncate text-2xl sm:text-3xl">{soldi(costo)}</div>
-        </div>
-        <div
-          className={classi(
-            "rounded-pannello border p-4 sm:p-5",
-            su ? "border-su/30 bg-su-tenue" : "border-giu/30 bg-giu-tenue",
-          )}
-        >
-          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue">
-            {eVendite ? "Guadagno realizzato" : su ? "Sei in guadagno" : "Sei in perdita"}
-          </div>
-          <div
-            className={classi(
-              "cifre titolo mt-1.5 truncate text-2xl sm:text-3xl",
-              su ? "text-su" : "text-giu",
-            )}
-          >
-            {segnato(profitto)}
-          </div>
-          {percento !== null && (
-            <div className={classi("cifre mt-1 text-xs font-bold", su ? "text-su" : "text-giu")}>
-              {su ? "↗" : "↘"} {percento >= 0 ? "+" : "−"}
-              {Math.abs(percento).toLocaleString("it-IT", { maximumFractionDigits: 1 })}% su quanto
-              hai speso
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function Elenco({
   riepilogo,
   aggiunta,
@@ -265,7 +157,6 @@ function Elenco({
   aggiunta: number | null;
   vista: Vista;
 }) {
-  const soldi = useSoldi();
   const adesso = useAdesso();
   const router = useRouter();
   const [come, setCome] = useState<Ordinamento>("valore");
@@ -274,17 +165,6 @@ function Elenco({
   const eVendite = vista === "vendite";
 
   const nelleViste = riepilogo.righe.filter((r) => inVista(r, vista));
-  const posizioni = totali(nelleViste);
-  const realizzato = venditeDati ? numero(venditeDati.profitto_realizzato) : 0;
-  const { valore, costo, profitto, percento } = eVendite
-    ? {
-        // Incassato = ricavo meno le spese di vendita; il guadagno è già al netto di tutto
-        valore: venditeDati ? numero(venditeDati.ricavo) - numero(venditeDati.spese) : 0,
-        costo: venditeDati ? numero(venditeDati.costo) : 0,
-        profitto: realizzato,
-        percento: venditeDati ? numero(venditeDati.profitto_realizzato_percentuale) : null,
-      }
-    : posizioni;
   const nuova = idUltimaAggiunta(riepilogo.righe, adesso);
   const appenaAggiunta = riepilogo.righe.find((r) => r.posizione_id === aggiunta);
   const cerca = normalizza(testo);
@@ -294,8 +174,6 @@ function Elenco({
     ),
     come,
   );
-  const senzaPrezzo = nelleViste.filter((r) => r.valore === null);
-  const costoSenzaPrezzo = senzaPrezzo.reduce((somma, r) => somma + numero(r.costo), 0);
 
   function vaiA(nuovaVista: Vista) {
     router.replace(nuovaVista === "tutto" ? "/portafoglio" : `/portafoglio?vista=${nuovaVista}`, {
@@ -316,25 +194,8 @@ function Elenco({
         </Link>
       </div>
 
-      <QuadroCollezione
-        valore={valore}
-        costo={costo}
-        profitto={profitto}
-        percento={percento}
-        eVendite={eVendite}
-      />
-
-      {senzaPrezzo.length > 0 && !eVendite && (
-        <p className="mt-2 text-xs text-tenue">
-          {senzaPrezzo.length === 1
-            ? "Una posizione non ha ancora un prezzo"
-            : `${senzaPrezzo.length} posizioni non hanno ancora un prezzo`}{" "}
-          ({soldi(costoSenzaPrezzo)} di costo): restano fuori da valore e guadagno.
-        </p>
-      )}
-
       {!eVendite && vista !== "sigillati" && (
-        <div className="entra mt-5" style={ordine(2)}>
+        <div className="entra" style={ordine(2)}>
           <PiuPreziose righe={nelleViste} />
         </div>
       )}
