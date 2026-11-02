@@ -181,8 +181,8 @@ function AndamentoValore({ valoreOggi, pieno }: { valoreOggi: number; pieno: boo
         <div className="quadretti flex h-52 flex-col items-center justify-center rounded-2xl text-center">
           <span className="font-pennarello text-lg text-cielo">Il grafico sta partendo</span>
           <p className="mt-1 max-w-xs text-xs text-tenue">
-            I prezzi si aggiornano ogni notte: dal secondo giorno vedi come si muove il valore delle
-            tue carte.
+            I prezzi si aggiornano il lunedì e il giovedì: dal secondo aggiornamento vedi come si
+            muove il valore delle tue carte.
           </p>
         </div>
       ) : (
