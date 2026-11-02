@@ -12,11 +12,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { senzaRimando } from "@/lib/api";
 
-// Di quanti gradi va inclinato il telefono, rispetto a come lo si tiene, per l'inclinazione massima.
-const GRADI_PIENI = 25;
+// Di quanti gradi va inclinato il telefono, rispetto a come lo si tiene, per l'inclinazione massima:
+// pochi, perché un polso si gira di poco.
+const GRADI_PIENI = 12;
 // Quanto in fretta "come lo si tiene" segue il telefono (per evento, circa 60 al secondo): la carta
-// risponde ai movimenti e, se il telefono resta fermo inclinato, torna piano dritta.
-const ADATTAMENTO = 0.01;
+// risponde ai movimenti e, se il telefono resta fermo inclinato, torna dritta in qualche secondo.
+const ADATTAMENTO = 0.003;
+// Col telefono la carta si inclina più che col mouse: senza un puntatore sopra, deve vedersi.
+const AMPIEZZA_GIROSCOPIO = 1.5;
 
 type DeviceOrientationConPermesso = typeof DeviceOrientationEvent & {
   requestPermission?: () => Promise<"granted" | "denied">;
@@ -75,14 +78,16 @@ export function CartaOlografica({
   const giroscopioAcceso = useSyncExternalStore(nessunaIscrizione, conGiroscopio, () => false);
 
   /** x e y da 0 a 1: dove sta la luce. La carta si inclina verso di lì. */
-  function inclina(x: number, y: number) {
+  function inclina(x: number, y: number, ampiezza = 1) {
     // Al massimo un aggiornamento per fotogramma.
     cancelAnimationFrame(fotogramma.current);
     fotogramma.current = requestAnimationFrame(() => {
       const c = carta.current;
       const l = riflesso.current;
       if (!c || !l) return;
-      c.style.transform = `rotateX(${(0.5 - y) * 16}deg) rotateY(${(x - 0.5) * 20}deg) scale(1.02)`;
+      const gradiX = (0.5 - y) * 16 * ampiezza;
+      const gradiY = (x - 0.5) * 20 * ampiezza;
+      c.style.transform = `rotateX(${gradiX}deg) rotateY(${gradiY}deg) scale(1.02)`;
       l.style.setProperty("--px", `${x * 100}%`);
       l.style.setProperty("--py", `${y * 100}%`);
       l.style.opacity = "1";
@@ -103,7 +108,7 @@ export function CartaOlografica({
       ];
       const dx = Math.min(Math.max((ora[0] - riposo[0]) / GRADI_PIENI, -1), 1);
       const dy = Math.min(Math.max((ora[1] - riposo[1]) / GRADI_PIENI, -1), 1);
-      inclina(0.5 + dx / 2, 0.5 + dy / 2);
+      inclina(0.5 + dx / 2, 0.5 + dy / 2, AMPIEZZA_GIROSCOPIO);
     }
     window.addEventListener("deviceorientation", ascolta);
     return () => {
