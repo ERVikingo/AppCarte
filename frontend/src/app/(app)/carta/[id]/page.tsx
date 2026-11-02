@@ -809,8 +809,8 @@ function StoricoInPartenza({
             giorno 1
           </Adesivo>
           <p className="mx-auto mt-3 max-w-64 text-xs text-tenue">
-            Lo storico parte dal {punti[0].data}: ogni notte si aggiunge un punto e qui comparirà
-            l&apos;andamento.
+            Lo storico parte dal {punti[0].data}: il lunedì e il giovedì si aggiunge un punto e qui
+            comparirà l&apos;andamento.
           </p>
         </div>
       </div>

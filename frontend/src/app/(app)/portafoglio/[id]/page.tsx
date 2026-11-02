@@ -179,7 +179,7 @@ function Dettaglio({
       )}
 
       <p className="entra text-xs text-tenue" style={ordine(3)}>
-        Il prezzo si aggiorna ogni notte con CardTrader e gli annunci italiani.
+        Il prezzo si aggiorna il lunedì e il giovedì con CardTrader e gli annunci italiani.
         {v?.data_prezzo && ` Ultimo: ${dataBreve(v.data_prezzo)}.`}
         {netto !== null &&
           " Su Vinted chi vende non paga commissioni e la spedizione la paga chi compra."}
