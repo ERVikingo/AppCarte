@@ -379,6 +379,7 @@ export function DashboardUtente() {
   const valore = numero(r.valore_totale);
   const costo = numero(r.costo_valutato);
   const profitto = numero(r.profitto_latente);
+  const percento = numero(r.profitto_latente_percentuale);
   const nSet = new Set(r.righe.map((riga) => riga.set_nome)).size;
   const variazione30 = numero(trenta.dati?.variazione_percentuale ?? null);
 
@@ -418,11 +419,16 @@ export function DashboardUtente() {
         </div>
         <div className="entra" style={ordine(4)}>
           <Kpi
-            etichetta="Speso"
-            valore={costo}
-            formatta={soldi}
+            etichetta={profitto < 0 ? "Perdita" : "Guadagno"}
+            valore={profitto}
+            formatta={segnato}
             sotto={
-              <span className="text-tenue">oggi vale {segnato(profitto)} rispetto alla spesa</span>
+              percento !== null && (
+                <span className={classi("font-bold", percento >= 0 ? "text-su" : "text-giu")}>
+                  {percento >= 0 ? "+" : "−"}
+                  {Math.abs(percento).toLocaleString("it-IT")}% su {soldi(costo)} spesi
+                </span>
+              )
             }
           />
         </div>
