@@ -75,9 +75,9 @@ export const bloccaUtente = (username: string) =>
 export const sbloccaUtente = (utenteId: number) =>
   chiama<null>(`/api/amici/blocchi/${utenteId}`, invia("DELETE"));
 
-/** Ricerca per nome utente ESATTO: il backend non ha elenchi né ricerche parziali. */
-export const cercaUtente = (username: string) =>
-  chiama<RisultatoRicerca>(`/api/amici/cerca?username=${encodeURIComponent(username)}`);
+/** Nomi utente simili a quello scritto (da 3 lettere, al massimo 8): mai un elenco completo. */
+export const trovaUtenti = (testo: string) =>
+  chiama<RisultatoRicerca[]>(`/api/amici/trova?q=${encodeURIComponent(testo)}`);
 
 export const leggiInvito = () => chiama<{ codice: string }>("/api/amici/invito");
 export const rigeneraInvito = () =>

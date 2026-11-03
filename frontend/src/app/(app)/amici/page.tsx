@@ -1,10 +1,10 @@
 "use client";
 
-// Amici: il tuo link d'invito (con QR), la ricerca per nome utente esatto, le richieste, gli
+// Amici: il tuo link d'invito (con QR), la ricerca per nome utente, le richieste, gli
 // amici e i bloccati. Tutto passa da backend/app/api/amicizie.py.
 
 import Link from "next/link";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { BottoneAggiungiAmico, FotoPersona } from "@/components/amici";
 import { AttivitaAmici } from "@/components/attivita-amici";
 import { ClassificaAmici } from "@/components/confronti";
@@ -20,7 +20,6 @@ import {
   aggiornaAmici,
   annullaRichiesta,
   bloccaUtente,
-  cercaUtente,
   leggiAmici,
   leggiBlocchi,
   leggiInvito,
@@ -30,6 +29,7 @@ import {
   rigeneraInvito,
   sbloccaUtente,
   togliAmico,
+  trovaUtenti,
   useGiroAmici,
   useRichiesteInAttesa,
 } from "@/lib/amici";
@@ -189,94 +189,102 @@ function Invito() {
   );
 }
 
-/** Ricerca per nome utente esatto: non c'è un elenco degli utenti. */
+const MIN_LETTERE = 3;
+
+/** Ricerca per nome utente: mentre scrivi (da 3 lettere) propone i nomi simili. */
 function Ricerca({ onCambio }: { onCambio: () => void }) {
   const [testo, setTesto] = useState("");
   const [inCorso, setInCorso] = useState(false);
-  const [trovato, setTrovato] = useState<RisultatoRicerca | null>(null);
+  const [trovati, setTrovati] = useState<RisultatoRicerca[] | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
+  const nome = testo.trim().replace(/^@/, "");
+  const abbastanza = nome.length >= MIN_LETTERE;
 
-  async function cerca(evento: FormEvent) {
-    evento.preventDefault();
-    const nome = testo.trim().replace(/^@/, "");
-    if (!nome) return;
-    setInCorso(true);
-    setTrovato(null);
-    setErrore(null);
-    try {
-      setTrovato(await cercaUtente(nome));
-    } catch (e) {
-      setErrore(
-        e instanceof ErroreAccesso && e.stato === 404
-          ? "Nessuno con questo nome utente. Scrivilo per intero, senza errori."
-          : messaggio(e),
-      );
-    } finally {
-      setInCorso(false);
-    }
-  }
+  useEffect(() => {
+    if (!abbastanza) return;
+    let scaduta = false;
+    const timer = setTimeout(async () => {
+      setInCorso(true);
+      try {
+        const risultati = await trovaUtenti(nome);
+        if (scaduta) return;
+        setTrovati(risultati);
+        setErrore(null);
+      } catch (e) {
+        if (scaduta) return;
+        setTrovati(null);
+        setErrore(messaggio(e));
+      } finally {
+        if (!scaduta) setInCorso(false);
+      }
+    }, 350);
+    return () => {
+      scaduta = true;
+      clearTimeout(timer);
+    };
+  }, [nome, abbastanza]);
 
-  const stato = trovato?.amicizia.stato;
   return (
     <div>
-      <form onSubmit={cerca} className="flex gap-2">
-        <div className="flex min-w-0 flex-1 items-center rounded-full border border-linea bg-superficie-2 pl-4 focus-within:border-brand focus-within:ring-4 focus-within:ring-brand-tenue">
-          <span aria-hidden className="text-sm font-semibold text-spento">
-            @
+      <div className="flex items-center rounded-full border border-linea bg-superficie-2 pl-4 focus-within:border-brand focus-within:ring-4 focus-within:ring-brand-tenue">
+        <span aria-hidden className="text-sm font-semibold text-spento">
+          @
+        </span>
+        <input
+          value={testo.replace(/^@/, "")}
+          onChange={(e) => setTesto(e.target.value)}
+          aria-label="Nome utente"
+          placeholder="cerca un nome utente"
+          maxLength={30}
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          className="min-w-0 flex-1 bg-transparent py-2.5 pl-1 pr-4 text-sm font-semibold outline-none"
+        />
+        {abbastanza && inCorso && (
+          <span aria-hidden className="pr-4 text-sm text-spento">
+            …
           </span>
-          <input
-            value={testo.replace(/^@/, "")}
-            onChange={(e) => setTesto(e.target.value)}
-            aria-label="Nome utente esatto"
-            placeholder="nome utente esatto"
-            maxLength={30}
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent py-2.5 pl-1 pr-4 text-sm font-semibold outline-none"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={inCorso || !testo.trim()}
-          className={classi(BOTTONE, "bg-brand text-su-brand")}
-        >
-          {inCorso ? "…" : "Cerca"}
-        </button>
-      </form>
-      {errore && (
+        )}
+      </div>
+      {nome.length > 0 && !abbastanza && (
+        <p className="mt-2 px-1 text-xs text-spento">
+          Scrivi almeno {MIN_LETTERE} lettere del nome utente.
+        </p>
+      )}
+      {abbastanza && errore && (
         <div className="mt-2" role="status">
           <Avviso tono="neutro">{errore}</Avviso>
         </div>
       )}
-      {trovato && (
+      {abbastanza && trovati && trovati.length === 0 && !inCorso && !errore && (
+        <div className="mt-2" role="status">
+          <Avviso tono="neutro">Nessuno con un nome simile a «{nome}».</Avviso>
+        </div>
+      )}
+      {abbastanza && trovati && trovati.length > 0 && (
         <div className="mt-3">
           <Elenco>
-            <RigaPersona persona={trovato.persona}>
-              {stato === "nessuno" || stato === "rifiutata" ? (
-                trovato.persona.username && (
-                  <BottoneAggiungiAmico username={trovato.persona.username} />
-                )
-              ) : (
-                <span className="text-xs font-semibold text-tenue">
-                  {stato === "amici"
-                    ? "Siete amici"
-                    : stato === "richiesta_inviata"
-                      ? "Richiesta mandata"
-                      : "Ti ha chiesto l'amicizia"}
-                </span>
-              )}
-            </RigaPersona>
+            {trovati.map(({ persona, amicizia }) => (
+              <RigaPersona key={persona.id} persona={persona}>
+                {amicizia.stato === "nessuno" || amicizia.stato === "rifiutata" ? (
+                  persona.username && <BottoneAggiungiAmico username={persona.username} />
+                ) : amicizia.stato === "richiesta_ricevuta" ? (
+                  <button
+                    type="button"
+                    onClick={onCambio}
+                    className="text-xs font-semibold underline underline-offset-4"
+                  >
+                    Ti ha chiesto l&apos;amicizia: vai alle richieste
+                  </button>
+                ) : (
+                  <span className="text-xs font-semibold text-tenue">
+                    {amicizia.stato === "amici" ? "Siete amici" : "Richiesta mandata"}
+                  </span>
+                )}
+              </RigaPersona>
+            ))}
           </Elenco>
-          {stato === "richiesta_ricevuta" && (
-            <button
-              type="button"
-              onClick={onCambio}
-              className="mt-2 px-1 text-xs font-semibold underline underline-offset-4"
-            >
-              Vai alle richieste ricevute
-            </button>
-          )}
         </div>
       )}
     </div>
@@ -597,8 +605,8 @@ function Contenuto() {
           <Sezione titolo="Cerca per nome utente">
             <Ricerca onCambio={aggiornaAmici} />
             <p className="mt-2 px-1 text-[11px] text-spento">
-              Serve il nome esatto: non c&apos;è un elenco di tutti gli utenti, così nessuno può
-              raccogliere i vostri nomi.
+              Scrivi almeno 3 lettere: ti proponiamo i nomi simili, ma non c&apos;è un elenco di
+              tutti gli utenti.
             </p>
           </Sezione>
         </div>
