@@ -16,7 +16,7 @@ import {
 import { MarchioLogo, ScrittaLogo } from "./Logo";
 import { useRichiesteInAttesa } from "@/lib/amici";
 import { useScambiDaRispondere } from "@/lib/scambi";
-import { registraServiceWorker } from "@/lib/notifiche";
+import { registraServiceWorker, sincronizzaPush } from "@/lib/notifiche";
 import { useSessione } from "@/lib/sessione";
 import { Campanella } from "./Campanella";
 import { InvitoNotifiche } from "./InvitoNotifiche";
@@ -198,9 +198,15 @@ function ControlloPrimoAvvio() {
 
 /** Il service worker mostra le notifiche push anche a sito chiuso (public/sw.js). */
 function ServiceWorker() {
+  const { utente } = useSessione();
+  const utenteId = utente?.id ?? null;
   useEffect(() => {
     registraServiceWorker()?.catch(() => null);
   }, []);
+  // A ogni accesso il dispositivo già iscritto si ripresenta al backend (vedi sincronizzaPush).
+  useEffect(() => {
+    if (utenteId !== null) sincronizzaPush().catch(() => null);
+  }, [utenteId]);
   return null;
 }
 

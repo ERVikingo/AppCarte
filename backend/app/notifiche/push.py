@@ -88,6 +88,38 @@ def push_attive() -> bool:
     return chiave_pubblica() is not None
 
 
+# Risposte (di Apple) che dicono che l'iscrizione non serve più: fatta con un'altra chiave
+# VAPID o di un dispositivo non più registrato. Si toglie; il telefono si riiscrive da solo
+# alla prossima apertura dell'app (frontend: sincronizzaPush in src/lib/notifiche.ts).
+MOTIVI_ISCRIZIONE_NON_VALIDA = {
+    "VapidPkHashMismatch",
+    "BadDeviceToken",
+    "DeviceTokenNotForTopic",
+    "ExpiredSubscription",
+    "Unregistered",
+}
+
+
+def _motivo(risposta) -> str | None:
+    """Il motivo del rifiuto dato dal servizio push (Apple: {"reason": "BadJwtToken"})."""
+    if risposta is None:
+        return None
+    try:
+        dati = risposta.json()
+    except Exception:
+        testo = (getattr(risposta, "text", "") or "").strip()
+        return testo[:120] or None
+    if isinstance(dati, dict):
+        motivo = dati.get("reason") or dati.get("message") or dati.get("error")
+        return str(motivo)[:120] if motivo else None
+    return None
+
+
+def _servizio(endpoint: str) -> str:
+    """Solo il nome del servizio (es. web.push.apple.com): l'endpoint intero è il dispositivo."""
+    return endpoint.removeprefix("https://").split("/")[0]
+
+
 def invia_push(iscrizione: IscrizionePush, messaggio: MessaggioPush) -> EsitoPush:
     privata = chiave_privata_push()
     if privata is None:
@@ -106,10 +138,17 @@ def invia_push(iscrizione: IscrizionePush, messaggio: MessaggioPush) -> EsitoPus
         )
     except WebPushException as errore:
         codice = errore.response.status_code if errore.response is not None else None
-        if codice in (404, 410):
+        motivo = _motivo(errore.response)
+        if codice in (404, 410) or motivo in MOTIVI_ISCRIZIONE_NON_VALIDA:
+            log.warning("Push: iscrizione non più valida (HTTP %s %s), la tolgo", codice, motivo)
             return EsitoPush.SCADUTA
-        # Il messaggio di errore può contenere l'endpoint: basta il codice.
-        log.warning("Push rifiutata dal servizio (HTTP %s)", codice)
+        # Il messaggio di errore può contenere l'endpoint: bastano servizio, codice e motivo.
+        log.warning(
+            "Push rifiutata da %s (HTTP %s): %s",
+            _servizio(iscrizione.endpoint),
+            codice,
+            motivo or "motivo non indicato",
+        )
         return EsitoPush.ERRORE
     except Exception:
         log.exception("Invio push fallito")

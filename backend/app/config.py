@@ -1,6 +1,7 @@
 """Configurazione letta dall'ambiente (file .env nella radice del progetto)."""
 
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -68,13 +69,40 @@ def chiave_privata_push() -> str | None:
     return os.environ.get("VAPID_PRIVATE_KEY", "").strip() or None
 
 
+_EMAIL = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
+# Domini che i servizi push rifiutano: Apple risponde 403 BadJwtToken a un contatto finto.
+_DOMINI_FINTI = ("example.com", "example.org", "example.net", "localhost", "esempio.it")
+
+
+def _contatto_valido(testo: str) -> str | None:
+    """Un contatto accettato dai servizi push (`mailto:indirizzo` o `https://sito`), o None.
+
+    Ripulisce le forme comuni: "Doki Doki <avvisi@sito.it>", "mailto: avvisi@sito.it",
+    un indirizzo senza "mailto:". Apple scarta spazi, parentesi angolari e domini finti.
+    """
+    testo = testo.strip()
+    if testo.startswith("https://"):
+        host = testo.removeprefix("https://").split("/")[0].split(":")[0].lower()
+        if "." in host and not host.endswith((".local", *_DOMINI_FINTI)):
+            return testo.rstrip("/")
+        return None
+    trovata = _EMAIL.search(testo)
+    if trovata is None or trovata.group(1).lower().endswith(_DOMINI_FINTI):
+        return None
+    return f"mailto:{trovata.group(0)}"
+
+
 def contatto_push() -> str:
-    """Contatto mandato ai servizi push (Google, Apple, Mozilla) insieme alle notifiche."""
-    contatto = os.environ.get("VAPID_SUBJECT", "").strip()
-    if contatto:
-        return contatto
-    mittente = os.environ.get("SMTP_FROM", "").strip()
-    return f"mailto:{mittente}" if "@" in mittente else "mailto:avvisi@example.com"
+    """Contatto mandato ai servizi push (Google, Apple, Mozilla) insieme alle notifiche.
+
+    Va nel token VAPID (campo `sub`): Apple rifiuta le push se non è un mailto o un https
+    valido. In ordine: VAPID_SUBJECT, il mittente delle email, l'indirizzo del sito.
+    """
+    for candidato in (os.environ.get("VAPID_SUBJECT", ""), os.environ.get("SMTP_FROM", "")):
+        contatto = _contatto_valido(candidato)
+        if contatto:
+            return contatto
+    return _contatto_valido(url_app()) or "https://github.com/ERVikingo/AppCarte"
 
 
 def impostazioni_smtp() -> dict | None:

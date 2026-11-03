@@ -243,6 +243,19 @@ export async function attivaPush(): Promise<void> {
   nuovoGiro();
 }
 
+/**
+ * All'apertura dell'app: se questo dispositivo ha già il permesso e un'iscrizione, la ridà al
+ * backend (che può averla tolta, per esempio dopo un cambio di chiave del server o un altro
+ * account sullo stesso telefono) e la rifà se è stata fatta con una chiave vecchia. Non chiede
+ * niente all'utente.
+ */
+export async function sincronizzaPush(): Promise<void> {
+  if (!supportate() || Notification.permission !== "granted") return;
+  const registrazione = await navigator.serviceWorker.getRegistration("/");
+  if (!(await registrazione?.pushManager.getSubscription())) return;
+  await attivaPush();
+}
+
 /** Toglie questo dispositivo: niente più push qui (gli altri dispositivi restano). */
 export async function disattivaPush(): Promise<void> {
   if (!supportate()) return;
