@@ -345,7 +345,7 @@ def elimina_acquisto(
     if posizione.vendite:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "Questo acquisto ha vendite collegate: non si può eliminare.",
+            "Hai già registrato vendite di questo acquisto: annullale prima di toglierlo dalla collezione.",
         )
     db.delete(posizione)
     db.commit()
