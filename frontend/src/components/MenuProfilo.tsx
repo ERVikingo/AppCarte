@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { type Tema, usePreferenze } from "@/lib/preferenze";
-import { useRichiesteInAttesa } from "@/lib/amici";
 import { useScambiDaRispondere } from "@/lib/scambi";
 import { esci, useSessione } from "@/lib/sessione";
 import { IconaLuna, IconaSole } from "./icone";
@@ -24,9 +23,7 @@ export function MenuProfilo() {
   const contenitore = useRef<HTMLDivElement>(null);
   const { tema, impostaTema } = usePreferenze();
   const { fase, utente } = useSessione();
-  const richieste = useRichiesteInAttesa();
   const scambi = useScambiDaRispondere();
-  const daVedere = richieste + scambi;
   const router = useRouter();
   const nome = utente ? (utente.nome ?? utente.email.split("@")[0]) : null;
 
@@ -54,11 +51,7 @@ export function MenuProfilo() {
         onClick={() => setAperto((a) => !a)}
         aria-expanded={aperto}
         aria-haspopup="menu"
-        aria-label={
-          daVedere > 0
-            ? `Profilo e impostazioni, ${daVedere} ${daVedere === 1 ? "cosa aspetta" : "cose aspettano"} una tua risposta`
-            : "Profilo e impostazioni"
-        }
+        aria-label="Profilo e impostazioni"
         className={classi(
           "relative rounded-full transition hover:-rotate-6",
           aperto && "-rotate-6 ring-4 ring-rosa/30",
@@ -66,10 +59,6 @@ export function MenuProfilo() {
         )}
       >
         <Avatar utente={utente} className="h-11 w-11 rounded-full" />
-        {daVedere > 0 && (
-          // Sul telefono la voce Amici sta in questo menu: il pallino dice che c'è da rispondere.
-          <span className="absolute -right-0.5 -top-0.5 h-3.5 w-3.5 animate-pop rounded-full border-2 border-fondo bg-rosa" />
-        )}
       </button>
 
       {aperto && (
@@ -98,20 +87,6 @@ export function MenuProfilo() {
                 >
                   Profilo e impostazioni
                   <span aria-hidden>→</span>
-                </Link>
-                <Link
-                  href="/amici"
-                  onClick={() => setAperto(false)}
-                  className="flex items-center justify-between rounded-xl px-3 py-2 text-sm font-bold transition hover:bg-superficie-2"
-                >
-                  Amici e inviti
-                  {richieste > 0 ? (
-                    <span className="rounded-full bg-rosa px-2 py-0.5 text-[10px] font-extrabold text-white">
-                      {richieste} {richieste === 1 ? "richiesta" : "richieste"}
-                    </span>
-                  ) : (
-                    <span aria-hidden>→</span>
-                  )}
                 </Link>
                 <Link
                   href="/scambi"

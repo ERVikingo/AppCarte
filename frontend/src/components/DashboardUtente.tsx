@@ -398,7 +398,7 @@ export function DashboardUtente() {
               <span className="font-bold">
                 {variazione30 === null
                   ? `${r.n_copie} ${r.n_copie === 1 ? "copia" : "copie"} · prezzi del ${dataBreve(r.data_prezzo_piu_recente)}`
-                  : `${variazione30 >= 0 ? "↗" : "↘"} ${Math.abs(variazione30).toLocaleString("it-IT")}% in 30 giorni`}
+                  : `${variazione30 >= 0 ? "+" : "−"}${Math.abs(variazione30).toLocaleString("it-IT")}% in 30 giorni`}
               </span>
             }
           />
@@ -423,7 +423,8 @@ export function DashboardUtente() {
             sotto={
               percento !== null && (
                 <span className={classi("font-bold", percento >= 0 ? "text-su" : "text-giu")}>
-                  {percento >= 0 ? "↗" : "↘"} {Math.abs(percento).toLocaleString("it-IT")}%
+                  {percento >= 0 ? "+" : "−"}
+                  {Math.abs(percento).toLocaleString("it-IT")}%
                 </span>
               )
             }

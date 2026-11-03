@@ -205,7 +205,7 @@ export function RigaPosizione({
             <div
               className={classi("cifre text-xs font-bold", profitto >= 0 ? "text-su" : "text-giu")}
             >
-              {profitto >= 0 ? "↗" : "↘"} {segnato(profitto)}
+              {segnato(profitto)}
             </div>
           )}
         </div>
@@ -276,7 +276,7 @@ export function TesseraPosizione({
                   profitto >= 0 ? "text-su" : "text-giu",
                 )}
               >
-                {profitto >= 0 ? "↗" : "↘"} {segnato(profitto)}
+                {segnato(profitto)}
               </div>
             )}
           </div>
@@ -286,7 +286,7 @@ export function TesseraPosizione({
   );
 }
 
-/** Guadagno o perdita in una pillola colorata: "↗ +4,50 € · +35%". */
+/** Guadagno o perdita in una pillola colorata: "+4,50 € · +35%". Il colore dice il verso. */
 export function PillolaGuadagno({
   profitto,
   percento,
@@ -306,7 +306,7 @@ export function PillolaGuadagno({
         className,
       )}
     >
-      {su ? "↗" : "↘"} {segnato(profitto)}
+      {segnato(profitto)}
       {percento !== null && (
         <span className="opacity-75">
           · {percento >= 0 ? "+" : "−"}
@@ -388,7 +388,9 @@ export function CartaPortafoglio({
             <div className="cifre titolo text-xl leading-none">
               {valore === null ? "—" : soldi(valore)}
             </div>
-            <div className="cifre mt-1 text-[11px] text-tenue">pagata {soldi(costo)}</div>
+            <div className="cifre mt-1 text-[11px] text-tenue">
+              {riga.sbustata ? "sbustata" : `pagata ${soldi(costo)}`}
+            </div>
             <div className="mt-1.5">
               {profitto === null ? (
                 <span className="text-[11px] text-spento">ancora senza prezzo</span>
