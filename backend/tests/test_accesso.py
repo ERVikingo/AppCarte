@@ -43,7 +43,8 @@ def client(db):
 
 def registra(client, email="Mattia@Esempio.it", password="password-lunga", nome="Mattia"):
     return client.post(
-        "/api/accesso/registrati", json={"email": email, "password": password, "nome": nome}
+        "/api/accesso/registrati",
+        json={"email": email, "password": password, "nome": nome, "consenso": True},
     )
 
 

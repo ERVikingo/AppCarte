@@ -61,7 +61,9 @@ def client(db, contatori, email_inviate):
 
 
 def registra(client, email="mattia@esempio.it", password=PASSWORD):
-    r = client.post("/api/accesso/registrati", json={"email": email, "password": password})
+    r = client.post(
+        "/api/accesso/registrati", json={"email": email, "password": password, "consenso": True}
+    )
     assert r.status_code == 201
     return r.json()["token"]
 

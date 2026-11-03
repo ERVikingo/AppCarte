@@ -138,10 +138,12 @@ def test_catalogo_si_blocca_oltre_il_limite_per_ip(client, monkeypatch):
 def test_limite_per_utente_non_blocca_gli_altri(client, monkeypatch):
     monkeypatch.setattr(limite, "MAX_RICHIESTE_UTENTE", 2)
     token_a = client.post(
-        "/api/accesso/registrati", json={"email": "a@esempio.it", "password": "password-lunga-a"}
+        "/api/accesso/registrati",
+        json={"email": "a@esempio.it", "password": "password-lunga-a", "consenso": True},
     ).json()["token"]
     token_b = client.post(
-        "/api/accesso/registrati", json={"email": "b@esempio.it", "password": "password-lunga-b"}
+        "/api/accesso/registrati",
+        json={"email": "b@esempio.it", "password": "password-lunga-b", "consenso": True},
     ).json()["token"]
     intestazione_a = {"Authorization": f"Bearer {token_a}"}
     intestazione_b = {"Authorization": f"Bearer {token_b}"}

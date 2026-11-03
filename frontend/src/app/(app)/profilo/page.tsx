@@ -36,8 +36,10 @@ import {
   aggiornaPrivacy,
   cambiaNome,
   caricaFoto,
+  eliminaAccount,
   esci,
   impostaNomeUtente,
+  leggiIMieiDati,
   nomeVisibile,
   togliFoto,
   useSessione,
@@ -542,6 +544,137 @@ function Notifiche() {
   );
 }
 
+/** Scarica tutti i dati ed elimina l'account: i diritti di accesso e di cancellazione (GDPR). */
+function IMieiDati() {
+  const router = useRouter();
+  const [inCorso, setInCorso] = useState<"scarica" | "elimina" | null>(null);
+  const [chiede, setChiede] = useState(false);
+  const [password, setPassword] = useState("");
+  const [messaggio, setMessaggio] = useState<{ tono: "ok" | "errore"; testo: string } | null>(null);
+
+  async function scarica() {
+    setInCorso("scarica");
+    setMessaggio(null);
+    try {
+      const testo = await leggiIMieiDati();
+      const url = URL.createObjectURL(new Blob([testo], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "doki-doki-i-miei-dati.json";
+      link.click();
+      URL.revokeObjectURL(url);
+      setMessaggio({ tono: "ok", testo: "Fatto: il file è nei tuoi download." });
+    } catch (e) {
+      setMessaggio({
+        tono: "errore",
+        testo: e instanceof ErroreAccesso ? e.message : "Non ci sono riuscito, riprova.",
+      });
+    } finally {
+      setInCorso(null);
+    }
+  }
+
+  async function elimina(evento: FormEvent) {
+    evento.preventDefault();
+    setInCorso("elimina");
+    setMessaggio(null);
+    try {
+      await eliminaAccount(password);
+      router.push("/");
+    } catch (e) {
+      setMessaggio({
+        tono: "errore",
+        testo: e instanceof ErroreAccesso ? e.message : "Non ci sono riuscito, riprova.",
+      });
+      setInCorso(null);
+    }
+  }
+
+  return (
+    <Sezione titolo="I tuoi dati">
+      <div className="space-y-3 rounded-pannello border border-linea bg-superficie p-4">
+        <p className="text-xs text-tenue">
+          Puoi scaricare tutto quello che Doki Doki sa di te, oppure eliminare l&apos;account con
+          tutti i dati. Leggi come li trattiamo nell&apos;
+          <Link href="/privacy" className="font-semibold text-testo underline">
+            informativa privacy
+          </Link>
+          .
+        </p>
+        <button
+          type="button"
+          onClick={scarica}
+          disabled={inCorso !== null}
+          className="w-full rounded-2xl border border-linea py-3 text-sm font-bold text-testo transition hover:bg-superficie-2 disabled:opacity-60"
+        >
+          {inCorso === "scarica" ? "Preparo il file…" : "Scarica i miei dati"}
+        </button>
+        {!chiede ? (
+          <button
+            type="button"
+            onClick={() => setChiede(true)}
+            className="w-full rounded-2xl border border-linea py-3 text-sm font-bold text-giu transition hover:bg-giu-tenue"
+          >
+            Elimina il mio account
+          </button>
+        ) : (
+          <form onSubmit={elimina} className="space-y-2.5 rounded-2xl border border-giu p-3">
+            <p className="text-xs text-testo">
+              Si cancellano subito e per sempre collezione, wishlist, amici, scambi e notifiche. Non
+              si può tornare indietro. Scrivi la password per confermare.
+            </p>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              aria-label="Password per confermare"
+              placeholder="La tua password"
+              className="w-full rounded-xl border border-linea bg-superficie-2 px-3.5 py-2.5 text-sm outline-none focus:border-brand"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setChiede(false);
+                  setPassword("");
+                  setMessaggio(null);
+                }}
+                className="flex-1 rounded-xl border border-linea py-2.5 text-sm font-bold text-tenue hover:bg-superficie-2"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                disabled={inCorso !== null || !password}
+                className="flex-1 rounded-xl bg-giu py-2.5 text-sm font-extrabold text-white disabled:opacity-60"
+              >
+                {inCorso === "elimina" ? "Elimino…" : "Elimina per sempre"}
+              </button>
+            </div>
+          </form>
+        )}
+        {messaggio && (
+          <div role="status">
+            <Avviso tono={messaggio.tono === "ok" ? "neutro" : "errore"}>{messaggio.testo}</Avviso>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-[11px] font-semibold text-spento">
+          <Link href="/privacy" className="hover:text-testo hover:underline">
+            Informativa privacy
+          </Link>
+          <Link href="/termini" className="hover:text-testo hover:underline">
+            Termini d&apos;uso
+          </Link>
+          <Link href="/note-legali" className="hover:text-testo hover:underline">
+            Marchi e note legali
+          </Link>
+        </div>
+      </div>
+    </Sezione>
+  );
+}
+
 function Impostazioni() {
   const router = useRouter();
   const { utente } = useSessione();
@@ -658,7 +791,11 @@ function Impostazioni() {
         </Sezione>
       </div>
 
-      <div className="entra space-y-3" style={ordine(5)}>
+      <div className="entra" style={ordine(5)}>
+        <IMieiDati />
+      </div>
+
+      <div className="entra space-y-3" style={ordine(6)}>
         <Link
           href="/benvenuto"
           className="block rounded-2xl border border-linea px-4 py-3 text-sm text-tenue transition hover:bg-superficie-2 hover:text-testo"
