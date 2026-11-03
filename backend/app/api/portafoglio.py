@@ -83,6 +83,8 @@ class DatiAcquisto(BaseModel):
     data_acquisto: date | None = None
     ubicazione_id: int | None = None
     note: str | None = Field(default=None, max_length=1000)
+    # Trovata in una bustina: non si è pagata, quindi costo e spese sono zero.
+    sbustata: bool = False
 
     @field_validator("societa_grading")
     @classmethod
@@ -109,6 +111,13 @@ class DatiAcquisto(BaseModel):
             raise ValueError("Una carta gradata ha sia la società sia il voto.")
         if self.societa_grading is not None and self.condizione is not None:
             raise ValueError("Una carta gradata non ha condizione: conta il voto.")
+        return self
+
+    @model_validator(mode="after")
+    def _sbustata_gratis(self) -> "DatiAcquisto":
+        if self.sbustata:
+            self.costo_unitario = Decimal("0")
+            self.spese = Decimal("0")
         return self
 
     @field_validator("lingua")
@@ -158,6 +167,7 @@ class Acquisto(BaseModel):
     ubicazione_id: int | None
     note: str | None
     copie_vendute: int
+    sbustata: bool = False
 
     @classmethod
     def da_posizione(cls, posizione: PosizionePortafoglio) -> "Acquisto":
@@ -181,6 +191,7 @@ class Acquisto(BaseModel):
             ubicazione_id=posizione.ubicazione_id,
             note=posizione.note,
             copie_vendute=vendute,
+            sbustata=posizione.sbustata,
         )
 
 
@@ -216,6 +227,8 @@ def controlla_tipo_della_carta(carta: Carta, dati: DatiAcquisto) -> None:
     """ValueError se un sigillato è indicato come gradato o con una condizione."""
     if carta.tipo == TIPO_CARTA:
         return
+    if dati.sbustata:
+        raise ValueError("Da una bustina escono carte singole, non prodotti sigillati.")
     if dati.societa_grading is not None:
         raise ValueError("Solo le carte singole si possono gradare, non i prodotti sigillati.")
     if dati.condizione is not None:
@@ -252,6 +265,7 @@ def _applica(posizione: PosizionePortafoglio, dati: DatiAcquisto) -> None:
     posizione.data_acquisto = dati.data_acquisto
     posizione.ubicazione_id = dati.ubicazione_id
     posizione.note = dati.note
+    posizione.sbustata = dati.sbustata
 
 
 def _ricarica(db: Session, posizione: PosizionePortafoglio) -> Acquisto:
@@ -372,6 +386,7 @@ class RigaRiepilogo(BaseModel):
     creato_il: datetime | None = None  # per riconoscere l'ultima carta aggiunta
     tipo: str = TIPO_CARTA  # carta, oppure bustina, box, case, tin, mazzo
     grading: str | None = None  # "PSA 9": carta gradata, valutata con i prezzi delle gradate
+    sbustata: bool = False  # trovata in una bustina, non comprata
 
 
 def _dati_carta(posizione: PosizionePortafoglio) -> dict:
@@ -384,6 +399,7 @@ def _dati_carta(posizione: PosizionePortafoglio) -> dict:
         "ubicazione": posizione.ubicazione.nome if posizione.ubicazione else None,
         "data_acquisto": posizione.data_acquisto,
         "creato_il": posizione.creato_il,
+        "sbustata": posizione.sbustata,
     }
 
 

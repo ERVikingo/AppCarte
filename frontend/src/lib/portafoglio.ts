@@ -47,6 +47,8 @@ export type RigaPortafoglio = {
   ubicazione: string | null;
   data_acquisto: string | null;
   creato_il: string | null;
+  /** Trovata in una bustina invece che comprata: costo zero. */
+  sbustata: boolean;
 };
 
 export type Riepilogo = {
@@ -92,6 +94,7 @@ export type Acquisto = {
   ubicazione_id: number | null;
   note: string | null;
   copie_vendute: number;
+  sbustata: boolean;
 };
 
 export type DettaglioAcquisto = Acquisto & {
@@ -120,6 +123,8 @@ export type DatiAcquisto = {
   data_acquisto: string | null;
   ubicazione_id: number | null;
   note: string | null;
+  /** Trovata in una bustina: il backend mette costo e spese a zero. */
+  sbustata: boolean;
 };
 
 /** Società di grading che il backend riconosce (backend/app/prezzi/gradate.py). */

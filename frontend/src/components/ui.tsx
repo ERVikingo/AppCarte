@@ -369,12 +369,13 @@ export function BadgeConfidenza({ livello }: { livello: Confidenza }) {
   );
 }
 
-/** Variazione percentuale colorata: verde se sale, rosso se scende. */
+/** Variazione percentuale colorata: verde se sale, rosso se scende; il segno al posto delle frecce. */
 export function Variazione({ percento, className }: { percento: number; className?: string }) {
   const sale = percento >= 0;
   return (
     <span className={classi("cifre text-xs font-bold", sale ? "text-su" : "text-giu", className)}>
-      {sale ? "↗" : "↘"} {Math.abs(percento).toLocaleString("it-IT", { maximumFractionDigits: 1 })}%
+      {sale ? "+" : "−"}
+      {Math.abs(percento).toLocaleString("it-IT", { maximumFractionDigits: 1 })}%
     </span>
   );
 }

@@ -183,6 +183,7 @@ type Iniziale = {
   lingua: string;
   condizione: string;
   gradata: boolean;
+  sbustata: boolean;
   societa: string;
   voto: string;
   prezzo: string;
@@ -208,6 +209,7 @@ function Modulo({
   const [lingua, setLingua] = useState(iniziale.lingua);
   const [condizione, setCondizione] = useState(iniziale.condizione);
   const [gradata, setGradata] = useState(iniziale.gradata);
+  const [sbustataScelta, setSbustata] = useState(iniziale.sbustata);
   const [societa, setSocieta] = useState(iniziale.societa);
   const [voto, setVoto] = useState(iniziale.voto);
   const [prezzo, setPrezzo] = useState(iniziale.prezzo);
@@ -231,11 +233,14 @@ function Modulo({
   ];
   const prezzoValido = importo(prezzo);
   const speseValide = importo(spese);
-  const costoTotale =
-    prezzoValido !== null && speseValide !== null
+  const sigillato = eSigillato(carta.tipo);
+  // Da una bustina escono solo carte singole: un sigillato non si "sbusta".
+  const sbustata = sbustataScelta && !sigillato;
+  const costoTotale = sbustata
+    ? 0
+    : prezzoValido !== null && speseValide !== null
       ? Number(prezzoValido) * quantita + Number(speseValide)
       : null;
-  const sigillato = eSigillato(carta.tipo);
   const conGrading = gradata && !sigillato;
   const etichettaOggi = conGrading ? etichettaGrading(societa, voto) : condizione;
   // Una carta gradata si valuta con i prezzi delle gradate, mai con quelli delle raw;
@@ -247,11 +252,11 @@ function Modulo({
 
   async function salva(evento: FormEvent) {
     evento.preventDefault();
-    if (prezzoValido === null || prezzo.trim() === "") {
-      setErrore("Scrivi quanto l'hai pagata, ad esempio 4,50.");
+    if (!sbustata && (prezzoValido === null || prezzo.trim() === "")) {
+      setErrore("Scrivi quanto l'hai pagata, ad esempio 4,50, o spunta «L'ho sbustata».");
       return;
     }
-    if (speseValide === null) {
+    if (!sbustata && speseValide === null) {
       setErrore("Le spese vanno scritte come un importo, ad esempio 1,20 (o lasciate vuote).");
       return;
     }
@@ -276,8 +281,9 @@ function Modulo({
           condizione: conGrading || sigillato ? null : condizione,
           societa_grading: conGrading ? societa : null,
           voto: conGrading ? voto : null,
-          costo_unitario: prezzoValido,
-          spese: speseValide,
+          costo_unitario: sbustata ? "0" : (prezzoValido ?? "0"),
+          spese: sbustata ? "0" : (speseValide ?? "0"),
+          sbustata,
           data_acquisto: data || null,
           ubicazione_id: ubicazioneId,
           note: modifica?.note ?? null,
@@ -436,42 +442,61 @@ function Modulo({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-3">
-          <label>
-            <Titoletto>Prezzo pagato</Titoletto>
-            <div className="relative">
-              <Campo
-                inputMode="decimal"
-                value={prezzo}
-                onChange={(e) => setPrezzo(e.target.value)}
-                placeholder="4,50"
-                aria-invalid={prezzoValido === null}
-                className="cifre pr-8 font-bold"
-              />
-              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-spento">
-                €
+        {!sigillato && (
+          <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-linea bg-superficie p-3 has-[:checked]:border-brand">
+            <input
+              type="checkbox"
+              checked={sbustata}
+              onChange={(e) => setSbustata(e.target.checked)}
+              className="h-5 w-5 shrink-0 accent-[var(--brand)]"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-bold">L&apos;ho sbustata</span>
+              <span className="block text-[11px] text-spento">
+                Trovata aprendo una bustina, non comprata: non serve il prezzo.
               </span>
-            </div>
-            <span className="mt-1 block text-[11px] text-spento">a copia</span>
+            </span>
           </label>
-          <label>
-            <Titoletto>Spese</Titoletto>
-            <div className="relative">
-              <Campo
-                inputMode="decimal"
-                value={spese}
-                onChange={(e) => setSpese(e.target.value)}
-                placeholder="0,00"
-                aria-invalid={speseValide === null}
-                className="cifre pr-8 font-bold"
-              />
-              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-spento">
-                €
-              </span>
-            </div>
-            <span className="mt-1 block text-[11px] text-spento">spedizione, commissioni</span>
-          </label>
-        </div>
+        )}
+
+        {!sbustata && (
+          <div className="grid grid-cols-2 gap-3">
+            <label>
+              <Titoletto>Prezzo pagato</Titoletto>
+              <div className="relative">
+                <Campo
+                  inputMode="decimal"
+                  value={prezzo}
+                  onChange={(e) => setPrezzo(e.target.value)}
+                  placeholder="4,50"
+                  aria-invalid={prezzoValido === null}
+                  className="cifre pr-8 font-bold"
+                />
+                <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-spento">
+                  €
+                </span>
+              </div>
+              <span className="mt-1 block text-[11px] text-spento">a copia</span>
+            </label>
+            <label>
+              <Titoletto>Spese</Titoletto>
+              <div className="relative">
+                <Campo
+                  inputMode="decimal"
+                  value={spese}
+                  onChange={(e) => setSpese(e.target.value)}
+                  placeholder="0,00"
+                  aria-invalid={speseValide === null}
+                  className="cifre pr-8 font-bold"
+                />
+                <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-spento">
+                  €
+                </span>
+              </div>
+              <span className="mt-1 block text-[11px] text-spento">spedizione, commissioni</span>
+            </label>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -546,7 +571,9 @@ function Modulo({
 
         <div className="grana flex items-end justify-between gap-4 rounded-2xl border border-brand/30 bg-brand-tenue p-4">
           <div>
-            <div className="text-xs text-tenue">Costo totale</div>
+            <div className="text-xs text-tenue">
+              {sbustata ? "Sbustata, costo" : "Costo totale"}
+            </div>
             <div className="cifre titolo mt-1 text-2xl">
               {costoTotale === null ? "—" : soldi(costoTotale)}
             </div>
@@ -670,6 +697,7 @@ function ContenutoNuovo() {
         lingua: m.lingua,
         condizione: m.condizione ?? "NM",
         gradata: m.grading !== null,
+        sbustata: m.sbustata,
         societa: m.societa_grading ?? "PSA",
         voto: m.voto !== null ? String(Number(m.voto)) : "9",
         prezzo: m.costo_unitario.replace(".", ","),
@@ -682,6 +710,7 @@ function ContenutoNuovo() {
         lingua: preferita ?? "en",
         condizione: "NM",
         gradata: false,
+        sbustata: false,
         societa: "PSA",
         voto: "9",
         prezzo: "",

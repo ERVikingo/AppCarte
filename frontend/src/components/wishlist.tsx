@@ -349,7 +349,7 @@ export function RiquadroDesiderio({ voce, ordine }: { voce: Desiderio; ordine: n
   return (
     <article
       className={classi(
-        "entra relative flex gap-4 rounded-pannello border bg-superficie p-4 transition hover:-translate-y-1",
+        "entra relative flex min-w-0 gap-4 rounded-pannello border bg-superficie p-4 transition hover:-translate-y-1",
         voce.sotto_target ? "border-brand shadow-[5px_5px_0_0_var(--brand)]" : "border-linea",
       )}
       style={{ "--ordine": ordine } as React.CSSProperties}
@@ -363,7 +363,7 @@ export function RiquadroDesiderio({ voce, ordine }: { voce: Desiderio; ordine: n
       </Link>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <Link
               href={`/carta/${voce.carta_id}`}
               className="block truncate font-bold hover:underline"
@@ -375,7 +375,9 @@ export function RiquadroDesiderio({ voce, ordine }: { voce: Desiderio; ordine: n
               {voce.versione && voce.versione !== voce.rarita ? ` · ${voce.versione}` : ""}
             </div>
           </div>
-          <StatoTarget voce={voce} />
+          <div className="shrink-0">
+            <StatoTarget voce={voce} />
+          </div>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-tenue">
           <TagLingua lingua={voce.lingua ? etichettaLingua(voce.lingua) : "Tutte"} />

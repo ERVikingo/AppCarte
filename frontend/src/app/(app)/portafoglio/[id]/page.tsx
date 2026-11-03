@@ -121,12 +121,18 @@ function Dettaglio({
       <div className="entra grid grid-cols-2 gap-3" style={ordine(1)}>
         <div className="grana -rotate-1 rounded-2xl bg-viola p-4 text-white">
           <div className="text-[10px] font-semibold uppercase tracking-wider opacity-75">
-            Hai pagato
+            {acquisto.sbustata ? "Sbustata" : "Hai pagato"}
           </div>
           <div className="cifre titolo mt-2 text-3xl">{soldi(numero(acquisto.costo_totale))}</div>
           <div className="mt-1 text-[11px] opacity-75">
-            {soldi(numero(acquisto.costo_unitario))} × {acquisto.quantita}
-            {spese > 0 && ` + ${soldi(spese)} spese`}
+            {acquisto.sbustata ? (
+              "trovata in una bustina"
+            ) : (
+              <>
+                {soldi(numero(acquisto.costo_unitario))} × {acquisto.quantita}
+                {spese > 0 && ` + ${soldi(spese)} spese`}
+              </>
+            )}
           </div>
         </div>
         <div className="grana rotate-1 rounded-2xl bg-brand p-4 text-su-brand">

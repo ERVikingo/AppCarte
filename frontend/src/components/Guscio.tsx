@@ -29,7 +29,7 @@ type Voce = {
   breve?: string;
   icona: (p: { className?: string }) => ReactNode;
   presto?: boolean;
-  /** Solo nella barra laterale: sul telefono la voce sta nel menu del profilo. */
+  /** Solo nella barra laterale: sul telefono la voce sta in alto, accanto alla campanella. */
   soloPc?: boolean;
 };
 
@@ -146,6 +146,30 @@ function ConPercorso({ Nav }: { Nav: (p: { percorso: string }) => ReactNode }) {
   return <Nav percorso={usePathname()} />;
 }
 
+/** Amici accanto alla campanella, su PC e telefono: il numero dice cosa aspetta una risposta. */
+function BottoneAmici() {
+  const { utente } = useSessione();
+  const daRispondere = useRichiesteInAttesa() + useScambiDaRispondere();
+  if (!utente) return null;
+  return (
+    <Link
+      href="/amici"
+      aria-label={
+        daRispondere > 0 ? `Amici e scambi, ${daRispondere} da rispondere` : "Amici e scambi"
+      }
+      title="Amici e scambi"
+      className="relative flex h-11 w-11 items-center justify-center rounded-full border border-linea bg-superficie text-tenue transition hover:-rotate-6 hover:text-testo"
+    >
+      <IconaAmici className="h-5 w-5" />
+      {daRispondere > 0 && (
+        <span className="absolute -right-1 -top-1 flex h-5 min-w-5 animate-pop items-center justify-center rounded-full border-2 border-ombra bg-rosa px-1 text-[10px] font-extrabold leading-none text-white">
+          {daRispondere > 9 ? "9+" : daRispondere}
+        </span>
+      )}
+    </Link>
+  );
+}
+
 /** Per chi non ha fatto l'accesso: un invito discreto accanto all'avatar. */
 function InvitoAccesso() {
   const { fase } = useSessione();
@@ -200,6 +224,7 @@ export function Guscio({ children }: { children: ReactNode }) {
           </div>
           <div className="ml-auto flex items-center gap-2">
             <InvitoAccesso />
+            <BottoneAmici />
             <Campanella />
             <MenuProfilo />
           </div>

@@ -122,6 +122,15 @@ export const IconaAmici = (p: Props) => (
   </Icona>
 );
 
+/** Una persona con un più accanto: aggiungi un amico. */
+export const IconaAggiungiAmico = (p: Props) => (
+  <Icona {...p}>
+    <circle cx="10" cy="8" r="3.4" />
+    <path d="M3.5 19.5c.6-3.4 3.2-5.4 6.5-5.4 1.5 0 2.9.4 4 1.2" />
+    <path d="M18.5 13v6M15.5 16h6" />
+  </Icona>
+);
+
 export const IconaPiu = (p: Props) => (
   <Icona {...p}>
     <path d="M12 5v14M5 12h14" />

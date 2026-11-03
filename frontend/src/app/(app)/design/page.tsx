@@ -71,6 +71,7 @@ function rigaDiProva(extra: Partial<RigaPortafoglio>): RigaPortafoglio {
     ubicazione: null,
     data_acquisto: null,
     creato_il: null,
+    sbustata: false,
     ...extra,
   };
 }

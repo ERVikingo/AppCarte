@@ -12,7 +12,7 @@ import {
   SoloConAccesso,
   ordine,
 } from "@/components/portafoglio";
-import { Campo, Filtro, Pannello, Segnaposto, Selettore } from "@/components/ui";
+import { Campo, Pannello, Segnaposto, Selettore } from "@/components/ui";
 import { RigaVendita } from "@/components/vendite";
 import {
   type RigaPortafoglio,
@@ -125,8 +125,7 @@ function Vuoto() {
         <IllustrazioneCarte />
         <h2 className="font-pennarello mt-6 text-xl text-cielo">Ancora vuoto</h2>
         <p className="mx-auto mt-2 max-w-xs text-sm text-tenue">
-          Aggiungi la prima carta che possiedi: ti diciamo quanto vale oggi e quanto ci guadagni se
-          la vendi.
+          Aggiungi la prima carta che possiedi: ti diciamo quanto vale oggi e come cambia nel tempo.
         </p>
         <Link
           href="/portafoglio/nuovo"
@@ -200,26 +199,28 @@ function Elenco({
         </div>
       )}
 
-      <div className="entra mt-5 space-y-3" style={ordine(3)}>
-        <div
-          className="flex flex-wrap items-center gap-1.5 sm:gap-2"
-          role="group"
-          aria-label="Vista del portafoglio"
-        >
-          {VISTE.map((v) => {
-            const quante =
-              v.chiave === "vendite"
-                ? (venditeDati?.n_vendite ?? 0)
-                : riepilogo.righe.filter((r) => inVista(r, v.chiave)).length;
-            return (
-              <Filtro key={v.chiave} attivo={vista === v.chiave} onCambio={() => vaiA(v.chiave)}>
-                {v.testo} · {quante}
-              </Filtro>
-            );
-          })}
-        </div>
-        {!eVendite && (
-          <div className="flex flex-wrap gap-2">
+      <div className="entra mt-5" style={ordine(3)}>
+        <div className="flex flex-wrap gap-2">
+          {/* Tutto, raw, gradate, sigillati, vendite: una tendina invece di una fila di bottoni. */}
+          <Selettore
+            aria-label="Cosa mostrare"
+            value={vista}
+            onChange={(e) => vaiA(e.target.value as Vista)}
+            className="py-2.5 font-bold"
+          >
+            {VISTE.map((v) => {
+              const quante =
+                v.chiave === "vendite"
+                  ? (venditeDati?.n_vendite ?? 0)
+                  : riepilogo.righe.filter((r) => inVista(r, v.chiave)).length;
+              return (
+                <option key={v.chiave} value={v.chiave}>
+                  {v.testo} · {quante}
+                </option>
+              );
+            })}
+          </Selettore>
+          {!eVendite && (
             <div className="relative min-w-0 flex-[1_1_14rem]">
               <IconaCerca className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-spento" />
               <Campo
@@ -240,6 +241,8 @@ function Elenco({
                 </button>
               )}
             </div>
+          )}
+          {!eVendite && (
             <Selettore
               aria-label="Ordina"
               value={come}
@@ -252,8 +255,8 @@ function Elenco({
                 </option>
               ))}
             </Selettore>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {eVendite ? (

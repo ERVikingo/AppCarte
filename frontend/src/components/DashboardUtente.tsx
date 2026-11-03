@@ -102,7 +102,6 @@ function Preziose({ righe }: { righe: RigaPortafoglio[] }) {
   return (
     <ul className="space-y-1">
       {valutate.map((r, i) => {
-        const percento = numero(r.profitto_percentuale);
         return (
           <li key={r.posizione_id} className="entra" style={ordine(i + 4)}>
             <Link
@@ -125,7 +124,6 @@ function Preziose({ righe }: { righe: RigaPortafoglio[] }) {
               </div>
               <div className="text-right">
                 <div className="cifre titolo text-xl">{soldi(numero(r.valore) ?? 0)}</div>
-                {percento !== null && <Variazione percento={percento} />}
               </div>
             </Link>
           </li>
@@ -252,10 +250,11 @@ function Realizzato() {
   const profitto = numero(dati?.profitto_realizzato ?? null);
   if (!dati?.n_vendite) return null;
   return (
-    <Pannello titolo="Realizzato" className="entra" style={ordine(9)}>
+    <Pannello titolo="Vendite" className="entra" style={ordine(9)}>
       <div className="cifre titolo text-4xl">{profitto === null ? "—" : segnato(profitto)}</div>
       <p className="mt-1 text-xs text-tenue">
-        {dati.n_vendite} vendit{dati.n_vendite === 1 ? "a" : "e"}, tolti costo e spese.
+        Incassato con {dati.n_vendite} vendit{dati.n_vendite === 1 ? "a" : "e"}, tolti costo e
+        spese.
       </p>
     </Pannello>
   );
@@ -359,8 +358,8 @@ export function DashboardUtente() {
           <IllustrazioneCarte />
           <h2 className="font-pennarello mt-6 text-xl text-cielo">Ancora vuota</h2>
           <p className="mx-auto mt-2 max-w-sm text-sm text-tenue">
-            Aggiungi la prima carta che possiedi: qui vedrai quanto vale la collezione, quanto hai
-            speso e quanto ci guadagni.
+            Aggiungi la prima carta che possiedi: qui vedrai la tua collezione, quanto vale e come
+            cambia nel tempo.
           </p>
           <Link
             href="/portafoglio/nuovo"
@@ -381,6 +380,7 @@ export function DashboardUtente() {
   const costo = numero(r.costo_valutato);
   const profitto = numero(r.profitto_latente);
   const percento = numero(r.profitto_latente_percentuale);
+  const nSet = new Set(r.righe.map((riga) => riga.set_nome)).size;
   const variazione30 = numero(trenta.dati?.variazione_percentuale ?? null);
 
   return (
@@ -398,19 +398,21 @@ export function DashboardUtente() {
               <span className="font-bold">
                 {variazione30 === null
                   ? `${r.n_copie} ${r.n_copie === 1 ? "copia" : "copie"} · prezzi del ${dataBreve(r.data_prezzo_piu_recente)}`
-                  : `${variazione30 >= 0 ? "↗" : "↘"} ${Math.abs(variazione30).toLocaleString("it-IT")}% in 30 giorni`}
+                  : `${variazione30 >= 0 ? "+" : "−"}${Math.abs(variazione30).toLocaleString("it-IT")}% in 30 giorni`}
               </span>
             }
           />
         </div>
         <div className="entra" style={ordine(3)}>
           <Kpi
-            etichetta="Costo"
-            valore={costo}
-            formatta={soldi}
+            etichetta="Collezione"
+            valore={r.n_copie}
+            formatta={(n) =>
+              `${Math.round(n).toLocaleString("it-IT")} ${n === 1 ? "pezzo" : "pezzi"}`
+            }
             sotto={
               <span className="text-tenue">
-                {r.n_posizioni} {r.n_posizioni === 1 ? "posizione" : "posizioni"}
+                {nSet} {nSet === 1 ? "set" : "set diversi"}
               </span>
             }
           />
@@ -423,7 +425,8 @@ export function DashboardUtente() {
             sotto={
               percento !== null && (
                 <span className={classi("font-bold", percento >= 0 ? "text-su" : "text-giu")}>
-                  {percento >= 0 ? "↗" : "↘"} {Math.abs(percento).toLocaleString("it-IT")}%
+                  {percento >= 0 ? "+" : "−"}
+                  {Math.abs(percento).toLocaleString("it-IT")}% su {soldi(costo)} spesi
                 </span>
               )
             }
@@ -437,7 +440,7 @@ export function DashboardUtente() {
             {r.n_senza_prezzo === 1
               ? "Una posizione non ha ancora un prezzo"
               : `${r.n_senza_prezzo} posizioni non hanno ancora un prezzo`}
-            : costo e guadagno contano solo le carte con un prezzo.
+            : il valore conta solo le carte con un prezzo.
           </Avviso>
         </div>
       )}

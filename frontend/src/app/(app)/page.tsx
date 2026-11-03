@@ -295,7 +295,6 @@ function DashboardEsempio() {
   const [setAcceso, setSetAcceso] = useState<number | null>(null);
   const preziose = useDati<ListaCarte>(PERCORSO_PREZIOSE);
 
-  const latente = VALORE_ATTUALE - COSTO;
   const serie = serieDi(periodo);
   const giorno = useSyncExternalStore(nessunaIscrizione, giornoNelBrowser, giornoSulServer);
   const date = dateDi(periodo, giorno);
@@ -350,13 +349,13 @@ function DashboardEsempio() {
 
       {/* Griglia Bento: 4 colonne su PC, 2 su tablet, 1 su telefono. */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="entra" style={ordine(2)}>
+        <div className="entra sm:col-span-2" style={ordine(2)}>
           <Kpi
             tono="brand"
             etichetta="Valore totale"
             valore={VALORE_ATTUALE}
             formatta={soldi}
-            sotto={<span className="font-bold">↗ 27% negli ultimi 30 giorni</span>}
+            sotto={<span className="font-bold">+27% negli ultimi 30 giorni</span>}
             adesivo={
               <Adesivo tono="nero" inclinazione={8} mano>
                 in salita!
@@ -367,27 +366,18 @@ function DashboardEsempio() {
         <div className="entra" style={ordine(3)}>
           <Kpi
             tono="viola"
-            etichetta="Costo di acquisto"
-            valore={COSTO}
-            formatta={soldi}
-            sotto={<span className="opacity-75">42 carte · 3 box</span>}
+            etichetta="Collezione"
+            valore={45}
+            formatta={(n) => `${Math.round(n)} pezzi`}
+            sotto={<span className="opacity-75">42 carte · 3 box · 4 set</span>}
           />
         </div>
         <div className="entra" style={ordine(4)}>
           <Kpi
-            tono="rosa"
-            etichetta="Guadagno"
-            valore={latente}
-            formatta={(n) => `+${soldi(n)}`}
-            sotto={<span className="font-bold">↗ {((latente / COSTO) * 100).toFixed(1)}%</span>}
-          />
-        </div>
-        <div className="entra" style={ordine(5)}>
-          <Kpi
-            etichetta="Netto se vendi tutto"
-            valore={VALORE_ATTUALE * 0.88 - 45}
+            etichetta="Speso"
+            valore={COSTO}
             formatta={soldi}
-            sotto={<span className="text-tenue">−12% commissioni, −{soldi(45)} spedizioni</span>}
+            sotto={<span className="text-tenue">tutto annotato, carta per carta</span>}
           />
         </div>
 
@@ -475,7 +465,7 @@ function DashboardEsempio() {
           <Preziose carte={cartePreziose} />
         </Pannello>
 
-        <Pannello tono="pesca" titolo="Realizzato" className="entra" style={ordine(9)}>
+        <Pannello tono="pesca" titolo="Vendite" className="entra" style={ordine(9)}>
           <div className="cifre titolo text-4xl">
             +<Contatore valore={184.5} formatta={soldi} />
           </div>

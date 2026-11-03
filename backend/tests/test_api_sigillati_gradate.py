@@ -155,6 +155,23 @@ def test_un_sigillato_non_ha_condizione_ne_grading(client, db, utente):
     assert r.status_code == 422 and "gradare" in r.json()["detail"]
 
 
+def test_una_carta_sbustata_costa_zero(client, db, utente):
+    # Chi la trova in una bustina non l'ha pagata: costo e spese a zero, qualunque cosa arrivi.
+    r = _aggiungi(client, utente, _kid(db), sbustata=True, costo_unitario="7.00", spese="1.00")
+    assert r.status_code == 201
+    dati = r.json()
+    assert dati["sbustata"] is True
+    assert Decimal(dati["costo_unitario"]) == 0 and Decimal(dati["costo_totale"]) == 0
+
+    riepilogo = client.get("/api/portafoglio/riepilogo", headers=_intestazione(utente)).json()
+    assert riepilogo["righe"][0]["sbustata"] is True
+
+
+def test_un_sigillato_non_si_sbusta(client, db, utente):
+    r = _aggiungi(client, utente, _scatola(db), lingua="ja", sbustata=True)
+    assert r.status_code == 422 and "bustina" in r.json()["detail"]
+
+
 def test_si_aggiunge_una_carta_gradata(client, db, utente):
     r = _aggiungi(client, utente, _kid(db), societa_grading="psa", voto="9.0")
     assert r.status_code == 201
