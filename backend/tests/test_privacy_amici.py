@@ -380,6 +380,61 @@ def test_ricerca_ha_un_limite_contro_chi_raccoglie_nomi(client, amici, monkeypat
     assert r.status_code == 429 and "Retry-After" in r.headers
 
 
+def _trovati(persona, testo):
+    r = persona.chiama("GET", "/api/amici/trova", params={"q": testo})
+    assert r.status_code == 200, r.text
+    return [x["persona"]["username"] for x in r.json()]
+
+
+def test_trova_nomi_simili_prima_quelli_che_cominciano_cosi(client, amici):
+    _, _, carla = amici
+    for nome in ("marco_rossi", "il_marco", "marcello", "marco"):
+        Persona(client, nome)
+    # "marco" prima, poi i nomi che cominciano così (il più corto prima), infine chi lo contiene.
+    assert _trovati(carla, "Marc") == ["marco", "marcello", "marco_rossi", "il_marco"]
+    assert _trovati(carla, "@MARCO") == ["marco", "marco_rossi", "il_marco"]
+    assert _trovati(carla, "xyz") == []
+
+
+def test_trova_chiede_almeno_tre_lettere_e_non_elenca_tutti(client, amici):
+    _, _, carla = amici
+    assert _trovati(carla, "") == []
+    assert _trovati(carla, "a") == []
+    assert _trovati(carla, "br") == []
+    assert _trovati(carla, "bru") == ["bruno"]
+    # I caratteri speciali del LIKE valgono come lettere normali, non come "qualunque cosa".
+    assert _trovati(carla, "%%%") == []
+    assert _trovati(carla, "___") == []
+
+
+def test_trova_non_include_te_stesso_ne_chi_e_bloccato_e_non_mostra_email(client, amici):
+    ada, _, carla = amici
+    assert "carla" not in _trovati(carla, "carla")
+    r = carla.chiama("GET", "/api/amici/trova", params={"q": "ada"})
+    assert r.json()[0]["amicizia"]["stato"] == "nessuno"
+    assert "email" not in r.text and "esempio.it" not in r.text
+    ada.chiama("POST", "/api/amici/blocchi", json={"username": "carla"})
+    assert _trovati(carla, "ada") == []
+    assert _trovati(ada, "carla") == []
+
+
+def test_trova_da_al_massimo_otto_risultati_e_richiede_l_accesso(client, amici):
+    _, _, carla = amici
+    for i in range(10):
+        Persona(client, f"luca{i}")
+    assert len(_trovati(carla, "luca")) == amicizie.MAX_RISULTATI_RICERCA
+    assert client.get("/api/amici/trova", params={"q": "luca"}).status_code == 401
+
+
+def test_trova_ha_un_limite_al_minuto(client, amici, monkeypatch):
+    _, _, carla = amici
+    monkeypatch.setattr(amicizie, "MAX_TROVA_AL_MINUTO", 3)
+    for _ in range(3):
+        assert carla.chiama("GET", "/api/amici/trova", params={"q": "ada"}).status_code == 200
+    r = carla.chiama("GET", "/api/amici/trova", params={"q": "ada"})
+    assert r.status_code == 429 and "Retry-After" in r.headers
+
+
 # ---------- lista fiera condivisa ----------
 
 

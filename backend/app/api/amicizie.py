@@ -12,7 +12,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.accesso import utente_corrente
@@ -44,6 +44,10 @@ MAX_BLOCCHI = 200
 # Ricerca per nome esatto: pochi tentativi al minuto, contro chi prova nomi a raffica.
 MAX_RICERCHE_AL_MINUTO = 20
 FINESTRA_MINUTO = 60
+# Ricerca per nomi simili: si chiama mentre si scrive, ma da 3 lettere e con pochi risultati.
+MIN_LETTERE_RICERCA = 3
+MAX_RISULTATI_RICERCA = 8
+MAX_TROVA_AL_MINUTO = 40
 MAX_INVITI_ACCETTATI_AL_GIORNO = 20
 
 NON_TROVATO = "Utente non trovato."
@@ -455,6 +459,55 @@ def cerca(
     contatori.aggiungi(chiave, FINESTRA_MINUTO)
     altro = _per_username(db, username, io)
     return RisultatoRicerca(persona=_persona(altro), amicizia=stato_con(db, io.id, altro.id))
+
+
+@router.get("/trova", response_model=list[RisultatoRicerca])
+def trova(
+    q: str,
+    io: Annotated[Utente, Depends(utente_corrente)],
+    contatori: Contatori = Depends(get_contatori),
+    db: Session = Depends(get_db),
+):
+    """Nomi utente simili a quello scritto: prima quelli che cominciano così, poi quelli che lo
+    contengono. Parte da 3 lettere e dà pochi risultati, mai l'email; chi ti ha bloccato (o hai
+    bloccato) non compare. Il limite al minuto è più largo di `/cerca` perché si chiama mentre
+    si scrive."""
+    testo = normalizza(q)
+    if len(testo) < MIN_LETTERE_RICERCA:
+        return []
+    chiave = f"amici:trova:{io.id}"
+    fatte, attesa = contatori.conta(chiave)
+    if fatte >= MAX_TROVA_AL_MINUTO:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Troppe ricerche: riprova tra un minuto.",
+            headers={"Retry-After": str(attesa)},
+        )
+    contatori.aggiungi(chiave, FINESTRA_MINUTO)
+    candidati = db.scalars(
+        select(Utente)
+        .where(
+            Utente.username.contains(testo, autoescape=True),
+            Utente.attivo.is_(True),
+            Utente.id != io.id,
+        )
+        .order_by(
+            case((Utente.username.startswith(testo, autoescape=True), 0), else_=1),
+            func.length(Utente.username),
+            Utente.username,
+        )
+        .limit(MAX_RISULTATI_RICERCA * 3)
+    )
+    trovati = []
+    for altro in candidati:
+        if ci_sono_blocchi(db, io.id, altro.id):
+            continue
+        trovati.append(
+            RisultatoRicerca(persona=_persona(altro), amicizia=stato_con(db, io.id, altro.id))
+        )
+        if len(trovati) == MAX_RISULTATI_RICERCA:
+            break
+    return trovati
 
 
 # ---------- link d'invito ----------
