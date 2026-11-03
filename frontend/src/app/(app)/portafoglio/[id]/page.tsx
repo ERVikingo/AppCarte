@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ImmagineArticolo } from "@/components/articolo";
 import {
@@ -21,6 +21,7 @@ import {
   TIPI_SIGILLATO,
   dataBreve,
   eSigillato,
+  eliminaAcquisto,
   eliminaVendita,
   numero,
   useDatiUtente,
@@ -56,7 +57,9 @@ function Dettaglio({
 }) {
   const soldi = useSoldi();
   const segnato = useSoldiConSegno();
+  const router = useRouter();
   const [vendi, setVendi] = useState(false);
+  const [erroreTogli, setErroreTogli] = useState<string | null>(null);
   const [fatta, setFatta] = useState<VenditaRegistrata | null>(null);
   const [erroreVendita, setErroreVendita] = useState<string | null>(null);
   const [occupata, setOccupata] = useState(false);
@@ -71,6 +74,25 @@ function Dettaglio({
   const netto = numero(acquisto.netto);
   const spese = numero(acquisto.spese);
   const copie = acquisto.copie;
+
+  /** Fuori dalla collezione senza venderla: regalata, scambiata, persa. */
+  async function togli() {
+    if (
+      !window.confirm(
+        `Togliere ${acquisto.nome} dalla collezione? Va bene se l'hai regalata, scambiata o persa: non conta come vendita. Non si può annullare.`,
+      )
+    )
+      return;
+    setOccupata(true);
+    setErroreTogli(null);
+    try {
+      await eliminaAcquisto(acquisto.id);
+      router.push("/portafoglio");
+    } catch (e) {
+      setErroreTogli(e instanceof ErroreAccesso ? e.message : "Non ci sono riuscito, riprova.");
+      setOccupata(false);
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -216,7 +238,16 @@ function Dettaglio({
         >
           {copie === 0 ? "Tutte le copie sono vendute" : "Registra una vendita"}
         </button>
+        <button
+          type="button"
+          disabled={occupata}
+          onClick={togli}
+          className="col-span-2 rounded-2xl py-2.5 text-sm font-bold text-tenue transition hover:bg-giu-tenue hover:text-giu disabled:opacity-60"
+        >
+          Togli dalla collezione
+        </button>
       </div>
+      {erroreTogli && <Avviso tono="errore">{erroreTogli}</Avviso>}
 
       {fatta && (
         <div

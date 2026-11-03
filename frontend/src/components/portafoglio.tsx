@@ -12,7 +12,7 @@ import { useSessione } from "@/lib/sessione";
 import { ImmagineArticolo } from "./articolo";
 import { CaricamentoVault } from "./Logo";
 import { IconaIndietro } from "./icone";
-import { Avviso, Etichetta, Pannello, classi } from "./ui";
+import { Avviso, classi, Etichetta, Pannello, Variazione } from "./ui";
 
 /** Ritardo dell'animazione d'ingresso (vedi .entra in globals.css). */
 export const ordine = (n: number) => ({ "--ordine": n }) as CSSProperties;
@@ -301,6 +301,7 @@ export function CartaPortafoglio({
 }) {
   const soldi = useSoldi();
   const valore = numero(riga.valore);
+  const percento = numero(riga.profitto_percentuale);
   return (
     <li className="entra" style={ordine(Math.min(posizione, 8) + 3)}>
       <Link
@@ -352,8 +353,12 @@ export function CartaPortafoglio({
                   : ""}
           </div>
           <div className="mt-auto pt-2">
-            <div className="cifre titolo text-xl leading-none">
-              {valore === null ? "—" : soldi(valore)}
+            <div className="flex flex-wrap items-baseline gap-x-1.5">
+              <span className="cifre titolo text-xl leading-none">
+                {valore === null ? "—" : soldi(valore)}
+              </span>
+              {/* Quanto è salita o scesa rispetto a quanto l'hai pagata: solo il %, il colore dice il verso. */}
+              {percento !== null && <Variazione percento={percento} className="text-[11px]" />}
             </div>
             {valore === null && (
               <div className="mt-1 text-[11px] text-spento">ancora senza prezzo</div>
@@ -403,6 +408,9 @@ export function PiuPreziose({ righe }: { righe: RigaPortafoglio[] }) {
                 <div className="cifre titolo text-lg leading-none text-brand">
                   {soldi(numero(r.valore)!)}
                 </div>
+                {numero(r.profitto_percentuale) !== null && (
+                  <Variazione percento={numero(r.profitto_percentuale)!} className="text-[11px]" />
+                )}
               </Link>
             </li>
           );

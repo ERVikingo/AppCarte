@@ -30,6 +30,7 @@ import {
   type Riepilogo,
   type RigaPortafoglio,
   dataBreve,
+  eSigillato,
   numero,
   useDatiUtente,
 } from "@/lib/portafoglio";
@@ -381,6 +382,11 @@ export function DashboardUtente() {
   const profitto = numero(r.profitto_latente);
   const percento = numero(r.profitto_latente_percentuale);
   const nSet = new Set(r.righe.map((riga) => riga.set_nome)).size;
+  // Carte e prodotti sigillati si contano a parte: "24 carte" e, sotto, "3 sigillati".
+  const nSigillati = r.righe
+    .filter((riga) => eSigillato(riga.tipo))
+    .reduce((somma, riga) => somma + riga.copie, 0);
+  const nCarte = r.n_copie - nSigillati;
   const variazione30 = numero(trenta.dati?.variazione_percentuale ?? null);
 
   return (
@@ -406,12 +412,14 @@ export function DashboardUtente() {
         <div className="entra" style={ordine(3)}>
           <Kpi
             etichetta="Collezione"
-            valore={r.n_copie}
+            valore={nCarte}
             formatta={(n) =>
-              `${Math.round(n).toLocaleString("it-IT")} ${n === 1 ? "pezzo" : "pezzi"}`
+              `${Math.round(n).toLocaleString("it-IT")} ${n === 1 ? "carta" : "carte"}`
             }
             sotto={
               <span className="text-tenue">
+                {nSigillati > 0 &&
+                  `${nSigillati} ${nSigillati === 1 ? "sigillato" : "sigillati"} · `}
                 {nSet} {nSet === 1 ? "set" : "set diversi"}
               </span>
             }
