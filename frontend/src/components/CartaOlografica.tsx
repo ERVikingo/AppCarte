@@ -9,7 +9,7 @@
 // la sua forma cambierebbe a ogni movimento e l'effetto tremerebbe, e ai bordi la carta
 // "scapperebbe" da sotto il cursore accendendo e spegnendo il riflesso di continuo.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { senzaRimando } from "@/lib/api";
 
 // Di quanti gradi va inclinato il telefono, rispetto a come lo si tiene, per l'inclinazione massima:
@@ -20,11 +20,14 @@ const GRADI_PIENI = 12;
 const ADATTAMENTO = 0.003;
 // Col telefono la carta si inclina più che col mouse: senza un puntatore sopra, deve vedersi.
 const AMPIEZZA_GIROSCOPIO = 1.5;
-// Lo spessore della carta: fogli uno dietro l'altro, mezzo pixel ciascuno. Esagerato rispetto a
-// una carta vera, se no inclinandola il bordo non si vedrebbe.
-const FOGLI = 12;
-// Quanto la carta si stacca verso chi guarda quando la si muove.
-const SOLLEVAMENTO = 40;
+// Quanto della strada verso la nuova posizione la carta fa a ogni fotogramma: abbastanza da
+// seguire il mouse senza ritardo visibile, poco da coprire il tremolio del giroscopio.
+const MORBIDEZZA = 0.2;
+
+/** Come sta la carta: x e y da 0 a 1 (dove sta la luce), quanto si inclina, quanto è acceso il
+ * riflesso (0 spento, 1 pieno). */
+type Posa = { x: number; y: number; ampiezza: number; luce: number };
+const A_RIPOSO: Posa = { x: 0.5, y: 0.5, ampiezza: 1, luce: 0 };
 
 type DeviceOrientationConPermesso = typeof DeviceOrientationEvent & {
   requestPermission?: () => Promise<"granted" | "denied">;
@@ -82,26 +85,50 @@ export function CartaOlografica({
   const [arriva, setArriva] = useState(false);
   const giroscopioAcceso = useSyncExternalStore(nessunaIscrizione, conGiroscopio, () => false);
 
+  // Dove vuole andare la carta e dove sta adesso: a ogni fotogramma si avvicina di un pezzo.
+  // Inclinazione e riflesso escono dallo stesso conto, quindi si muovono insieme.
+  const meta = useRef<Posa>({ ...A_RIPOSO });
+  const posa = useRef<Posa>({ ...A_RIPOSO });
+
+  const disegna = useCallback((p: Posa) => {
+    const c = carta.current;
+    const l = riflesso.current;
+    if (!c || !l) return;
+    const gradiX = (0.5 - p.y) * 16 * p.ampiezza;
+    const gradiY = (p.x - 0.5) * 20 * p.ampiezza;
+    c.style.transform = `rotateX(${gradiX}deg) rotateY(${gradiY}deg) scale(${1 + 0.02 * p.luce})`;
+    l.style.setProperty("--px", `${p.x * 100}%`);
+    l.style.setProperty("--py", `${p.y * 100}%`);
+    l.style.setProperty("--luce", `${p.luce}`);
+  }, []);
+
+  const anima = useCallback(() => {
+    if (fotogramma.current) return;
+    const passo = () => {
+      const p = posa.current;
+      const m = meta.current;
+      let ferma = true;
+      for (const k of ["x", "y", "ampiezza", "luce"] as const) {
+        const scarto = m[k] - p[k];
+        if (Math.abs(scarto) > 0.0005) ferma = false;
+        p[k] = Math.abs(scarto) > 0.0005 ? p[k] + scarto * MORBIDEZZA : m[k];
+      }
+      disegna(p);
+      fotogramma.current = ferma ? 0 : requestAnimationFrame(passo);
+    };
+    fotogramma.current = requestAnimationFrame(passo);
+  }, [disegna]);
+
   /** x e y da 0 a 1: dove sta la luce. La carta si inclina verso di lì. */
-  function inclina(x: number, y: number, ampiezza = 1) {
-    // Al massimo un aggiornamento per fotogramma.
-    cancelAnimationFrame(fotogramma.current);
-    fotogramma.current = requestAnimationFrame(() => {
-      const c = carta.current;
-      const l = riflesso.current;
-      const a = area.current;
-      if (!c || !l || !a) return;
-      const gradiX = (0.5 - y) * 22 * ampiezza;
-      const gradiY = (x - 0.5) * 28 * ampiezza;
-      c.style.transform = `translateZ(${SOLLEVAMENTO}px) rotateX(${gradiX}deg) rotateY(${gradiY}deg)`;
-      l.style.setProperty("--px", `${x * 100}%`);
-      l.style.setProperty("--py", `${y * 100}%`);
-      l.style.opacity = "1";
-      // L'ombra cade dalla parte opposta alla luce.
-      a.style.setProperty("--ombra-x", `${(0.5 - x) * 40 * ampiezza}px`);
-      a.style.setProperty("--ombra-y", `${(0.5 - y) * 40 * ampiezza + 24}px`);
-    });
-  }
+  const inclina = useCallback(
+    (x: number, y: number, ampiezza = 1) => {
+      meta.current = { x, y, ampiezza, luce: 1 };
+      anima();
+    },
+    [anima],
+  );
+
+  useEffect(() => () => cancelAnimationFrame(fotogramma.current), []);
 
   useEffect(() => {
     if (!giroscopioAcceso) return;
@@ -120,11 +147,8 @@ export function CartaOlografica({
       inclina(0.5 + dx / 2, 0.5 + dy / 2, AMPIEZZA_GIROSCOPIO);
     }
     window.addEventListener("deviceorientation", ascolta);
-    return () => {
-      window.removeEventListener("deviceorientation", ascolta);
-      cancelAnimationFrame(fotogramma.current);
-    };
-  }, [giroscopioAcceso]);
+    return () => window.removeEventListener("deviceorientation", ascolta);
+  }, [giroscopioAcceso, inclina]);
 
   async function attivaGiroscopio() {
     if (!serveTocco || arriva) return;
@@ -148,11 +172,8 @@ export function CartaOlografica({
 
   function lascia(evento: React.PointerEvent<HTMLDivElement>) {
     if (evento.pointerType === "touch") return;
-    cancelAnimationFrame(fotogramma.current);
-    if (carta.current) carta.current.style.transform = "";
-    if (riflesso.current) riflesso.current.style.opacity = "0";
-    area.current?.style.removeProperty("--ombra-x");
-    area.current?.style.removeProperty("--ombra-y");
+    meta.current = { ...A_RIPOSO };
+    anima();
   }
 
   return (
@@ -162,89 +183,57 @@ export function CartaOlografica({
         onPointerMove={muovi}
         onPointerLeave={lascia}
         onClick={attivaGiroscopio}
-        className="relative [perspective:1200px]"
+        className="[perspective:1200px]"
       >
-        {/* Ombra sul tavolo: resta giù e scivola dalla parte opposta alla luce. */}
-        <div
-          aria-hidden
-          className="absolute inset-x-[8%] inset-y-[6%] rounded-[2rem] bg-black/70 blur-2xl transition-transform duration-300 ease-out"
-          style={{ transform: "translate(var(--ombra-x, 0px), var(--ombra-y, 24px))" }}
-        />
         {/* All'arrivo la carta "gira" come se la stessi sfilando dal mazzo. */}
         <div className="gira">
-          <div
-            ref={carta}
-            className="relative w-full transition-transform duration-300 ease-out will-change-transform [transform-style:preserve-3d]"
-          >
-            {/* Lo spessore: fogli sempre più scuri dietro il fronte, si vedono quando la carta
-                si inclina. */}
-            {Array.from({ length: FOGLI }, (_, i) => (
+          <div ref={carta} className="relative w-full will-change-transform">
+            {src ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={anteprima ? senzaRimando(anteprima) : src}
+                  alt={alt}
+                  draggable={false}
+                  className="block aspect-[868/1212] w-full select-none rounded-[4.5%/3.2%] object-cover shadow-[0_30px_60px_-15px_rgb(0_0_0/0.7)]"
+                />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={src}
+                  alt=""
+                  aria-hidden
+                  draggable={false}
+                  onLoad={() => setCaricata(true)}
+                  className={`absolute inset-0 h-full w-full select-none rounded-[4.5%/3.2%] object-cover transition-opacity duration-500 ${caricata ? "opacity-100" : "opacity-0"}`}
+                />
+              </>
+            ) : (
+              <div className="aspect-[5/7] w-full rounded-2xl bg-superficie-3" />
+            )}
+            {/* Riflesso: una fascia arcobaleno che scorre col movimento più un punto di luce.
+                Si accende strato per strato (--luce) e non sul contenitore: un contenitore
+                semitrasparente staccherebbe gli strati dalla carta e, mentre compare, la fascia si
+                vedrebbe a colori pieni invece che fusa con l'immagine. Ogni strato ha i suoi
+                angoli arrotondati, senza overflow-hidden, per la stessa ragione. */}
+            <div ref={riflesso} aria-hidden className="pointer-events-none absolute inset-0">
               <div
-                key={i}
-                aria-hidden
-                className="absolute inset-0 rounded-[4.5%/3.2%]"
+                className="absolute inset-0 rounded-[4.5%/3.2%] mix-blend-color-dodge"
                 style={{
-                  transform: `translateZ(${-(i + 1) * 0.5}px)`,
-                  background: `hsl(40 6% ${82 - i * 4}%)`,
+                  opacity: "calc(var(--luce, 0) * 0.35)",
+                  background:
+                    "linear-gradient(115deg, transparent 22%, #ff9ee5 38%, #8fd8ff 50%, #c8ff2e 62%, transparent 78%)",
+                  backgroundSize: "250% 250%",
+                  backgroundPosition: "var(--px, 50%) var(--py, 50%)",
                 }}
               />
-            ))}
-            {/* Il fronte è piatto: così riflesso e luce si fondono con l'immagine. */}
-            <div className="relative">
-              {src ? (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={anteprima ? senzaRimando(anteprima) : src}
-                    alt={alt}
-                    draggable={false}
-                    className="block aspect-[868/1212] w-full select-none rounded-[4.5%/3.2%] object-cover"
-                  />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={src}
-                    alt=""
-                    aria-hidden
-                    draggable={false}
-                    onLoad={() => setCaricata(true)}
-                    className={`absolute inset-0 h-full w-full select-none rounded-[4.5%/3.2%] object-cover transition-opacity duration-500 ${caricata ? "opacity-100" : "opacity-0"}`}
-                  />
-                </>
-              ) : (
-                <div className="aspect-[5/7] w-full rounded-2xl bg-superficie-3" />
-              )}
-              {/* Riflesso: una fascia arcobaleno che scorre col movimento più un punto di luce. */}
               <div
-                ref={riflesso}
-                aria-hidden
-                className="pointer-events-none absolute inset-0 overflow-hidden rounded-[4.5%/3.2%] opacity-0 transition-opacity duration-300"
-              >
-                <div
-                  className="absolute inset-0 opacity-35 mix-blend-color-dodge"
-                  style={{
-                    background:
-                      "linear-gradient(115deg, transparent 22%, #ff9ee5 38%, #8fd8ff 50%, #c8ff2e 62%, transparent 78%)",
-                    backgroundSize: "250% 250%",
-                    backgroundPosition: "var(--px, 50%) var(--py, 50%)",
-                  }}
-                />
-                <div
-                  className="absolute inset-0 mix-blend-soft-light"
-                  style={{
-                    background:
-                      "radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgb(255 255 255 / 0.8), transparent 50%)",
-                  }}
-                />
-                {/* La parte lontana dalla luce si scurisce: è questo che fa sembrare la carta un
-                  oggetto e non un'immagine. */}
-                <div
-                  className="absolute inset-0 mix-blend-multiply"
-                  style={{
-                    background:
-                      "radial-gradient(circle at calc(100% - var(--px, 50%)) calc(100% - var(--py, 50%)), rgb(0 0 0 / 0.45), transparent 75%)",
-                  }}
-                />
-              </div>
+                className="absolute inset-0 rounded-[4.5%/3.2%] mix-blend-soft-light"
+                style={{
+                  opacity: "var(--luce, 0)",
+                  background:
+                    "radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgb(255 255 255 / 0.8), transparent 50%)",
+                }}
+              />
             </div>
           </div>
         </div>
