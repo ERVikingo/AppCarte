@@ -114,6 +114,17 @@ def test_ricerca_per_nome_e_per_codice(client):
     ] == ["Nami"]
 
 
+def test_ricerca_trova_anche_per_versione(client):
+    def trovate(q):
+        return [c["codice"] for c in client.get("/api/carte", params={"q": q}).json()["carte"]]
+
+    # La versione di Kid è "Fixed Reprint": si trova da sola, in parte o insieme al nome.
+    assert trovate("Fixed Reprint") == ["OP01-051"]
+    assert trovate("reprint") == ["OP01-051"]
+    assert trovate("kid fixed") == ["OP01-051"]
+    assert trovate("law fixed") == []
+
+
 def test_ricerca_tratta_percento_e_underscore_come_testo(client):
     corpo = client.get("/api/carte", params={"q": "100%_"}).json()
     assert [c["codice"] for c in corpo["carte"]] == ["OP02-099"]

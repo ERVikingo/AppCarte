@@ -257,7 +257,7 @@ def elenco_rarita(
 def cerca_carte(
     richiesta: Request,
     q: str | None = Query(
-        None, description="parole nel nome o nel codice carta: devono esserci tutte"
+        None, description="parole nel nome, nel codice o nella versione: devono esserci tutte"
     ),
     gioco: str | None = Query(None, description="codice del gioco, es. onepiece"),
     tipo: str = Query(
@@ -289,11 +289,14 @@ def cerca_carte(
         filtro = filtro.where(Carta.tipo != TIPO_CARTA)
     elif tipo != "tutti":
         filtro = filtro.where(Carta.tipo == tipo)
-    # Ogni parola cercata deve stare nel nome o nel codice ("kid op01" trova OP01-051 Kid)
+    # Ogni parola cercata deve stare nel nome, nel codice o nella versione ("kid op01" trova
+    # OP01-051 Kid, "round1 promo" le carte della versione "ROUND1 Promo")
     for parola in (q or "").split():
         modello = f"%{_come_testo_libero(parola)}%"
         filtro = filtro.where(
-            Carta.nome.ilike(modello, escape="\\") | Carta.codice.ilike(modello, escape="\\")
+            Carta.nome.ilike(modello, escape="\\")
+            | Carta.codice.ilike(modello, escape="\\")
+            | Carta.versione.ilike(modello, escape="\\")
         )
     if gioco:
         filtro = filtro.join(Gioco, Gioco.id == SetCarte.gioco_id).where(
