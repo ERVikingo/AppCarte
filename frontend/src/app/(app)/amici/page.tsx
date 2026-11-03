@@ -9,6 +9,7 @@ import { BottoneAggiungiAmico, FotoPersona } from "@/components/amici";
 import { AttivitaAmici } from "@/components/attivita-amici";
 import { ClassificaAmici } from "@/components/confronti";
 import { CodiceQr } from "@/components/fiera";
+import { IconaAggiungiAmico, IconaChiudi } from "@/components/icone";
 import { IllustrazioneCarte, SoloConAccesso, ordine } from "@/components/portafoglio";
 import { Adesivo, Avviso, Pannello, Segnaposto, classi } from "@/components/ui";
 import {
@@ -35,7 +36,7 @@ import {
 } from "@/lib/amici";
 import { useSoldi } from "@/lib/preferenze";
 import { useScambi } from "@/lib/scambi";
-import { ErroreAccesso } from "@/lib/sessione";
+import { ErroreAccesso, useSessione } from "@/lib/sessione";
 
 const BOTTONE =
   "rounded-full border-2 border-ombra px-4 py-2 text-sm font-extrabold shadow-[2px_2px_0_0_var(--ombra)] transition hover:-translate-y-px disabled:opacity-60";
@@ -293,21 +294,7 @@ function Ricerca({ onCambio }: { onCambio: () => void }) {
 
 type Dati = { amici: Amico[]; richieste: Richieste; blocchi: Persona[] };
 
-// Un po' storte, come carte appoggiate sul tavolo: ognuna diversa dalla vicina.
-const INCLINAZIONI = ["-rotate-1", "rotate-[0.6deg]", "rotate-0", "rotate-1", "-rotate-[0.6deg]"];
-
-function Numero({ etichetta, children }: { etichetta: string; children: ReactNode }) {
-  return (
-    <div className="rounded-xl bg-superficie-2 px-2.5 py-1.5">
-      <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-spento">
-        {etichetta}
-      </div>
-      <div className="cifre text-base font-extrabold leading-tight">{children}</div>
-    </div>
-  );
-}
-
-/** Un amico: foto, numeri che mostra agli amici e i comandi per aprirlo, toglierlo o bloccarlo. */
+/** Un amico in una riga: foto, i numeri che mostra agli amici e il menu per toglierlo o bloccarlo. */
 function TesseraAmico({
   amico,
   indice,
@@ -325,115 +312,101 @@ function TesseraAmico({
   const [menu, setMenu] = useState(false);
   const nome = amico.nome ?? amico.username ?? "Collezionista";
   const { valore_totale, n_carte, n_doppioni, n_che_cerchi } = amico.numeri;
-  const nessunNumero = valore_totale === null && n_carte === null && n_doppioni === null;
+  const numeri = [
+    valore_totale !== null && soldi(Number(valore_totale)),
+    n_carte !== null && `${n_carte.toLocaleString("it-IT")} carte`,
+    n_doppioni !== null && `${n_doppioni} doppioni`,
+  ].filter(Boolean);
   const profilo = amico.username ? `/u/${amico.username}` : null;
+  const persona = (
+    <>
+      <FotoPersona persona={amico} className="h-11 w-11 shrink-0 rounded-xl text-lg" />
+      <div className="min-w-0 flex-1">
+        <div className="truncate font-extrabold leading-tight">{nome}</div>
+        <div className="cifre truncate text-xs text-tenue">
+          {numeri.length > 0 ? numeri.join(" · ") : "Tiene la collezione per sé"}
+        </div>
+      </div>
+    </>
+  );
 
   return (
     <li
-      className={classi(
-        "entra relative rounded-pannello border-2 border-ombra bg-superficie p-4 shadow-[4px_4px_0_0_var(--ombra)] transition hover:-translate-y-0.5",
-        INCLINAZIONI[indice % INCLINAZIONI.length],
-      )}
+      className="entra relative flex items-center gap-2 rounded-2xl border border-linea bg-superficie p-2.5 pr-1.5"
       style={ordine(Math.min(indice + 3, 10))}
     >
-      {n_che_cerchi !== null && n_che_cerchi > 0 && (
-        <div className="absolute -top-3 right-4">
-          <Adesivo tono="brand" inclinazione={4}>
-            {n_che_cerchi === 1 ? "1 carta che cerchi!" : `${n_che_cerchi} carte che cerchi!`}
-          </Adesivo>
-        </div>
-      )}
-      <div className="flex items-center gap-3">
-        <FotoPersona
-          persona={amico}
-          className="h-16 w-16 -rotate-3 rounded-2xl text-2xl shadow-[3px_3px_0_0_var(--ombra)]"
-        />
-        <div className="min-w-0 flex-1">
-          <div className="titolo truncate text-2xl leading-none">{nome}</div>
-          {amico.username && (
-            <div className="mt-1 truncate font-mono text-[11px] text-tenue">@{amico.username}</div>
-          )}
-        </div>
-      </div>
-
-      {nessunNumero ? (
-        <p className="mt-3 rounded-xl border border-dashed border-linea px-3 py-2 text-xs text-tenue">
-          Tiene la collezione per sé: apri il profilo per vedere cosa mostra.
-        </p>
+      {profilo ? (
+        <Link
+          href={profilo}
+          aria-label={`Apri la collezione di ${nome}`}
+          className="flex min-w-0 flex-1 items-center gap-3"
+        >
+          {persona}
+        </Link>
       ) : (
-        <div className="mt-3 grid grid-cols-3 gap-2">
-          {valore_totale !== null && (
-            <Numero etichetta="Valore">{soldi(Number(valore_totale))}</Numero>
-          )}
-          {n_carte !== null && <Numero etichetta="Carte">{n_carte.toLocaleString("it-IT")}</Numero>}
-          {n_doppioni !== null && <Numero etichetta="Doppioni">{n_doppioni}</Numero>}
-        </div>
+        <div className="flex min-w-0 flex-1 items-center gap-3">{persona}</div>
       )}
-
-      <div className="mt-4 flex items-center gap-2">
-        {profilo && (
-          <Link
-            href={profilo}
-            className={classi(BOTTONE, "flex-1 bg-brand text-center text-su-brand")}
+      {n_che_cerchi !== null && n_che_cerchi > 0 && (
+        <span
+          title={n_che_cerchi === 1 ? "Ha 1 carta che cerchi" : `Ha ${n_che_cerchi} carte che cerchi`}
+          className="shrink-0 rounded-full bg-brand px-2 py-0.5 text-[10px] font-extrabold text-su-brand"
+        >
+          {n_che_cerchi} che cerchi
+        </span>
+      )}
+      <div className="relative shrink-0">
+        <button
+          type="button"
+          aria-label={`Altro su ${nome}`}
+          aria-expanded={menu}
+          onClick={() => setMenu((m) => !m)}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-lg font-black text-tenue transition hover:bg-superficie-2 hover:text-testo"
+        >
+          ⋯
+        </button>
+        {menu && (
+          <div
+            role="menu"
+            className="animate-apri absolute right-0 top-10 z-10 w-44 origin-top-right overflow-hidden rounded-2xl border border-linea bg-superficie shadow-2xl shadow-black/40"
           >
-            Apri la collezione →
-          </Link>
-        )}
-        <div className="relative">
-          <button
-            type="button"
-            aria-label={`Altro su ${nome}`}
-            aria-expanded={menu}
-            onClick={() => setMenu((m) => !m)}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-linea text-lg font-black text-tenue transition hover:bg-superficie-2 hover:text-testo"
-          >
-            ⋯
-          </button>
-          {menu && (
-            <div
-              role="menu"
-              className="animate-apri absolute bottom-12 right-0 z-10 w-44 origin-bottom-right overflow-hidden rounded-2xl border border-linea bg-superficie shadow-2xl shadow-black/40"
+            <button
+              type="button"
+              role="menuitem"
+              disabled={inCorso}
+              onClick={() => {
+                setMenu(false);
+                onTogli();
+              }}
+              className="block w-full px-4 py-2.5 text-left text-sm font-semibold transition hover:bg-superficie-2"
             >
+              Togli dagli amici
+            </button>
+            {amico.username && (
               <button
                 type="button"
                 role="menuitem"
                 disabled={inCorso}
                 onClick={() => {
                   setMenu(false);
-                  onTogli();
+                  onBlocca();
                 }}
-                className="block w-full px-4 py-2.5 text-left text-sm font-semibold transition hover:bg-superficie-2"
+                className="block w-full px-4 py-2.5 text-left text-sm font-semibold text-giu transition hover:bg-giu-tenue"
               >
-                Togli dagli amici
+                Blocca
               </button>
-              {amico.username && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={inCorso}
-                  onClick={() => {
-                    setMenu(false);
-                    onBlocca();
-                  }}
-                  className="block w-full px-4 py-2.5 text-left text-sm font-semibold text-giu transition hover:bg-giu-tenue"
-                >
-                  Blocca
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
     </li>
   );
 }
 
-function Contenuto() {
+function Contenuto({ aggiungi }: { aggiungi: boolean }) {
   const g = useGiroAmici();
   const [dati, setDati] = useState<Dati | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
   const [inCorso, setInCorso] = useState(false);
-  const [aggiungi, setAggiungi] = useState(false);
 
   useEffect(() => {
     let annullato = false;
@@ -538,6 +511,30 @@ function Contenuto() {
         </div>
       )}
 
+      {dati && (dati.amici.length === 0 || aggiungi) && (
+        <div
+          id="invito"
+          className="entra grid scroll-mt-24 gap-6 md:grid-cols-2 [&>*]:min-w-0"
+          style={ordine(1)}
+        >
+          <Invito />
+          <Sezione titolo="Cerca per nome utente">
+            <Ricerca onCambio={aggiornaAmici} />
+            <p className="mt-2 px-1 text-[11px] text-spento">
+              Scrivi almeno 3 lettere: ti proponiamo i nomi simili, ma non c&apos;è un elenco di
+              tutti gli utenti.
+            </p>
+          </Sezione>
+        </div>
+      )}
+
+      {dati && dati.amici.length > 0 && (
+        <div className="entra grid gap-6 md:grid-cols-[1fr_16rem] [&>*]:min-w-0" style={ordine(2)}>
+          <ClassificaAmici />
+          <LinkScambi />
+        </div>
+      )}
+
       {dati && (
         <div className="entra" style={ordine(2)}>
           <Sezione titolo={`I tuoi amici (${dati.amici.length})`}>
@@ -551,7 +548,7 @@ function Contenuto() {
                 </p>
               </Pannello>
             ) : (
-              <ul className="grid gap-x-5 gap-y-7 pt-2 sm:grid-cols-2">
+              <ul className="grid gap-2 sm:grid-cols-2">
                 {dati.amici.map((a, i) => (
                   <TesseraAmico
                     key={a.id}
@@ -569,45 +566,9 @@ function Contenuto() {
       )}
 
       {dati && dati.amici.length > 0 && (
-        <div className="entra grid gap-6 md:grid-cols-[1fr_16rem] [&>*]:min-w-0" style={ordine(3)}>
-          <ClassificaAmici />
-          <LinkScambi />
-        </div>
-      )}
-
-      {dati && dati.amici.length > 0 && (
         <div className="entra" style={ordine(3)}>
           <Sezione titolo="Cosa fanno i tuoi amici">
             <AttivitaAmici />
-          </Sezione>
-        </div>
-      )}
-
-      {dati && dati.amici.length > 0 && !aggiungi && (
-        <div className="entra" style={ordine(3)}>
-          <button
-            type="button"
-            onClick={() => setAggiungi(true)}
-            className="w-full rounded-pannello border border-dashed border-linea px-4 py-3 text-sm font-bold text-tenue transition hover:border-tenue hover:text-testo"
-          >
-            + Aggiungi un amico
-          </button>
-        </div>
-      )}
-
-      {dati && (dati.amici.length === 0 || aggiungi) && (
-        <div
-          id="invito"
-          className="entra grid scroll-mt-24 gap-6 md:grid-cols-2 [&>*]:min-w-0"
-          style={ordine(3)}
-        >
-          <Invito />
-          <Sezione titolo="Cerca per nome utente">
-            <Ricerca onCambio={aggiornaAmici} />
-            <p className="mt-2 px-1 text-[11px] text-spento">
-              Scrivi almeno 3 lettere: ti proponiamo i nomi simili, ma non c&apos;è un elenco di
-              tutti gli utenti.
-            </p>
           </Sezione>
         </div>
       )}
@@ -666,7 +627,7 @@ function LinkScambi() {
   return (
     <Link
       href="/scambi"
-      className="group relative flex flex-col justify-between rounded-pannello border border-linea bg-superficie p-4 transition hover:border-tenue"
+      className="group relative flex items-center gap-3 rounded-pannello border border-linea bg-superficie px-4 py-3 transition hover:border-tenue md:flex-col md:items-stretch md:justify-between md:gap-0 md:p-4"
     >
       {n > 0 && (
         <div className="absolute -top-3 right-4">
@@ -675,41 +636,68 @@ function LinkScambi() {
           </Adesivo>
         </div>
       )}
+      {/* Sul telefono una riga sola, per non spingere giù gli amici. */}
       <div className="font-pennarello text-xl">Scambi</div>
-      <div className="mt-6">
-        <div className="titolo cifre text-5xl leading-none">{aperti}</div>
+      <div className="flex flex-1 items-baseline gap-1.5 md:mt-6 md:block">
+        <div className="titolo cifre text-2xl leading-none md:text-5xl">{aperti}</div>
         <div className="text-xs text-tenue">
           {aperti === 1 ? "scambio in corso" : "scambi in corso"}
         </div>
       </div>
-      <div className="mt-4 text-sm font-bold">Proposte e storico →</div>
+      <div className="text-sm font-bold md:mt-4">
+        <span className="hidden md:inline">Proposte e storico </span>→
+      </div>
     </Link>
   );
 }
 
-function Testata() {
+function Testata({ aggiungi, onAggiungi }: { aggiungi: boolean; onAggiungi: () => void }) {
   const richieste = useRichiesteInAttesa();
+  const { utente } = useSessione();
   return (
-    <div className="entra mb-6 flex flex-wrap items-end justify-between gap-4">
-      <h1 className="titolo text-6xl uppercase sm:text-8xl">Amici</h1>
-      {richieste > 0 && (
-        <Adesivo tono="rosa" inclinazione={-4}>
-          {richieste === 1 ? "1 nuova richiesta!" : `${richieste} nuove richieste!`}
-        </Adesivo>
+    <div className="entra mb-6 flex items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+        <h1 className="titolo text-6xl uppercase sm:text-8xl">Amici</h1>
+        {richieste > 0 && (
+          <Adesivo tono="rosa" inclinazione={-4}>
+            {richieste === 1 ? "1 nuova richiesta!" : `${richieste} nuove richieste!`}
+          </Adesivo>
+        )}
+      </div>
+      {utente && (
+        <button
+          type="button"
+          onClick={onAggiungi}
+          aria-expanded={aggiungi}
+          aria-controls="invito"
+          aria-label={aggiungi ? "Chiudi aggiungi un amico" : "Aggiungi un amico"}
+          title="Aggiungi un amico"
+          className={classi(
+            "mb-1 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-ombra shadow-[3px_3px_0_0_var(--ombra)] transition hover:-translate-y-0.5",
+            aggiungi ? "bg-superficie text-testo" : "bg-brand text-su-brand",
+          )}
+        >
+          {aggiungi ? (
+            <IconaChiudi className="h-5 w-5" />
+          ) : (
+            <IconaAggiungiAmico className="h-6 w-6" />
+          )}
+        </button>
       )}
     </div>
   );
 }
 
 export default function PaginaAmici() {
+  const [aggiungi, setAggiungi] = useState(false);
   return (
     <main className="mx-auto w-full max-w-3xl">
-      <Testata />
+      <Testata aggiungi={aggiungi} onAggiungi={() => setAggiungi((a) => !a)} />
       <SoloConAccesso
         prossima="/amici"
         messaggio="Accedi per invitare gli amici e vedere cosa potete scambiarvi."
       >
-        <Contenuto />
+        <Contenuto aggiungi={aggiungi} />
       </SoloConAccesso>
     </main>
   );
