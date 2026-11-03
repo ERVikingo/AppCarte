@@ -9,7 +9,7 @@
 // la sua forma cambierebbe a ogni movimento e l'effetto tremerebbe, e ai bordi la carta
 // "scapperebbe" da sotto il cursore accendendo e spegnendo il riflesso di continuo.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { senzaRimando } from "@/lib/api";
 
 // Di quanti gradi va inclinato il telefono, rispetto a come lo si tiene, per l'inclinazione massima:
@@ -55,6 +55,34 @@ function inclinazione(e: DeviceOrientationEvent): [number, number] | null {
 }
 
 /**
+ * La carta stessa, sfocata e accesa, come materiale del foil: così il riflesso ha i colori di
+ * ogni carta. Le immagini di CardTrader non si possono leggere pixel per pixel (niente CORS), ma
+ * come sfondo CSS sì. Si sposta al contrario della luce, perciò i colori scorrono dentro la fascia.
+ */
+function strisciaDiCarta(immagine: string, filtro: string): CSSProperties {
+  return {
+    backgroundImage: `url("${immagine}")`,
+    backgroundSize: "130% 130%",
+    backgroundPosition: "calc(100% - var(--px, 50%)) calc(100% - var(--py, 50%))",
+    filter: filtro,
+  };
+}
+
+/** Maschera a fascia diagonale che segue la luce: del foil si vede solo questa striscia. */
+function fascia(passi: string, spostamento = "0%"): CSSProperties {
+  const maschera = `linear-gradient(115deg, ${passi})`;
+  const posizione = `calc(var(--px, 50%) + ${spostamento}) var(--py, 50%)`;
+  return {
+    maskImage: maschera,
+    WebkitMaskImage: maschera,
+    maskSize: "250% 250%",
+    WebkitMaskSize: "250% 250%",
+    maskPosition: posizione,
+    WebkitMaskPosition: posizione,
+  };
+}
+
+/**
  * `src` è l'immagine grande (pesa qualche centinaio di KB): finché non arriva si vede
  * `anteprima`, la miniatura che il browser ha già, così la carta non resta vuota.
  */
@@ -76,6 +104,8 @@ export function CartaOlografica({
   // Il giroscopio manda dati: su iPhone solo dopo il permesso, altrove subito.
   const [arriva, setArriva] = useState(false);
   const giroscopioAcceso = useSyncExternalStore(nessunaIscrizione, conGiroscopio, () => false);
+  // Il foil si colora con la carta stessa: basta la miniatura, tanto è sfocata.
+  const foil = anteprima ? senzaRimando(anteprima) : src;
 
   /** x e y da 0 a 1: dove sta la luce. La carta si inclina verso di lì. */
   function inclina(x: number, y: number, ampiezza = 1) {
@@ -181,21 +211,37 @@ export function CartaOlografica({
             ) : (
               <div className="aspect-[5/7] w-full rounded-2xl bg-superficie-3" />
             )}
-            {/* Riflesso: una fascia arcobaleno che scorre col movimento più un punto di luce. */}
+            {/* Riflesso: fasce lucide fatte con i colori della carta, che scorrono col movimento,
+                più un punto di luce. */}
             <div
               ref={riflesso}
               aria-hidden
               className="pointer-events-none absolute inset-0 overflow-hidden rounded-[4.5%/3.2%] opacity-0 transition-opacity duration-300"
             >
-              <div
-                className="absolute inset-0 opacity-35 mix-blend-color-dodge"
-                style={{
-                  background:
-                    "linear-gradient(115deg, transparent 22%, #ff9ee5 38%, #8fd8ff 50%, #c8ff2e 62%, transparent 78%)",
-                  backgroundSize: "250% 250%",
-                  backgroundPosition: "var(--px, 50%) var(--py, 50%)",
-                }}
-              />
+              {foil && (
+                <>
+                  <div
+                    className="absolute -inset-[8%] opacity-85 mix-blend-color-dodge"
+                    style={{
+                      // Più satura e un po' più scura della carta: con color-dodge accende i suoi
+                      // colori invece di sbiancarli.
+                      ...strisciaDiCarta(foil, "blur(8px) saturate(4) brightness(0.8)"),
+                      ...fascia("transparent 30%, #000 45%, #000 55%, transparent 70%"),
+                    }}
+                  />
+                  {/* Seconda fascia sottile, coi colori appena ruotati: il cangiante del foil. */}
+                  <div
+                    className="absolute -inset-[8%] opacity-60 mix-blend-color-dodge"
+                    style={{
+                      ...strisciaDiCarta(
+                        foil,
+                        "blur(5px) saturate(5) brightness(0.8) hue-rotate(45deg)",
+                      ),
+                      ...fascia("transparent 42%, #000 48%, transparent 54%", "62%"),
+                    }}
+                  />
+                </>
+              )}
               <div
                 className="absolute inset-0 mix-blend-soft-light"
                 style={{
