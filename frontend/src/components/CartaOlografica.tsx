@@ -9,7 +9,7 @@
 // la sua forma cambierebbe a ogni movimento e l'effetto tremerebbe, e ai bordi la carta
 // "scapperebbe" da sotto il cursore accendendo e spegnendo il riflesso di continuo.
 
-import { type CSSProperties, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { senzaRimando } from "@/lib/api";
 
 // Di quanti gradi va inclinato il telefono, rispetto a come lo si tiene, per l'inclinazione massima:
@@ -20,6 +20,11 @@ const GRADI_PIENI = 12;
 const ADATTAMENTO = 0.003;
 // Col telefono la carta si inclina più che col mouse: senza un puntatore sopra, deve vedersi.
 const AMPIEZZA_GIROSCOPIO = 1.5;
+// Lo spessore della carta: fogli uno dietro l'altro, mezzo pixel ciascuno. Esagerato rispetto a
+// una carta vera, se no inclinandola il bordo non si vedrebbe.
+const FOGLI = 12;
+// Quanto la carta si stacca verso chi guarda quando la si muove.
+const SOLLEVAMENTO = 40;
 
 type DeviceOrientationConPermesso = typeof DeviceOrientationEvent & {
   requestPermission?: () => Promise<"granted" | "denied">;
@@ -55,34 +60,6 @@ function inclinazione(e: DeviceOrientationEvent): [number, number] | null {
 }
 
 /**
- * La carta stessa, sfocata e accesa, come materiale del foil: così il riflesso ha i colori di
- * ogni carta. Le immagini di CardTrader non si possono leggere pixel per pixel (niente CORS), ma
- * come sfondo CSS sì. Si sposta al contrario della luce, perciò i colori scorrono dentro la fascia.
- */
-function strisciaDiCarta(immagine: string, filtro: string): CSSProperties {
-  return {
-    backgroundImage: `url("${immagine}")`,
-    backgroundSize: "130% 130%",
-    backgroundPosition: "calc(100% - var(--px, 50%)) calc(100% - var(--py, 50%))",
-    filter: filtro,
-  };
-}
-
-/** Maschera a fascia diagonale che segue la luce: del foil si vede solo questa striscia. */
-function fascia(passi: string, spostamento = "0%"): CSSProperties {
-  const maschera = `linear-gradient(115deg, ${passi})`;
-  const posizione = `calc(var(--px, 50%) + ${spostamento}) var(--py, 50%)`;
-  return {
-    maskImage: maschera,
-    WebkitMaskImage: maschera,
-    maskSize: "250% 250%",
-    WebkitMaskSize: "250% 250%",
-    maskPosition: posizione,
-    WebkitMaskPosition: posizione,
-  };
-}
-
-/**
  * `src` è l'immagine grande (pesa qualche centinaio di KB): finché non arriva si vede
  * `anteprima`, la miniatura che il browser ha già, così la carta non resta vuota.
  */
@@ -104,8 +81,6 @@ export function CartaOlografica({
   // Il giroscopio manda dati: su iPhone solo dopo il permesso, altrove subito.
   const [arriva, setArriva] = useState(false);
   const giroscopioAcceso = useSyncExternalStore(nessunaIscrizione, conGiroscopio, () => false);
-  // Il foil si colora con la carta stessa: basta la miniatura, tanto è sfocata.
-  const foil = anteprima ? senzaRimando(anteprima) : src;
 
   /** x e y da 0 a 1: dove sta la luce. La carta si inclina verso di lì. */
   function inclina(x: number, y: number, ampiezza = 1) {
@@ -114,13 +89,17 @@ export function CartaOlografica({
     fotogramma.current = requestAnimationFrame(() => {
       const c = carta.current;
       const l = riflesso.current;
-      if (!c || !l) return;
-      const gradiX = (0.5 - y) * 16 * ampiezza;
-      const gradiY = (x - 0.5) * 20 * ampiezza;
-      c.style.transform = `rotateX(${gradiX}deg) rotateY(${gradiY}deg) scale(1.02)`;
+      const a = area.current;
+      if (!c || !l || !a) return;
+      const gradiX = (0.5 - y) * 22 * ampiezza;
+      const gradiY = (x - 0.5) * 28 * ampiezza;
+      c.style.transform = `translateZ(${SOLLEVAMENTO}px) rotateX(${gradiX}deg) rotateY(${gradiY}deg)`;
       l.style.setProperty("--px", `${x * 100}%`);
       l.style.setProperty("--py", `${y * 100}%`);
       l.style.opacity = "1";
+      // L'ombra cade dalla parte opposta alla luce.
+      a.style.setProperty("--ombra-x", `${(0.5 - x) * 40 * ampiezza}px`);
+      a.style.setProperty("--ombra-y", `${(0.5 - y) * 40 * ampiezza + 24}px`);
     });
   }
 
@@ -172,6 +151,8 @@ export function CartaOlografica({
     cancelAnimationFrame(fotogramma.current);
     if (carta.current) carta.current.style.transform = "";
     if (riflesso.current) riflesso.current.style.opacity = "0";
+    area.current?.style.removeProperty("--ombra-x");
+    area.current?.style.removeProperty("--ombra-y");
   }
 
   return (
@@ -181,74 +162,89 @@ export function CartaOlografica({
         onPointerMove={muovi}
         onPointerLeave={lascia}
         onClick={attivaGiroscopio}
-        className="[perspective:1200px]"
+        className="relative [perspective:1200px]"
       >
+        {/* Ombra sul tavolo: resta giù e scivola dalla parte opposta alla luce. */}
+        <div
+          aria-hidden
+          className="absolute inset-x-[8%] inset-y-[6%] rounded-[2rem] bg-black/70 blur-2xl transition-transform duration-300 ease-out"
+          style={{ transform: "translate(var(--ombra-x, 0px), var(--ombra-y, 24px))" }}
+        />
         {/* All'arrivo la carta "gira" come se la stessi sfilando dal mazzo. */}
         <div className="gira">
           <div
             ref={carta}
-            className="relative w-full transition-transform duration-300 ease-out will-change-transform"
+            className="relative w-full transition-transform duration-300 ease-out will-change-transform [transform-style:preserve-3d]"
           >
-            {src ? (
-              <>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={anteprima ? senzaRimando(anteprima) : src}
-                  alt={alt}
-                  draggable={false}
-                  className="block aspect-[868/1212] w-full select-none rounded-[4.5%/3.2%] object-cover shadow-[0_30px_60px_-15px_rgb(0_0_0/0.7)]"
-                />
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={src}
-                  alt=""
-                  aria-hidden
-                  draggable={false}
-                  onLoad={() => setCaricata(true)}
-                  className={`absolute inset-0 h-full w-full select-none rounded-[4.5%/3.2%] object-cover transition-opacity duration-500 ${caricata ? "opacity-100" : "opacity-0"}`}
-                />
-              </>
-            ) : (
-              <div className="aspect-[5/7] w-full rounded-2xl bg-superficie-3" />
-            )}
-            {/* Riflesso: fasce lucide fatte con i colori della carta, che scorrono col movimento,
-                più un punto di luce. */}
-            <div
-              ref={riflesso}
-              aria-hidden
-              className="pointer-events-none absolute inset-0 overflow-hidden rounded-[4.5%/3.2%] opacity-0 transition-opacity duration-300"
-            >
-              {foil && (
-                <>
-                  <div
-                    className="absolute -inset-[8%] opacity-85 mix-blend-color-dodge"
-                    style={{
-                      // Più satura e un po' più scura della carta: con color-dodge accende i suoi
-                      // colori invece di sbiancarli.
-                      ...strisciaDiCarta(foil, "blur(8px) saturate(4) brightness(0.8)"),
-                      ...fascia("transparent 30%, #000 45%, #000 55%, transparent 70%"),
-                    }}
-                  />
-                  {/* Seconda fascia sottile, coi colori appena ruotati: il cangiante del foil. */}
-                  <div
-                    className="absolute -inset-[8%] opacity-60 mix-blend-color-dodge"
-                    style={{
-                      ...strisciaDiCarta(
-                        foil,
-                        "blur(5px) saturate(5) brightness(0.8) hue-rotate(45deg)",
-                      ),
-                      ...fascia("transparent 42%, #000 48%, transparent 54%", "62%"),
-                    }}
-                  />
-                </>
-              )}
+            {/* Lo spessore: fogli sempre più scuri dietro il fronte, si vedono quando la carta
+                si inclina. */}
+            {Array.from({ length: FOGLI }, (_, i) => (
               <div
-                className="absolute inset-0 mix-blend-soft-light"
+                key={i}
+                aria-hidden
+                className="absolute inset-0 rounded-[4.5%/3.2%]"
                 style={{
-                  background:
-                    "radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgb(255 255 255 / 0.8), transparent 50%)",
+                  transform: `translateZ(${-(i + 1) * 0.5}px)`,
+                  background: `hsl(40 6% ${82 - i * 4}%)`,
                 }}
               />
+            ))}
+            {/* Il fronte è piatto: così riflesso e luce si fondono con l'immagine. */}
+            <div className="relative">
+              {src ? (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={anteprima ? senzaRimando(anteprima) : src}
+                    alt={alt}
+                    draggable={false}
+                    className="block aspect-[868/1212] w-full select-none rounded-[4.5%/3.2%] object-cover"
+                  />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={src}
+                    alt=""
+                    aria-hidden
+                    draggable={false}
+                    onLoad={() => setCaricata(true)}
+                    className={`absolute inset-0 h-full w-full select-none rounded-[4.5%/3.2%] object-cover transition-opacity duration-500 ${caricata ? "opacity-100" : "opacity-0"}`}
+                  />
+                </>
+              ) : (
+                <div className="aspect-[5/7] w-full rounded-2xl bg-superficie-3" />
+              )}
+              {/* Riflesso: una fascia arcobaleno che scorre col movimento più un punto di luce. */}
+              <div
+                ref={riflesso}
+                aria-hidden
+                className="pointer-events-none absolute inset-0 overflow-hidden rounded-[4.5%/3.2%] opacity-0 transition-opacity duration-300"
+              >
+                <div
+                  className="absolute inset-0 opacity-35 mix-blend-color-dodge"
+                  style={{
+                    background:
+                      "linear-gradient(115deg, transparent 22%, #ff9ee5 38%, #8fd8ff 50%, #c8ff2e 62%, transparent 78%)",
+                    backgroundSize: "250% 250%",
+                    backgroundPosition: "var(--px, 50%) var(--py, 50%)",
+                  }}
+                />
+                <div
+                  className="absolute inset-0 mix-blend-soft-light"
+                  style={{
+                    background:
+                      "radial-gradient(circle at var(--px, 50%) var(--py, 50%), rgb(255 255 255 / 0.8), transparent 50%)",
+                  }}
+                />
+                {/* La parte lontana dalla luce si scurisce: è questo che fa sembrare la carta un
+                  oggetto e non un'immagine. */}
+                <div
+                  className="absolute inset-0 mix-blend-multiply"
+                  style={{
+                    background:
+                      "radial-gradient(circle at calc(100% - var(--px, 50%)) calc(100% - var(--py, 50%)), rgb(0 0 0 / 0.45), transparent 75%)",
+                  }}
+                />
+              </div>
             </div>
           </div>
         </div>
