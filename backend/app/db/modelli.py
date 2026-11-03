@@ -289,6 +289,9 @@ class Utente(Base):
     # Codice casuale del link d'invito personale; si rigenera per far smettere di funzionare
     # i link vecchi. Si crea la prima volta che serve.
     codice_invito: Mapped[str | None] = mapped_column(String(32), unique=True)
+    # Quando e quale versione dei termini e dell'informativa ha accettato (prova del consenso).
+    termini_accettati_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    versione_termini: Mapped[str | None] = mapped_column(String(20))
 
     privacy: Mapped["ImpostazioniPrivacy"] = relationship(
         back_populates="utente", cascade="all, delete-orphan", uselist=False

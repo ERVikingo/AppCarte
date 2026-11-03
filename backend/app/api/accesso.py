@@ -5,6 +5,7 @@ Le API private (portafoglio, ubicazioni...) si proteggono con `Depends(utente_co
 Il catalogo e i prezzi sono pubblici di proposito: sono gli stessi per tutti.
 """
 
+import json
 import re
 import secrets
 from datetime import UTC, datetime
@@ -21,6 +22,7 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -30,6 +32,7 @@ from app.api.carte import get_db
 from app.db.modelli import VOCI_PRIVACY, FotoProfilo, Gioco, ImpostazioniPrivacy, Utente
 from app.foto_profilo import MAX_BYTE, TIPO_USCITA, FotoNonValida, prepara
 from app.inviti import ci_sono_blocchi, collega_come_amici, utente_da_codice
+from app.legale import VERSIONE_TERMINI, esporta_dati
 from app.limite import Contatori, get_contatori, limite_utente, secondi_di_attesa
 from app.nome_utente import NomeUtenteNonValido
 from app.nome_utente import controlla as controlla_nome_utente
@@ -97,6 +100,8 @@ class DatiRegistrazione(BaseModel):
     nome: str | None = Field(default=None, max_length=100)
     # Codice del link d'invito di un amico: chi si registra da lì ne diventa subito amico.
     invito: str | None = Field(default=None, max_length=64)
+    # Accettazione di termini d'uso e informativa privacy: senza, niente account.
+    consenso: bool = False
 
     @field_validator("email")
     @classmethod
@@ -243,6 +248,11 @@ def utente_corrente(
 
 @router.post("/registrati", response_model=RispostaAccesso, status_code=status.HTTP_201_CREATED)
 def registrati(dati: DatiRegistrazione, db: Session = Depends(get_db)):
+    if not dati.consenso:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Per creare l'account devi accettare i termini d'uso e l'informativa privacy.",
+        )
     if db.scalar(select(Utente.id).where(func.lower(Utente.email) == dati.email)) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Esiste già un account con questa email.")
     utente = Utente(
@@ -250,6 +260,8 @@ def registrati(dati: DatiRegistrazione, db: Session = Depends(get_db)):
         nome=dati.nome,
         password_hash=hash_password(dati.password),
         privacy=ImpostazioniPrivacy(),  # tutto privato di partenza
+        termini_accettati_il=datetime.now(UTC),
+        versione_termini=VERSIONE_TERMINI,
     )
     db.add(utente)
     db.flush()
@@ -548,3 +560,51 @@ def foto(chiave: str, db: Session = Depends(get_db)):
         # La chiave cambia a ogni foto: questo indirizzo non cambierà mai contenuto.
         headers={"Cache-Control": "public, max-age=31536000, immutable"},
     )
+
+
+# ---------- i tuoi dati: esportazione ed eliminazione dell'account ----------
+
+
+class DatiEliminazione(BaseModel):
+    password: str = Field(max_length=MAX_BYTE_PASSWORD)
+
+
+@router.get("/io/dati")
+def scarica_i_miei_dati(
+    utente: Utente = Depends(utente_corrente),
+    db: Session = Depends(get_db),
+    contatori: Contatori = Depends(get_contatori),
+):
+    """Tutti i dati dell'utente in un file JSON (diritto di accesso e portabilità, GDPR)."""
+    limite_utente(contatori, utente.id)
+    contenuto = json.dumps(jsonable_encoder(esporta_dati(db, utente)), ensure_ascii=False, indent=2)
+    return Response(
+        content=contenuto,
+        media_type="application/json",
+        headers={"Content-Disposition": 'attachment; filename="doki-doki-i-miei-dati.json"'},
+    )
+
+
+@router.delete("/io", status_code=status.HTTP_204_NO_CONTENT)
+def elimina_account(
+    dati: DatiEliminazione,
+    utente: Utente = Depends(utente_corrente),
+    db: Session = Depends(get_db),
+    contatori: Contatori = Depends(get_contatori),
+):
+    """Cancella l'account e tutti i suoi dati, subito e per sempre (diritto all'oblio, GDPR).
+
+    Chiede la password: un telefono lasciato aperto non deve bastare. Spariscono anche amicizie,
+    scambi e notifiche; gli altri utenti non perdono niente di loro.
+    """
+    limite_utente(contatori, utente.id)
+    chiave = f"elimina:{utente.id}"
+    fatti, attesa = contatori.conta(chiave)
+    if fatti >= MAX_ACCESSI_COPPIA:
+        raise _troppi_tentativi(attesa)
+    if utente.password_hash is None or not verifica_password(dati.password, utente.password_hash):
+        contatori.aggiungi(chiave, FINESTRA_ACCESSO)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Password non corretta.")
+    db.delete(utente)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

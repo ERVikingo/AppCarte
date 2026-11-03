@@ -322,6 +322,7 @@ def test_chi_apre_il_link_senza_account_si_registra_e_diventa_amico(client, amic
             "password": "password-lunga",
             "nome": "Nuovo",
             "invito": codice,
+            "consenso": True,
         },
     )
     assert r.status_code == 201
@@ -335,7 +336,12 @@ def test_chi_apre_il_link_senza_account_si_registra_e_diventa_amico(client, amic
 def test_registrazione_con_invito_sbagliato_funziona_lo_stesso(client, amici):
     r = client.post(
         "/api/accesso/registrati",
-        json={"email": "x@esempio.it", "password": "password-lunga", "invito": "non-esiste"},
+        json={
+            "email": "x@esempio.it",
+            "password": "password-lunga",
+            "invito": "non-esiste",
+            "consenso": True,
+        },
     )
     assert r.status_code == 201
     assert client.get("/api/amici", headers=intestazione(r.json()["token"])).json() == []

@@ -57,6 +57,7 @@ function ModuloRegistrazione() {
         email: email.trim(),
         password,
         invito,
+        consenso,
       });
       router.replace(destinazioneDopoAccesso(profilo, prossima));
     } catch (e) {
@@ -144,9 +145,15 @@ function ModuloRegistrazione() {
             className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand)]"
           />
           <span>
-            Accetto i termini d&apos;uso e l&apos;informativa privacy (in arrivo con la card
-            &quot;Privacy, GDPR e disclaimer&quot;).
-            {errori.consenso && <span className="mt-1 block text-giu">{errori.consenso}</span>}
+            Ho almeno 14 anni e accetto i{" "}
+            <Link href="/termini" target="_blank" className="font-bold text-testo underline">
+              termini d&apos;uso
+            </Link>{" "}
+            e l&apos;
+            <Link href="/privacy" target="_blank" className="font-bold text-testo underline">
+              informativa privacy
+            </Link>
+            .{errori.consenso && <span className="mt-1 block text-giu">{errori.consenso}</span>}
           </span>
         </label>
         <PulsanteModulo inCorso={inCorso} testoInCorso="Creazione account…">
