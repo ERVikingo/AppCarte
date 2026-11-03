@@ -19,6 +19,7 @@ import { useScambiDaRispondere } from "@/lib/scambi";
 import { registraServiceWorker } from "@/lib/notifiche";
 import { useSessione } from "@/lib/sessione";
 import { Campanella } from "./Campanella";
+import { InvitoNotifiche } from "./InvitoNotifiche";
 import { MenuProfilo } from "./MenuProfilo";
 import { classi } from "./ui";
 
@@ -208,6 +209,7 @@ export function Guscio({ children }: { children: ReactNode }) {
     <div className="flex min-h-full">
       <ControlloPrimoAvvio />
       <ServiceWorker />
+      <InvitoNotifiche />
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-linea bg-superficie px-4 py-6 lg:flex">
         <div className="px-2">
           <Logo />

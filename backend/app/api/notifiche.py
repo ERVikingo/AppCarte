@@ -248,7 +248,7 @@ def notifica_di_prova(
     invia: InviaPush = Depends(get_invia_push),
 ):
     """Manda una notifica di prova a tutti i dispositivi dell'utente."""
-    titolo, testo = "Notifiche attive", "Così ti arriveranno gli avvisi di prezzo."
+    titolo, testo = "Notifiche attive", "Così ti arriveranno scambi, amicizie e avvisi di prezzo."
     db.add(Notifica(utente_id=utente.id, tipo="prova", titolo=titolo, testo=testo, url="/profilo"))
     inviate = invia_a_utente(
         db, utente.id, MessaggioPush(titolo, testo, "/profilo", "prova"), invia

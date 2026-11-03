@@ -453,7 +453,7 @@ function Notifiche() {
               onClick={() =>
                 esegui("attiva", async () => {
                   await attivaPush();
-                  return "Fatto! Ti arriverà un avviso quando una carta scende sotto il target.";
+                  return "Fatto! Ti avviseremo di scambi, amicizie e carte che scendono al tuo prezzo.";
                 })
               }
               className="rounded-full border-2 border-ombra bg-brand px-4 py-2 text-sm font-extrabold text-su-brand shadow-[2px_2px_0_0_var(--ombra)] transition hover:-translate-y-px disabled:text-spento"
