@@ -453,7 +453,7 @@ function Modulo({
             <span className="min-w-0">
               <span className="block text-sm font-bold">L&apos;ho sbustata</span>
               <span className="block text-[11px] text-spento">
-                Trovata aprendo una bustina, non comprata: costo zero, il valore è tutto guadagno.
+                Trovata aprendo una bustina, non comprata: non serve il prezzo.
               </span>
             </span>
           </label>

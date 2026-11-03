@@ -125,8 +125,7 @@ function Vuoto() {
         <IllustrazioneCarte />
         <h2 className="font-pennarello mt-6 text-xl text-cielo">Ancora vuoto</h2>
         <p className="mx-auto mt-2 max-w-xs text-sm text-tenue">
-          Aggiungi la prima carta che possiedi: ti diciamo quanto vale oggi e quanto ci guadagni se
-          la vendi.
+          Aggiungi la prima carta che possiedi: ti diciamo quanto vale oggi e come cambia nel tempo.
         </p>
         <Link
           href="/portafoglio/nuovo"

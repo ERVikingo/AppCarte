@@ -286,40 +286,9 @@ export function TesseraPosizione({
   );
 }
 
-/** Guadagno o perdita in una pillola colorata: "+4,50 € · +35%". Il colore dice il verso. */
-export function PillolaGuadagno({
-  profitto,
-  percento,
-  className,
-}: {
-  profitto: number;
-  percento: number | null;
-  className?: string;
-}) {
-  const segnato = useSoldiConSegno();
-  const su = profitto >= 0;
-  return (
-    <span
-      className={classi(
-        "cifre inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-extrabold",
-        su ? "bg-su-tenue text-su" : "bg-giu-tenue text-giu",
-        className,
-      )}
-    >
-      {segnato(profitto)}
-      {percento !== null && (
-        <span className="opacity-75">
-          · {percento >= 0 ? "+" : "−"}
-          {Math.abs(percento).toLocaleString("it-IT", { maximumFractionDigits: 0 })}%
-        </span>
-      )}
-    </span>
-  );
-}
-
 /**
- * Una posizione del portafoglio a griglia, come la collezione sul profilo: la carta, poi quanto
- * vale oggi, quanto l'hai pagata e quanto ci guadagni (o perdi).
+ * Una posizione del portafoglio a griglia, come la collezione sul profilo: la carta e quanto vale
+ * oggi. Prezzo pagato e guadagno stanno nel dettaglio, non sotto ogni carta.
  */
 export function CartaPortafoglio({
   riga,
@@ -332,8 +301,6 @@ export function CartaPortafoglio({
 }) {
   const soldi = useSoldi();
   const valore = numero(riga.valore);
-  const costo = numero(riga.costo);
-  const profitto = numero(riga.profitto);
   return (
     <li className="entra" style={ordine(Math.min(posizione, 8) + 3)}>
       <Link
@@ -388,16 +355,9 @@ export function CartaPortafoglio({
             <div className="cifre titolo text-xl leading-none">
               {valore === null ? "—" : soldi(valore)}
             </div>
-            <div className="cifre mt-1 text-[11px] text-tenue">
-              {riga.sbustata ? "sbustata" : `pagata ${soldi(costo)}`}
-            </div>
-            <div className="mt-1.5">
-              {profitto === null ? (
-                <span className="text-[11px] text-spento">ancora senza prezzo</span>
-              ) : (
-                <PillolaGuadagno profitto={profitto} percento={numero(riga.profitto_percentuale)} />
-              )}
-            </div>
+            {valore === null && (
+              <div className="mt-1 text-[11px] text-spento">ancora senza prezzo</div>
+            )}
           </div>
         </div>
       </Link>
@@ -405,7 +365,7 @@ export function CartaPortafoglio({
   );
 }
 
-/** Il podio delle tre posizioni che valgono di più, con quanto ci guadagni. */
+/** Il podio delle tre posizioni che valgono di più. */
 export function PiuPreziose({ righe }: { righe: RigaPortafoglio[] }) {
   const soldi = useSoldi();
   const prime = righe
@@ -418,7 +378,6 @@ export function PiuPreziose({ righe }: { righe: RigaPortafoglio[] }) {
       <div className="font-pennarello text-xl">Le più preziose</div>
       <ol className="mt-3 grid grid-cols-3 gap-3 sm:gap-5">
         {prime.map((r, i) => {
-          const profitto = numero(r.profitto);
           return (
             <li key={r.posizione_id}>
               <Link href={`/portafoglio/${r.posizione_id}`} className="group block">
@@ -444,13 +403,6 @@ export function PiuPreziose({ righe }: { righe: RigaPortafoglio[] }) {
                 <div className="cifre titolo text-lg leading-none text-brand">
                   {soldi(numero(r.valore)!)}
                 </div>
-                {profitto !== null && (
-                  <PillolaGuadagno
-                    profitto={profitto}
-                    percento={numero(r.profitto_percentuale)}
-                    className="mt-1 max-w-full truncate"
-                  />
-                )}
               </Link>
             </li>
           );
