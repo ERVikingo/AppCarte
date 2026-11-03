@@ -57,6 +57,7 @@ from app.domain.regole import regole
 from app.inviti import ci_sono_blocchi, sono_amici
 from app.nome_utente import normalizza
 from app.notifiche.amici import avvisa, nome_di
+from app.notifiche.push import InviaPush, get_invia_push
 from app.portafoglio.calcolo import CONDIZIONE_IPOTIZZATA
 
 router = APIRouter(prefix="/api/scambi", tags=["scambi"])
@@ -331,14 +332,29 @@ def _evento(scambio: Scambio, utente: Utente, azione: str) -> None:
     scambio.eventi.append(EventoScambio(utente_id=utente.id, azione=azione))
 
 
-def _avvisa(db: Session, destinatario: Utente, mittente: Utente, titolo: str, scambio: Scambio):
+def _avvisa(
+    db: Session,
+    destinatario: Utente,
+    mittente: Utente,
+    titolo: str,
+    scambio: Scambio,
+    invia: InviaPush,
+    testo: str = "Apri lo scambio per vedere carte e conguaglio.",
+):
+    """Campanella e push all'altro. Gli avvisi dello stesso scambio non ancora letti si
+    sostituiscono (in campanella e sul telefono) con l'ultima novità, invece di accumularsi;
+    scambi diversi restano notifiche separate."""
+    titolo = titolo.format(nome=nome_di(mittente))
     avvisa(
         db,
         destinatario.id,
         "scambio",
-        titolo.format(nome=nome_di(mittente)),
-        "Apri lo scambio per vedere carte e conguaglio.",
+        titolo,
+        testo,
         f"/scambi#scambio-{scambio.id}",
+        gruppo=f"scambio:{scambio.id}",
+        testo_gruppo=lambda _n: (titolo, testo),
+        invia=invia,
     )
 
 
@@ -584,6 +600,7 @@ def proponi(
     dati: DatiNuovoScambio,
     io: Annotated[Utente, Depends(utente_corrente)],
     db: Session = Depends(get_db),
+    invia: InviaPush = Depends(get_invia_push),
 ):
     altro = _amico(db, io, dati.username)
     aperti = db.scalar(
@@ -606,7 +623,7 @@ def proponi(
     db.add(scambio)
     _imposta(db, scambio, io, altro, dati)
     _evento(scambio, io, "inviata")
-    _avvisa(db, altro, io, "{nome} ti propone uno scambio", scambio)
+    _avvisa(db, altro, io, "{nome} ti propone uno scambio", scambio, invia)
     db.commit()
     return _vista(db, _scambio_mio(db, scambio.id, io), io)
 
@@ -617,6 +634,7 @@ def controproponi(
     dati: DatiProposta,
     io: Annotated[Utente, Depends(utente_corrente)],
     db: Session = Depends(get_db),
+    invia: InviaPush = Depends(get_invia_push),
 ):
     """Cambia carte e conguaglio (dal tuo punto di vista) e ripassa la risposta all'altro."""
     scambio = _scambio_mio(db, scambio_id, io)
@@ -629,7 +647,7 @@ def controproponi(
     _imposta(db, scambio, io, altro, dati)
     scambio.stato, scambio.turno_id = "controproposta", altro.id
     _evento(scambio, io, "controproposta")
-    _avvisa(db, altro, io, "{nome} ha fatto una controproposta", scambio)
+    _avvisa(db, altro, io, "{nome} ha fatto una controproposta", scambio, invia)
     db.commit()
     return _vista(db, _scambio_mio(db, scambio.id, io), io)
 
@@ -639,6 +657,7 @@ def accetta(
     scambio_id: int,
     io: Annotated[Utente, Depends(utente_corrente)],
     db: Session = Depends(get_db),
+    invia: InviaPush = Depends(get_invia_push),
 ):
     scambio = _scambio_mio(db, scambio_id, io)
     _aperto(scambio)
@@ -664,7 +683,7 @@ def accetta(
     scambio.stato, scambio.turno_id = "accettata", None
     scambio.concluso_il = datetime.now(UTC)
     _evento(scambio, io, "accettata")
-    _avvisa(db, altro, io, "{nome} ha accettato lo scambio!", scambio)
+    _avvisa(db, altro, io, "{nome} ha accettato lo scambio!", scambio, invia)
     db.commit()
     return _vista(db, _scambio_mio(db, scambio.id, io), io)
 
@@ -674,6 +693,7 @@ def rifiuta(
     scambio_id: int,
     io: Annotated[Utente, Depends(utente_corrente)],
     db: Session = Depends(get_db),
+    invia: InviaPush = Depends(get_invia_push),
 ):
     scambio = _scambio_mio(db, scambio_id, io)
     _aperto(scambio)
@@ -682,7 +702,7 @@ def rifiuta(
     scambio.stato, scambio.turno_id = "rifiutata", None
     scambio.concluso_il = datetime.now(UTC)
     _evento(scambio, io, "rifiutata")
-    _avvisa(db, _altro_di(scambio, io), io, "{nome} ha rifiutato lo scambio", scambio)
+    _avvisa(db, _altro_di(scambio, io), io, "{nome} ha rifiutato lo scambio", scambio, invia)
     db.commit()
     return _vista(db, _scambio_mio(db, scambio.id, io), io)
 
@@ -692,6 +712,7 @@ def annulla(
     scambio_id: int,
     io: Annotated[Utente, Depends(utente_corrente)],
     db: Session = Depends(get_db),
+    invia: InviaPush = Depends(get_invia_push),
 ):
     """Ritira la tua proposta (o controproposta) finché l'altro non ha risposto."""
     scambio = _scambio_mio(db, scambio_id, io)
@@ -703,5 +724,14 @@ def annulla(
     scambio.stato, scambio.turno_id = "annullata", None
     scambio.concluso_il = datetime.now(UTC)
     _evento(scambio, io, "annullata")
+    _avvisa(
+        db,
+        _altro_di(scambio, io),
+        io,
+        "{nome} ha ritirato la proposta di scambio",
+        scambio,
+        invia,
+        "Non devi più rispondere: la trovi nello storico degli scambi.",
+    )
     db.commit()
     return _vista(db, _scambio_mio(db, scambio.id, io), io)
