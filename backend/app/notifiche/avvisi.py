@@ -91,9 +91,8 @@ def _nome_lingua(codice: str | None) -> str:
 
 def _testo(desiderio, ancora: bool) -> tuple[str, str]:
     attuale, target = desiderio.prezzo_attuale, desiderio.prezzo_target
-    titolo = (
-        f"{desiderio.nome} è sceso ancora" if ancora else f"{desiderio.nome} è sotto il tuo prezzo"
-    )
+    nome = f"{desiderio.nome} foil" if desiderio.foil else desiderio.nome
+    titolo = f"{nome} è sceso ancora" if ancora else f"{nome} è sotto il tuo prezzo"
     dettagli = [_nome_lingua(desiderio.lingua_prezzo), desiderio.condizione or "NM"]
     testo = f"Oggi {euro(attuale)}, il tuo target è {euro(target)} · {' '.join(dettagli)}"
     return titolo, testo

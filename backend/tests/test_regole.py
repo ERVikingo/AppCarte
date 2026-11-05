@@ -63,6 +63,7 @@ def test_lingua_assente(r):
 def test_lingua_attiva(r):
     assert r.lingua_attiva("it") is True
     assert r.lingua_attiva("ko") is False
+    assert r.lingua_attiva("zh") is True
 
 
 @pytest.mark.parametrize(

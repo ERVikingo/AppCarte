@@ -69,6 +69,7 @@ function ZoomCarta({ carta, onChiudi }: { carta: CartaFiera; onChiudi: () => voi
         <div className="mt-1 font-mono text-xs opacity-70">
           {carta.codice} · {etichettaLingua(carta.lingua_prezzo ?? carta.lingua)} ·{" "}
           {carta.condizione}
+          {carta.foil && " · Foil"}
         </div>
         {carta.prezzo !== null && (
           <div className="titolo mt-2 text-4xl text-brand">{soldi(numero(carta.prezzo))}</div>
@@ -123,6 +124,7 @@ function RigaCarta({
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <TagLingua lingua={carta.lingua ? etichettaLingua(carta.lingua) : "Tutte"} />
           <TagCondizione condizione={carta.condizione} />
+          {carta.foil && <Etichetta tono="brand">Foil</Etichetta>}
           {evidenzia && <Etichetta tono="brand">{evidenzia}</Etichetta>}
         </div>
       </div>
@@ -229,7 +231,7 @@ export function ListaFieraVista({
             const d = c as Doppione & Cercato;
             return (
               <RigaCarta
-                key={`${c.carta_id}-${c.lingua}-${c.condizione}`}
+                key={`${c.carta_id}-${c.lingua}-${c.condizione}-${c.foil}`}
                 carta={c}
                 onZoom={() => setZoom(c)}
                 evidenzia={(scheda === "doppioni" ? evidenziaDoppioni : evidenziaCercati)?.get(

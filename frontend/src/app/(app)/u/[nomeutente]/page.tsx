@@ -71,6 +71,7 @@ type CartaLista = {
   lingua: string | null;
   condizione: string | null;
   grading?: string | null;
+  foil?: boolean;
   copie?: number;
 };
 
@@ -146,8 +147,8 @@ function Miniatura({
 }
 
 function Voce({ riga, extra, segni }: { riga: CartaLista; extra?: ReactNode; segni?: ReactNode }) {
-  const dettaglio =
-    riga.grading ?? (riga.tipo && riga.tipo !== "carta" ? riga.tipo : riga.condizione);
+  const base = riga.grading ?? (riga.tipo && riga.tipo !== "carta" ? riga.tipo : riga.condizione);
+  const dettaglio = riga.foil ? `${base ?? "NM"} foil` : base;
   return (
     <li className="flex items-center gap-3 py-2">
       <Miniatura riga={riga} />
@@ -461,7 +462,7 @@ function Contenuto() {
                   <ul className="divide-y divide-linea">
                     {doppioni.dati.map((d) => (
                       <Voce
-                        key={`${d.carta_id}-${d.lingua}-${d.grading}`}
+                        key={`${d.carta_id}-${d.lingua}-${d.grading}-${d.foil}`}
                         riga={d}
                         segni={<SegniCarta cartaId={d.carta_id} segni={segni} />}
                         extra={<span className="text-xs font-bold">×{d.copie}</span>}

@@ -3,6 +3,16 @@
 Le novità più importanti, dalla più recente. Tra parentesi il numero della PR su GitHub.
 Tutto quello che c'è qui sotto, fino alla #65, è su `main` e sul ramo `produzione`.
 
+## 5 novembre
+
+- **Disney Lorcana**: terzo gioco del catalogo, con carte, sigillati e prezzi da CardTrader. C'è anche in
+  italiano. Il prezzo è quello della carta normale, senza le foil, tranne per le carte che esistono solo foil
+  (Enchanted, Epic, Iconic e molte promo). Annunci Vinted ed eBay per ora solo su One Piece.
+- **Carte foil**: quando aggiungi una carta Lorcana che esiste anche normale puoi spuntare «È foil», e vale il
+  prezzo della foil. La scheda della carta mostra i prezzi foil a parte. Vale anche per wishlist, doppioni e
+  scambi: una foil scambiata resta foil. Servono le migration 0023 e 0024 (solo una tabella nuova e colonne
+  con un valore predefinito).
+
 ## 3 novembre
 
 - **Carte sbustate** (#63, #64): quando trovi una carta aprendo una bustina la segni come sbustata. Costa

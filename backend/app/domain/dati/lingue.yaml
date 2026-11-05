@@ -58,19 +58,19 @@ lingue:
     attiva: true
     alias: [spagnolo, spagnola, spanish, espanol, espanola, esp, spa, es]
 
+  - codice: zh
+    etichetta: ZH
+    nome: Cinese
+    attiva: true
+    # "chi" è volutamente assente: in italiano è una parola comune.
+    alias: [cinese, chinese, cn, zh]
+
   # Lingue riconosciute ma non ancora usate nell'app.
   - codice: ko
     etichetta: KO
     nome: Coreano
     attiva: false
     alias: [coreano, coreana, korean, kor, kr, ko]
-
-  - codice: zh
-    etichetta: ZH
-    nome: Cinese
-    attiva: false
-    # "chi" è volutamente assente: in italiano è una parola comune.
-    alias: [cinese, chinese, cn, zh]
 
   - codice: pt
     etichetta: PT

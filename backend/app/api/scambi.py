@@ -58,7 +58,7 @@ from app.inviti import ci_sono_blocchi, sono_amici
 from app.nome_utente import normalizza
 from app.notifiche.amici import avvisa, nome_di
 from app.notifiche.push import InviaPush, get_invia_push
-from app.portafoglio.calcolo import CONDIZIONE_IPOTIZZATA
+from app.portafoglio.calcolo import CONDIZIONE_IPOTIZZATA, condizione_foil
 
 router = APIRouter(prefix="/api/scambi", tags=["scambi"])
 
@@ -78,6 +78,7 @@ class VoceProposta(BaseModel):
     carta_id: int
     lingua: str = Field(max_length=10)
     condizione: str | None = Field(default=None, max_length=10)  # None = qualsiasi
+    foil: bool = False
     quantita: int = Field(default=1, ge=1, le=MAX_COPIE_PER_VOCE)
 
     @field_validator("condizione")
@@ -131,6 +132,7 @@ class CartaInScambio(BaseModel):
     set_nome: str
     lingua: str
     condizione: str | None
+    foil: bool = False
     quantita: int
     # Prezzo di mercato per copia: di oggi se lo scambio è aperto, del giorno dell'accordo dopo.
     valore_unitario: Decimal | None
@@ -215,10 +217,10 @@ def _aperto(scambio: Scambio) -> None:
 
 
 def _posizioni_libere(
-    db: Session, utente_id: int, carta_id: int, lingua: str, condizione: str | None
+    db: Session, utente_id: int, carta_id: int, lingua: str, condizione: str | None, foil: bool
 ) -> list[tuple[PosizionePortafoglio, int]]:
-    """Le posizioni con copie rimaste (non gradate) di quella carta e lingua, le più vecchie
-    prima; con la condizione indicata, solo quella."""
+    """Le posizioni con copie rimaste (non gradate) di quella carta e lingua, foil o normali, le
+    più vecchie prima; con la condizione indicata, solo quella."""
     query = (
         select(PosizionePortafoglio)
         .where(
@@ -226,6 +228,7 @@ def _posizioni_libere(
             PosizionePortafoglio.carta_id == carta_id,
             PosizionePortafoglio.lingua == lingua,
             PosizionePortafoglio.societa_grading.is_(None),
+            PosizionePortafoglio.foil.is_(foil),
         )
         .options(joinedload(PosizionePortafoglio.vendite))
         .order_by(PosizionePortafoglio.creato_il, PosizionePortafoglio.id)
@@ -253,16 +256,18 @@ def _mancanti(db: Session, utente_id: int, voci) -> list[str]:
     richieste: dict[tuple, int] = defaultdict(int)
     nomi: dict[tuple, str] = {}
     for v in voci:
-        chiave = (v.carta_id, v.lingua, v.condizione)
+        chiave = (v.carta_id, v.lingua, v.condizione, v.foil)
         richieste[chiave] += v.quantita
         nomi[chiave] = v.carta.nome if getattr(v, "carta", None) else f"carta {v.carta_id}"
     problemi = []
-    for (carta_id, lingua, condizione), quante in richieste.items():
-        ha = sum(n for _, n in _posizioni_libere(db, utente_id, carta_id, lingua, condizione))
+    for (carta_id, lingua, condizione, foil), quante in richieste.items():
+        ha = sum(n for _, n in _posizioni_libere(db, utente_id, carta_id, lingua, condizione, foil))
         if ha < quante:
             dove = f" {condizione}" if condizione else ""
+            if foil:
+                dove += " foil"
             problemi.append(
-                f"{nomi[(carta_id, lingua, condizione)]} ({lingua.upper()}{dove}): "
+                f"{nomi[(carta_id, lingua, condizione, foil)]} ({lingua.upper()}{dove}): "
                 f"servono {quante} copie, ce ne sono {ha}"
             )
     return problemi
@@ -289,6 +294,11 @@ def _imposta(db: Session, scambio: Scambio, io: Utente, altro: Utente, dati: Dat
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "Da qui si scambiano solo carte singole."
             )
+        if v.foil and not carta.foil_a_parte:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Questa carta non ha una versione foil a parte.",
+            )
         try:
             controlla_lingua_della_carta(carta, v.lingua)
         except ValueError as errore:
@@ -300,6 +310,7 @@ def _imposta(db: Session, scambio: Scambio, io: Utente, altro: Utente, dati: Dat
                 carta_id=carta.id,
                 lingua=v.lingua,
                 condizione=v.condizione,
+                foil=v.foil,
                 quantita=v.quantita,
             )
         )
@@ -319,11 +330,14 @@ def _imposta(db: Session, scambio: Scambio, io: Utente, altro: Utente, dati: Dat
 
 
 def _valori_di_oggi(db: Session, carte: list[CartaScambio]) -> dict[int, Decimal | None]:
-    chiavi = {(c.carta_id, c.lingua, c.condizione or CONDIZIONE_IPOTIZZATA) for c in carte}
-    prezzi = _prezzi_di_riferimento(db, chiavi)
+    def chiave(c: CartaScambio):
+        condizione = c.condizione or CONDIZIONE_IPOTIZZATA
+        return (c.carta_id, c.lingua, condizione_foil(condizione) if c.foil else condizione)
+
+    prezzi = _prezzi_di_riferimento(db, {chiave(c) for c in carte})
     risultato = {}
     for c in carte:
-        prezzo = prezzi.get((c.carta_id, c.lingua, c.condizione or CONDIZIONE_IPOTIZZATA))
+        prezzo = prezzi.get(chiave(c))
         risultato[c.id] = prezzo.valore if prezzo else None
     return risultato
 
@@ -377,6 +391,7 @@ def _vista(db: Session, scambio: Scambio, io: Utente) -> VistaScambio:
             set_nome=c.carta.set_carte.nome,
             lingua=c.lingua,
             condizione=c.condizione,
+            foil=c.foil,
             quantita=c.quantita,
             valore_unitario=valori.get(c.id),
         )
@@ -490,7 +505,7 @@ def _concludi(db: Session, scambio: Scambio) -> None:
         for c in date_:
             da_prendere = c.quantita
             for posizione, libere in _posizioni_libere(
-                db, chi.id, c.carta_id, c.lingua, c.condizione
+                db, chi.id, c.carta_id, c.lingua, c.condizione, c.foil
             ):
                 n = min(libere, da_prendere)
                 costo_ceduto[chi.id] += posizione.costo_unitario * n
@@ -528,6 +543,7 @@ def _concludi(db: Session, scambio: Scambio) -> None:
                         quantita=n,
                         lingua=c.lingua,
                         condizione=condizione,
+                        foil=c.foil,
                         costo_unitario=costi[c.id],
                         data_acquisto=oggi,
                         note=nota,
@@ -574,7 +590,9 @@ def possibili(
 
     def cercata(doppione: Doppione, cercati) -> bool:
         return any(
-            c.carta_id == doppione.carta_id and (c.lingua is None or c.lingua == doppione.lingua)
+            c.carta_id == doppione.carta_id
+            and c.foil == doppione.foil
+            and (c.lingua is None or c.lingua == doppione.lingua)
             for c in cercati
         )
 

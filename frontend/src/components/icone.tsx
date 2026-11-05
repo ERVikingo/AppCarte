@@ -171,6 +171,14 @@ export const IconaOnePiece = (p: Props) => (
   </Icona>
 );
 
+/** Lorcana: una goccia d'inchiostro. */
+export const IconaLorcana = (p: Props) => (
+  <Icona {...p}>
+    <path d="M12 3c3.6 4.6 6.5 8 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 11 8.4 7.6 12 3Z" />
+    <path d="M9 15a3 3 0 0 0 3 3" />
+  </Icona>
+);
+
 /** Pokémon: una sfera divisa a metà. */
 export const IconaPokemon = (p: Props) => (
   <Icona {...p}>

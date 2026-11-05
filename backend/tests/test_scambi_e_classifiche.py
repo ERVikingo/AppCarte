@@ -17,6 +17,7 @@ from app.db.modelli import (
     DesiderioWishlist,
     Notifica,
     PosizionePortafoglio,
+    PrezzoFoil,
     PrezzoGiornaliero,
     Vendita,
 )
@@ -179,6 +180,105 @@ def test_classifica_set_completati_e_carte_pregiate(client, db, mercato):
 
 
 # ---------- scambi ----------
+
+
+def _shanks_foil(db, utente_id):
+    """Shanks esiste anche foil, a 100 €, e la foil la ha `utente_id`."""
+    shanks = _carta(db, "OP01-120")
+    shanks.foil_a_parte = True
+    db.add(
+        PrezzoFoil(
+            carta=shanks,
+            data=OGGI,
+            lingua="en",
+            condizione="NM",
+            condizione_originale="Near Mint",
+            fonte="cardtrader",
+            n_offerte=10,
+            prezzo_min=Decimal("90"),
+            prezzo_mediana=Decimal("110"),
+            prezzo_max=Decimal("999"),
+            prezzo_mercato=Decimal("100.00"),
+        )
+    )
+    db.add(
+        PosizionePortafoglio(
+            utente_id=utente_id,
+            carta_id=shanks.id,
+            quantita=1,
+            lingua="en",
+            condizione="NM",
+            foil=True,
+            costo_unitario=Decimal("1"),
+        )
+    )
+    db.commit()
+    return shanks
+
+
+def _proponi_foil(persona, db, a):
+    return persona.chiama(
+        "POST",
+        "/api/scambi",
+        json={
+            "username": a,
+            "do": [{**_voce(db, "OP01-120"), "foil": True}],
+            "ricevo": [_voce(db, "OP01-016")],
+            "conguaglio": "0",
+        },
+    )
+
+
+def test_una_foil_scambiata_resta_foil_e_vale_da_foil(client, db, mercato):
+    ada, bruno, _ = mercato
+    _shanks_foil(db, ada.id)
+    proposta = _proponi_foil(ada, db, "bruno")
+    assert proposta.status_code == 201, proposta.text
+    assert proposta.json()["do"][0]["foil"] is True
+    assert Decimal(proposta.json()["valore_do"]) == Decimal("100.00")
+
+    fatto = bruno.chiama("POST", f"/api/scambi/{proposta.json()['id']}/accetta")
+    assert fatto.status_code == 200, fatto.text
+    arrivata = [p for p in _posizioni(db, bruno.id) if p.carta_id == _carta(db, "OP01-120").id]
+    assert len(arrivata) == 1 and arrivata[0].foil is True
+    # Di Ada esce la copia foil: le sue due Shanks normali restano intatte.
+    venduta = (
+        db.query(Vendita)
+        .join(PosizionePortafoglio)
+        .filter(PosizionePortafoglio.utente_id == ada.id)
+        .one()
+    )
+    assert venduta.posizione.foil is True
+
+
+def test_chi_ha_solo_la_normale_non_puo_dare_la_foil(client, db, mercato):
+    ada, bruno, _ = mercato
+    _shanks_foil(db, bruno.id)
+    r = _proponi_foil(ada, db, "bruno")
+    assert r.status_code == 409 and "foil" in r.json()["detail"]
+
+
+def test_la_normale_non_esce_dalla_foil(client, db, mercato):
+    # Ada ha una foil e due normali: dare tre normali non pesca dalla foil.
+    ada, _, _ = mercato
+    _shanks_foil(db, ada.id)
+    r = ada.chiama(
+        "POST",
+        "/api/scambi",
+        json={
+            "username": "bruno",
+            "do": [_voce(db, "OP01-120", quantita=3)],
+            "ricevo": [_voce(db, "OP01-016")],
+            "conguaglio": "0",
+        },
+    )
+    assert r.status_code == 409
+
+
+def test_foil_solo_se_la_carta_ha_la_foil_a_parte(client, db, mercato):
+    ada, _, _ = mercato
+    r = _proponi_foil(ada, db, "bruno")
+    assert r.status_code == 422
 
 
 def test_scambio_accettato_aggiorna_i_due_portafogli(client, db, mercato):

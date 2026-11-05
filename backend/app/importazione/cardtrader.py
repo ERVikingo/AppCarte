@@ -16,10 +16,18 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.cardtrader.client import ClientCardTrader, ErroreCardTrader
-from app.db.modelli import TIPO_CARTA, Carta, Gioco, PrezzoGiornaliero, PrezzoGradata, SetCarte
+from app.db.modelli import (
+    TIPO_CARTA,
+    Carta,
+    Gioco,
+    PrezzoFoil,
+    PrezzoGiornaliero,
+    PrezzoGradata,
+    SetCarte,
+)
 from app.domain.regole import Regole, normalizza_testo, regole
 from app.prezzi.gradate import riepiloga_gradate
-from app.prezzi.riepilogo import riepiloga_offerte
+from app.prezzi.riepilogo import foil_a_parte, riepiloga_offerte, separa_foil
 
 FONTE = "cardtrader"
 LUNGHEZZA_VERSIONE = 100  # la colonna: qualche promo Pokémon ha descrizioni più lunghe
@@ -37,6 +45,7 @@ class RisultatoSet:
     prodotti_saltati: int = 0  # sleeves, playmat, album...: né carte né sigillati
     sigillati_nuovi: int = 0  # bustine, box, case, tin, mazzi
     prezzi_gradate: int = 0  # righe di prezzo per società e voto
+    prezzi_foil: int = 0  # righe di prezzo delle versioni foil
     gradate_non_riconosciute: int = 0  # offerte gradate di cui non si legge società o voto
 
 
@@ -147,6 +156,7 @@ def _dati_carta(blueprint: dict, offerte: list[dict], tipo: str = TIPO_CARTA) ->
         "cardmarket_ids": blueprint.get("card_market_ids") or [],
         "tcgplayer_id": str(tcg) if tcg else None,
         "tipo": tipo,
+        "foil_a_parte": foil_a_parte(blueprint),
     }
 
 
@@ -207,6 +217,10 @@ def importa_set(
         risultato.prodotti_saltati = len(blueprint) - len(carte_singole) - len(sigillati)
         blueprint = carte_singole + sigillati
     offerte = ct.offerte(expansion_id=espansione["id"])
+    offerte_foil: dict[int, list[dict]] = {}
+    for bp in blueprint:
+        if foil_a_parte(bp) and str(bp["id"]) in offerte:
+            offerte[str(bp["id"])], offerte_foil[bp["id"]] = separa_foil(offerte[str(bp["id"])])
 
     set_carte = _upsert_set(db, gioco, espansione)
     # Si cercano le carte in TUTTI i set: CardTrader a volte sposta una carta da un set a un altro
@@ -294,6 +308,7 @@ def importa_set(
                 prezzo.prezzo_mercato = riepilogo.mercato
                 risultato.prezzi_aggiornati += 1
     _importa_gradate(db, blueprint, offerte, carte, oggi, r, risultato)
+    _importa_foil(db, offerte_foil, carte, oggi, r, risultato, senza_corrispondenza)
     if senza_corrispondenza:
         log.warning(
             "Set %s: condizioni di CardTrader senza corrispondenza in condizioni.yaml (fonti): %s",
@@ -302,6 +317,57 @@ def importa_set(
         )
     db.flush()
     return risultato
+
+
+def _importa_foil(
+    db: Session,
+    offerte_foil: dict[int, list[dict]],
+    carte: dict[int, Carta],
+    oggi: date,
+    r: Regole,
+    risultato: RisultatoSet,
+    senza_corrispondenza: set[str],
+) -> None:
+    """Prezzi delle versioni foil, per lingua e condizione (separati da quelli delle normali)."""
+    if not offerte_foil:
+        return
+    esistenti = {
+        (p.carta_id, p.lingua, p.condizione_originale): p
+        for p in db.scalars(
+            select(PrezzoFoil).where(
+                PrezzoFoil.carta_id.in_([carte[i].id for i in offerte_foil]),
+                PrezzoFoil.data == oggi,
+                PrezzoFoil.fonte == FONTE,
+            )
+        )
+    }
+    for id_blueprint, offerte in offerte_foil.items():
+        carta = carte.get(id_blueprint)
+        if carta is None:
+            continue
+        for riepilogo in sorted(riepiloga_offerte(offerte), key=lambda x: x.n_offerte):
+            lingua = _lingua_nostra(riepilogo.lingua_fonte, r)
+            chiave = (carta.id, lingua, riepilogo.condizione_originale)
+            prezzo = esistenti.get(chiave)
+            if prezzo is None:
+                prezzo = PrezzoFoil(
+                    carta=carta,
+                    data=oggi,
+                    lingua=lingua,
+                    condizione_originale=riepilogo.condizione_originale,
+                    fonte=FONTE,
+                )
+                db.add(prezzo)
+                esistenti[chiave] = prezzo
+            prezzo.condizione = _condizione_nostra(
+                riepilogo.condizione_originale, r, senza_corrispondenza
+            )
+            prezzo.n_offerte = riepilogo.n_offerte
+            prezzo.prezzo_min = riepilogo.minimo
+            prezzo.prezzo_mediana = riepilogo.mediana
+            prezzo.prezzo_max = riepilogo.massimo
+            prezzo.prezzo_mercato = riepilogo.mercato
+            risultato.prezzi_foil += 1
 
 
 def _importa_gradate(
@@ -407,7 +473,8 @@ def importa_gioco(
             f"{etichetta}: {parziale.carte_nuove} carte nuove, "
             f"{parziale.carte_aggiornate} aggiornate, "
             f"{parziale.prezzi_nuovi + parziale.prezzi_aggiornati} prezzi, "
-            f"{parziale.sigillati_nuovi} sigillati nuovi, {parziale.prezzi_gradate} prezzi gradate "
+            f"{parziale.sigillati_nuovi} sigillati nuovi, "
+            f"{parziale.prezzi_gradate} prezzi gradate, {parziale.prezzi_foil} prezzi foil "
             f"({parziale.prodotti_saltati} accessori saltati)"
         )
     return risultato
