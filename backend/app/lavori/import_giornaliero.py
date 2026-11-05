@@ -174,7 +174,7 @@ def riduci_storico(db: Session, codice_gioco: str) -> int:
 
 def storico_ridotto_da_ambiente() -> tuple[str, ...]:
     """Giochi con lo storico ridotto: STORICO_RIDOTTO, codici separati da virgola (default
-    pokemon). Vuoto = storico completo per tutti."""
+    pokemon; in produzione anche lorcana). Vuoto = storico completo per tutti."""
     valore = os.environ.get("STORICO_RIDOTTO", "pokemon")
     return tuple(g.strip().lower() for g in valore.split(",") if g.strip())
 

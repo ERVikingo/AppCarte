@@ -190,7 +190,8 @@ def elenco_giochi(
             .join(Carta, (Carta.set_id == SetCarte.id) & (Carta.tipo == TIPO_CARTA))
             .where(Gioco.attivo.is_(True))
             .group_by(Gioco.id)
-            .order_by(Gioco.codice)
+            # Nell'ordine in cui sono entrati nel catalogo: il primo è quello proposto di default.
+            .order_by(Gioco.id)
         ).all()
         return [GiocoConConteggio(codice=g.codice, nome=g.nome, n_carte=n) for g, n in righe]
 

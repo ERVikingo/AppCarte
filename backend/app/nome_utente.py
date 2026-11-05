@@ -39,6 +39,7 @@ RISERVATI = frozenset(
         "scambio",
         "tcg",
         "onepiece",
+        "lorcana",
         "accedi",
         "registrati",
         "esci",

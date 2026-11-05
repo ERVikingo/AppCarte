@@ -29,8 +29,19 @@ from app.portafoglio.calcolo import calcola_riepilogo, chiave_prezzo
 
 router = APIRouter(prefix="/api/confronti", tags=["confronti"])
 
-# Le rarità che contano come "carte pregiate" nella classifica (One Piece).
-RARITA_PREGIATE = {"Super Rare", "Special Rare", "Secret Rare", "Treasure Rare", "Alternate Art"}
+# Le rarità che contano come "carte pregiate" nella classifica (One Piece e Lorcana).
+RARITA_PREGIATE = {
+    "Super Rare",
+    "Special Rare",
+    "Secret Rare",
+    "Treasure Rare",
+    "Alternate Art",
+    "Legendary",
+    "Enchanted",
+    "Epic",
+    "Iconic",
+    "Illustrious",
+}
 MAX_CARTE_ELENCO = 60
 MAX_SET = 12
 

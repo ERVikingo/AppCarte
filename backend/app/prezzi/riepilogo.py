@@ -20,6 +20,7 @@ OFFERTE_PER_IL_MERCATO = 3
 # Stanno nelle offerte della stessa carta ma costano altro: una prima edizione del Set Base vale
 # anche 10 volte la normale, una reverse holo di Paldean Fates il doppio. Non fanno il suo prezzo.
 _VARIANTI_A_PARTE = ("first_edition", "pokemon_reverse", "signed", "altered")
+_PROPRIETA_FOIL = "lorcana_foil"
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,25 @@ def _lingua(proprieta: dict) -> str | None:
 def variante_a_parte(proprieta: dict) -> bool:
     """True se l'offerta è una variante con un altro prezzo (prima edizione, reverse...)."""
     return any(proprieta.get(chiave) is True for chiave in _VARIANTI_A_PARTE)
+
+
+def foil_a_parte(blueprint: dict) -> bool:
+    """True se di questa carta di Lorcana esistono sia la normale sia la foil.
+
+    La foil costa anche il triplo (Donald Duck Pie Slinger, Shimmering Skies, 04/11/2026: 1,27 € la
+    normale, 4,22 € la foil) e non fa il prezzo della carta. Enchanted, Epic, Iconic e quasi tutte
+    le promo invece esistono solo foil: CardTrader non offre la scelta (o la propone già attiva) e
+    la foil è la carta, altrimenti le più care resterebbero senza prezzo.
+    """
+    scelta = next(
+        (p for p in blueprint.get("editable_properties") or [] if p.get("name") == _PROPRIETA_FOIL),
+        None,
+    )
+    return scelta is not None and str(scelta.get("default_value")).lower() != "true"
+
+
+def senza_foil(offerte: list[dict]) -> list[dict]:
+    return [o for o in offerte if (o.get("properties_hash") or {}).get(_PROPRIETA_FOIL) is not True]
 
 
 def riepiloga_offerte(offerte: list[dict]) -> list[RiepilogoPrezzo]:

@@ -19,7 +19,7 @@ from app.cardtrader.client import ClientCardTrader, ErroreCardTrader
 from app.db.modelli import TIPO_CARTA, Carta, Gioco, PrezzoGiornaliero, PrezzoGradata, SetCarte
 from app.domain.regole import Regole, normalizza_testo, regole
 from app.prezzi.gradate import riepiloga_gradate
-from app.prezzi.riepilogo import riepiloga_offerte
+from app.prezzi.riepilogo import foil_a_parte, riepiloga_offerte, senza_foil
 
 FONTE = "cardtrader"
 LUNGHEZZA_VERSIONE = 100  # la colonna: qualche promo Pokémon ha descrizioni più lunghe
@@ -207,6 +207,9 @@ def importa_set(
         risultato.prodotti_saltati = len(blueprint) - len(carte_singole) - len(sigillati)
         blueprint = carte_singole + sigillati
     offerte = ct.offerte(expansion_id=espansione["id"])
+    for bp in blueprint:
+        if foil_a_parte(bp) and str(bp["id"]) in offerte:
+            offerte[str(bp["id"])] = senza_foil(offerte[str(bp["id"])])
 
     set_carte = _upsert_set(db, gioco, espansione)
     # Si cercano le carte in TUTTI i set: CardTrader a volte sposta una carta da un set a un altro

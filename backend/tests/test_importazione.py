@@ -470,6 +470,13 @@ def importa_con_sigillati(db, offerte_extra=None):
         ("One Piece Storage & Deck Boxes", None),
         ("One Piece Albums", None),
         ("One Piece DON Token", None),
+        ("Lorcana Booster Boxes", "box"),
+        ("Lorcana Bundles & Prerelease Kits", "box"),
+        ("Lorcana Cases & Displays", "case"),
+        ("Lorcana Starter Decks", "mazzo"),
+        ("Lorcana Singles", None),
+        ("Lorcana Complete Sets", None),
+        ("Lorcana Token", None),
     ],
 )
 def test_il_tipo_di_sigillato_dalla_categoria(categoria, tipo):
@@ -569,6 +576,101 @@ def test_due_lingue_della_fonte_che_per_noi_sono_una_non_vanno_in_conflitto(db):
     assert risultato.errori == {}
     (riga,) = db.scalars(select(PrezzoGiornaliero).where(PrezzoGiornaliero.lingua == "zh")).all()
     assert riga.n_offerte == 2 and float(riga.prezzo_min) == 9.0
+
+
+# ---- Lorcana: la foil costa un'altra cifra, ma Enchanted e simili esistono solo foil ----
+
+
+class ClientLorcana(ClientFinto):
+    def giochi(self):
+        return [{"id": 18, "name": "Lorcana", "display_name": "Disney Lorcana"}]
+
+    def espansioni(self):
+        return [{"id": 3777, "game_id": 18, "code": "lor5", "name": "Shimmering Skies"}]
+
+    def categorie(self, game_id=None):
+        return [
+            {"id": 214, "name": "Lorcana Singles"},
+            {"id": 215, "name": "Lorcana Booster Boxes"},
+            {"id": 217, "name": "Lorcana Bundles & Prerelease Kits"},
+            {"id": 220, "name": "Lorcana Playmats"},
+        ]
+
+
+def proprieta_foil(predefinita="false"):
+    return {
+        "name": "lorcana_foil",
+        "type": "boolean",
+        "default_value": predefinita,
+        "possible_values": [True, False],
+    }
+
+
+def carta_lorcana(id_carta, codice, rarita, *modificabili):
+    return {
+        "id": id_carta,
+        "category_id": 214,
+        "name": f"Carta {codice}",
+        "version": "",
+        "fixed_properties": {"collector_number": codice, "lorcana_rarity": rarita},
+        "editable_properties": [{"name": "condition"}, *modificabili],
+    }
+
+
+def offerta_lorcana(cent, lingua="en", foil=False):
+    return {
+        "price": {"cents": cent, "currency": "EUR"},
+        "graded": False,
+        "bundle_size": 1,
+        "properties_hash": {
+            "condition": "Near Mint",
+            "lorcana_language": lingua,
+            "lorcana_foil": foil,
+        },
+    }
+
+
+def importa_lorcana(db, blueprint, offerte):
+    return importa_gioco(ClientLorcana(blueprint, offerte), db, "lorcana", oggi=OGGI)
+
+
+def test_lorcana_entra_col_suo_codice_e_la_sua_rarita(db):
+    importa_lorcana(db, [carta_lorcana(1, "124", "Rare", proprieta_foil())], {})
+    assert db.scalar(select(Gioco)).codice == "lorcana"
+    assert db.scalar(select(Carta)).rarita == "Rare"
+
+
+def test_lorcana_la_foil_non_fa_il_prezzo_della_normale(db):
+    offerte = {
+        "1": [
+            offerta_lorcana(127),
+            offerta_lorcana(422, foil=True),
+            offerta_lorcana(430, foil=True),
+        ]
+    }
+    importa_lorcana(db, [carta_lorcana(1, "124", "Rare", proprieta_foil())], offerte)
+    riga = prezzo(db, "124", "en")
+    assert riga.n_offerte == 1 and float(riga.prezzo_mercato) == 1.27
+
+
+def test_lorcana_una_enchanted_esiste_solo_foil_e_ha_il_suo_prezzo(db):
+    offerte = {"1": [offerta_lorcana(20000, foil=True), offerta_lorcana(21000, foil=True)]}
+    importa_lorcana(db, [carta_lorcana(1, "205", "Enchanted")], offerte)
+    assert float(prezzo(db, "205", "en").prezzo_mercato) == 205.0
+
+
+def test_lorcana_se_la_foil_e_gia_attiva_e_la_stampa_normale(db):
+    offerte = {"1": [offerta_lorcana(300, foil=True)]}
+    importa_lorcana(db, [carta_lorcana(1, "007", "Common", proprieta_foil("true"))], offerte)
+    assert float(prezzo(db, "007", "en").prezzo_mercato) == 3.0
+
+
+def test_lorcana_c_e_in_italiano_e_le_lingue_si_traducono(db):
+    offerte = {
+        "1": [offerta_lorcana(50, "it"), offerta_lorcana(60, "jp"), offerta_lorcana(70, "zh-CN")]
+    }
+    importa_lorcana(db, [carta_lorcana(1, "124", "Rare", proprieta_foil())], offerte)
+    assert {p.lingua for p in db.scalars(select(PrezzoGiornaliero))} == {"it", "ja", "zh"}
 
 
 def test_una_versione_troppo_lunga_si_taglia():
