@@ -295,7 +295,12 @@ function Intestazione({
             cartaId={carta.id}
             nome={carta.nome}
             gioco={carta.gioco_codice}
-            prezzoOggi={riga?.valore ?? null}
+            foilAParte={carta.foil_a_parte}
+            prezzoNormale={riga?.valore ?? null}
+            prezzoFoil={
+              carta.foil.find((p) => p.lingua === riga?.lingua && p.condizione === "NM")?.valore ??
+              null
+            }
           />
         }
       />

@@ -23,7 +23,12 @@ from app.api.carte import get_db
 from app.api.portafoglio import _prezzi_di_riferimento
 from app.db.modelli import Carta, DesiderioWishlist, Utente
 from app.domain.regole import regole
-from app.portafoglio.calcolo import CONDIZIONE_IPOTIZZATA, ChiavePrezzo, PrezzoRiferimento
+from app.portafoglio.calcolo import (
+    CONDIZIONE_IPOTIZZATA,
+    ChiavePrezzo,
+    PrezzoRiferimento,
+    condizione_foil,
+)
 
 router = APIRouter(prefix="/api/wishlist", tags=["wishlist"])
 
@@ -35,6 +40,7 @@ class DatiDesiderio(BaseModel):
     carta_id: int
     lingua: str | None = Field(default=None, max_length=10)
     condizione: str | None = Field(default=None, max_length=10)
+    foil: bool = False
     prezzo_target: Decimal | None = Field(
         default=None, ge=0, le=MAX_PREZZO, max_digits=12, decimal_places=2
     )
@@ -68,6 +74,8 @@ class Desiderio(BaseModel):
     gioco: str  # codice: dice in quali lingue si può volere la carta
     lingua: str | None  # None = qualsiasi
     condizione: str | None  # None = Near Mint
+    foil: bool = False  # vuole la versione foil: vale il prezzo della foil
+    foil_a_parte: bool = False  # la carta esiste sia normale sia foil
     prezzo_target: Decimal | None
     note: str | None
     creato_il: datetime | None
@@ -93,6 +101,10 @@ def _controlla(db: Session, dati: DatiDesiderio) -> Carta:
     )
     if carta is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Carta non trovata.")
+    if dati.foil and not carta.foil_a_parte:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Questa carta non ha una versione foil a parte."
+        )
     if dati.lingua is not None:
         gioco = carta.set_carte.gioco
         if dati.lingua not in regole().lingue_del_gioco(gioco.codice):
@@ -115,10 +127,11 @@ def _voce_dell_utente(db: Session, utente: Utente, voce_id: int) -> DesiderioWis
 
 
 def _doppione(db: Session, utente: Utente, dati: DatiDesiderio, escludi: int | None = None) -> bool:
-    """La stessa carta, nella stessa lingua e condizione, c'è già."""
+    """La stessa carta, nella stessa lingua e condizione (e foil o no), c'è già."""
     query = select(DesiderioWishlist.id).where(
         DesiderioWishlist.utente_id == utente.id,
         DesiderioWishlist.carta_id == dati.carta_id,
+        DesiderioWishlist.foil == dati.foil,
         DesiderioWishlist.lingua.is_(None)
         if dati.lingua is None
         else DesiderioWishlist.lingua == dati.lingua,
@@ -133,6 +146,8 @@ def _doppione(db: Session, utente: Utente, dati: DatiDesiderio, escludi: int | N
 
 def _chiavi(voce: DesiderioWishlist) -> list[ChiavePrezzo]:
     condizione = voce.condizione or CONDIZIONE_IPOTIZZATA
+    if voce.foil:
+        condizione = condizione_foil(condizione)
     if voce.lingua is not None:
         return [(voce.carta_id, voce.lingua, condizione)]
     lingue = regole().lingue_del_gioco(voce.carta.set_carte.gioco.codice)
@@ -160,6 +175,8 @@ def _desiderio(voce: DesiderioWishlist, prezzi: dict[ChiavePrezzo, PrezzoRiferim
         gioco=voce.carta.set_carte.gioco.codice,
         lingua=voce.lingua,
         condizione=voce.condizione,
+        foil=voce.foil,
+        foil_a_parte=voce.carta.foil_a_parte,
         prezzo_target=target,
         note=voce.note,
         creato_il=voce.creato_il,
@@ -239,7 +256,7 @@ def modifica(
             "Questa carta è già nella wishlist con la stessa lingua e condizione.",
         )
     nuovi = dati.model_dump()
-    if any(getattr(voce, c) != nuovi[c] for c in ("lingua", "condizione", "prezzo_target")):
+    if any(getattr(voce, c) != nuovi[c] for c in ("lingua", "condizione", "foil", "prezzo_target")):
         # Cambia la soglia: il prossimo controllo avvisa di nuovo se ci si è sotto.
         voce.avvisato_il = voce.prezzo_avvisato = None
     for campo, valore in nuovi.items():

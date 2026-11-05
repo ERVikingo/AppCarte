@@ -40,6 +40,7 @@ type Disponibile = {
   immagine_url: string | null;
   lingua: string;
   condizione: string | null;
+  foil: boolean;
   /** Copie che si possono mettere (le sue, se le mostra; altrimenti quante sono già nello scambio). */
   max: number;
   valore: number | null;
@@ -47,8 +48,8 @@ type Disponibile = {
   segno?: string;
 };
 
-const chiaveDi = (carta_id: number, lingua: string, condizione: string | null) =>
-  `${carta_id}|${lingua}|${condizione ?? ""}`;
+const chiaveDi = (carta_id: number, lingua: string, condizione: string | null, foil = false) =>
+  `${carta_id}|${lingua}|${condizione ?? ""}|${foil}`;
 
 type RigaProfilo = {
   carta_id: number;
@@ -167,7 +168,8 @@ function ElencoScelta({
                 <div className="truncate text-sm font-bold">{v.nome}</div>
                 <div className="truncate font-mono text-[10px] text-spento">
                   {v.codice} · {etichettaLingua(v.lingua)}
-                  {v.condizione ? ` · ${v.condizione}` : ""} · {v.max}{" "}
+                  {v.condizione ? ` · ${v.condizione}` : ""}
+                  {v.foil ? " · Foil" : ""} · {v.max}{" "}
                   {v.max === 1 ? "copia" : "copie"}
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -217,13 +219,16 @@ export function EditorScambio({
 
   const [scelteDo, setScelteDo] = useState<Record<string, number>>(() =>
     Object.fromEntries(
-      (scambio?.do ?? []).map((c) => [chiaveDi(c.carta_id, c.lingua, c.condizione), c.quantita]),
+      (scambio?.do ?? []).map((c) => [
+        chiaveDi(c.carta_id, c.lingua, c.condizione, c.foil),
+        c.quantita,
+      ]),
     ),
   );
   const [scelteRicevo, setScelteRicevo] = useState<Record<string, number>>(() =>
     Object.fromEntries(
       (scambio?.ricevo ?? []).map((c) => [
-        chiaveDi(c.carta_id, c.lingua, c.condizione),
+        chiaveDi(c.carta_id, c.lingua, c.condizione, c.foil),
         c.quantita,
       ]),
     ),
@@ -246,11 +251,15 @@ export function EditorScambio({
 
   // Le carte di chi, con le copie disponibili e il prezzo di oggi.
   const disponibiliMie = useMemo(() => {
-    const cercaLui = new Set((possibili.dati?.da_te ?? []).map((d) => `${d.carta_id}|${d.lingua}`));
+    const cercaLui = new Set(
+      (possibili.dati?.da_te ?? []).map((d) => `${d.carta_id}|${d.lingua}|${d.foil ?? false}`),
+    );
     const perChiave = new Map<string, Disponibile>();
     for (const r of mio.dati?.righe ?? []) {
-      if (r.tipo !== "carta" || r.grading || r.foil || r.copie <= 0) continue;
-      const chiave = chiaveDi(r.carta_id, r.lingua, r.condizione_usata);
+      if (r.tipo !== "carta" || r.grading || r.copie <= 0) continue;
+      // Per la foil condizione_usata è "NM foil": allo scambio serve la condizione da sola.
+      const condizione = r.condizione_usata.replace(/ foil$/, "");
+      const chiave = chiaveDi(r.carta_id, r.lingua, condizione, r.foil);
       const prima = perChiave.get(chiave);
       perChiave.set(chiave, {
         chiave,
@@ -259,10 +268,11 @@ export function EditorScambio({
         nome: r.nome,
         immagine_url: r.immagine_url,
         lingua: r.lingua,
-        condizione: r.condizione_usata,
+        condizione,
+        foil: r.foil,
         max: (prima?.max ?? 0) + r.copie,
         valore: r.prezzo_unitario === null ? null : Number(r.prezzo_unitario),
-        segno: cercaLui.has(`${r.carta_id}|${r.lingua}`) ? "la cerca!" : undefined,
+        segno: cercaLui.has(`${r.carta_id}|${r.lingua}|${r.foil}`) ? "la cerca!" : undefined,
       });
     }
     for (const c of scambio?.do ?? []) aggiungiDaScambio(perChiave, c);
@@ -273,11 +283,12 @@ export function EditorScambio({
 
   const disponibiliSue = useMemo(() => {
     const cerchiTu = new Set(
-      (possibili.dati?.da_lui ?? []).map((d) => `${d.carta_id}|${d.lingua}`),
+      (possibili.dati?.da_lui ?? []).map((d) => `${d.carta_id}|${d.lingua}|${d.foil ?? false}`),
     );
     const perChiave = new Map<string, Disponibile>();
     for (const d of suoiDoppioni.dati ?? []) {
-      const chiave = chiaveDi(d.carta_id, d.lingua ?? "", d.condizione);
+      const foil = d.foil ?? false;
+      const chiave = chiaveDi(d.carta_id, d.lingua ?? "", d.condizione, foil);
       perChiave.set(chiave, {
         chiave,
         carta_id: d.carta_id,
@@ -286,16 +297,19 @@ export function EditorScambio({
         immagine_url: d.immagine_url,
         lingua: d.lingua ?? "",
         condizione: d.condizione,
+        foil,
         max: d.copie,
         valore: d.prezzo === null ? null : Number(d.prezzo),
-        segno: cerchiTu.has(`${d.carta_id}|${d.lingua}`) ? "la cerchi!" : "doppione",
+        segno: cerchiTu.has(`${d.carta_id}|${d.lingua}|${foil}`) ? "la cerchi!" : "doppione",
       });
     }
-    const doppie = new Set([...perChiave.values()].map((d) => `${d.carta_id}|${d.lingua}`));
+    const doppie = new Set(
+      [...perChiave.values()].map((d) => `${d.carta_id}|${d.lingua}|${d.foil}`),
+    );
     for (const r of suoPortafoglio.dati?.righe ?? []) {
-      if (r.tipo !== "carta" || r.grading || r.foil || doppie.has(`${r.carta_id}|${r.lingua}`))
+      if (r.tipo !== "carta" || r.grading || doppie.has(`${r.carta_id}|${r.lingua}|${r.foil}`))
         continue;
-      const chiave = chiaveDi(r.carta_id, r.lingua, r.condizione);
+      const chiave = chiaveDi(r.carta_id, r.lingua, r.condizione, r.foil);
       const prima = perChiave.get(chiave);
       perChiave.set(chiave, {
         chiave,
@@ -305,6 +319,7 @@ export function EditorScambio({
         immagine_url: r.immagine_url,
         lingua: r.lingua,
         condizione: r.condizione,
+        foil: r.foil,
         max: (prima?.max ?? 0) + r.copie,
         valore: r.valore_unitario === null ? null : Number(r.valore_unitario),
       });
@@ -341,6 +356,7 @@ export function EditorScambio({
         carta_id: v.carta_id,
         lingua: v.lingua,
         condizione: v.condizione,
+        foil: v.foil,
         quantita: scelte[v.chiave],
       }));
   }
@@ -574,7 +590,7 @@ export function EditorScambio({
 
 /** Le carte già nello scambio devono esserci tra le scelte, anche se non sono più visibili. */
 function aggiungiDaScambio(perChiave: Map<string, Disponibile>, c: CartaInScambio) {
-  const chiave = chiaveDi(c.carta_id, c.lingua, c.condizione);
+  const chiave = chiaveDi(c.carta_id, c.lingua, c.condizione, c.foil);
   const prima = perChiave.get(chiave);
   perChiave.set(chiave, {
     chiave,
@@ -584,6 +600,7 @@ function aggiungiDaScambio(perChiave: Map<string, Disponibile>, c: CartaInScambi
     immagine_url: c.immagine_url,
     lingua: c.lingua,
     condizione: c.condizione,
+    foil: c.foil,
     max: Math.max(prima?.max ?? 0, c.quantita),
     valore: prima?.valore ?? (c.valore_unitario === null ? null : Number(c.valore_unitario)),
     segno: prima?.segno,
@@ -614,7 +631,7 @@ function CarteDiUnaParte({
         <ul className="mt-2 space-y-1.5">
           {carte.map((c) => (
             <li
-              key={`${c.carta_id}-${c.lingua}-${c.condizione}`}
+              key={`${c.carta_id}-${c.lingua}-${c.condizione}-${c.foil}`}
               className="flex items-center gap-2"
             >
               <ImmagineCarta
@@ -633,6 +650,7 @@ function CarteDiUnaParte({
                 <div className="truncate font-mono text-[10px] text-spento">
                   {c.codice} · {etichettaLingua(c.lingua)}
                   {c.condizione ? ` · ${c.condizione}` : ""}
+                  {c.foil && " · Foil"}
                   {c.valore_unitario !== null && ` · ${soldi(Number(c.valore_unitario))}`}
                 </div>
               </div>

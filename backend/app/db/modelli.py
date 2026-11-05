@@ -594,6 +594,7 @@ class DesiderioWishlist(Base):
     """Una carta che l'utente vuole, con il prezzo a cui la comprerebbe.
 
     `lingua` vuota = qualsiasi lingua (vale la più economica); `condizione` vuota = Near Mint.
+    `foil` = vuole la versione foil di una carta che esiste anche normale (Carta.foil_a_parte).
     """
 
     __tablename__ = "wishlist"
@@ -607,6 +608,7 @@ class DesiderioWishlist(Base):
     carta_id: Mapped[int] = mapped_column(ForeignKey("carte.id"))
     lingua: Mapped[str | None] = mapped_column(String(10))
     condizione: Mapped[str | None] = mapped_column(String(10))
+    foil: Mapped[bool] = mapped_column(default=False, server_default="false")
     prezzo_target: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     note: Mapped[str | None] = mapped_column(Text)
     creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -798,6 +800,7 @@ class CartaScambio(Base):
     carta_id: Mapped[int] = mapped_column(ForeignKey("carte.id"))
     lingua: Mapped[str] = mapped_column(String(10))
     condizione: Mapped[str | None] = mapped_column(String(10))
+    foil: Mapped[bool] = mapped_column(default=False, server_default="false")
     quantita: Mapped[int]
     valore_unitario: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
 

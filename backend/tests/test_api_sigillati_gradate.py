@@ -242,11 +242,51 @@ def test_la_scheda_della_carta_mostra_i_prezzi_foil(client, db):
     assert [p["valore"] for p in scheda["prezzi"]] == [2.0]
 
 
-def test_le_foil_non_sono_doppioni(client, db, utente):
+def test_le_foil_sono_doppioni_a_parte_col_loro_prezzo(client, db, utente):
     kid = _kid_foil(db)
     _aggiungi(client, utente, kid, quantita=3, condizione="NM", foil=True)
+    _aggiungi(client, utente, kid, quantita=2, condizione="NM")
     risposta = client.get("/api/fiera", headers=_intestazione(utente))
-    assert risposta.status_code == 200 and risposta.json()["doppioni"] == []
+    assert risposta.status_code == 200
+    doppioni = {d["foil"]: d for d in risposta.json()["doppioni"]}
+    assert doppioni[True]["copie"] == 2 and Decimal(doppioni[True]["prezzo"]) == Decimal("6.00")
+    assert doppioni[False]["copie"] == 1 and Decimal(doppioni[False]["prezzo"]) == Decimal("2.00")
+
+
+def test_una_foil_sola_e_una_normale_non_fanno_un_doppione(client, db, utente):
+    kid = _kid_foil(db)
+    _aggiungi(client, utente, kid, condizione="NM", foil=True)
+    _aggiungi(client, utente, kid, condizione="NM")
+    risposta = client.get("/api/fiera", headers=_intestazione(utente))
+    assert risposta.json()["doppioni"] == []
+
+
+def _desidera(client, utente, carta, **campi):
+    return client.post(
+        "/api/wishlist",
+        json={"carta_id": carta.id, "lingua": "en", **campi},
+        headers=_intestazione(utente),
+    )
+
+
+def test_in_wishlist_la_foil_ha_il_suo_prezzo_e_la_sua_voce(client, db, utente):
+    kid = _kid_foil(db)
+    foil = _desidera(client, utente, kid, foil=True, prezzo_target="7.00")
+    assert foil.status_code == 201
+    dati = foil.json()
+    assert dati["foil"] is True and dati["foil_a_parte"] is True
+    assert Decimal(dati["prezzo_attuale"]) == Decimal("6.00") and dati["sotto_target"] is True
+
+    normale = _desidera(client, utente, kid, prezzo_target="7.00")
+    assert normale.status_code == 201 and Decimal(normale.json()["prezzo_attuale"]) == Decimal(
+        "2.00"
+    )
+    assert _desidera(client, utente, kid, foil=True).status_code == 409
+
+
+def test_in_wishlist_foil_solo_se_la_carta_ha_la_foil_a_parte(client, db, utente):
+    r = _desidera(client, utente, _kid(db), foil=True)
+    assert r.status_code == 422 and "foil" in r.json()["detail"]
 
 
 def test_si_aggiunge_una_carta_gradata(client, db, utente):

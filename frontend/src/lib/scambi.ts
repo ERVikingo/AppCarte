@@ -19,6 +19,7 @@ export type CartaInScambio = {
   set_nome: string;
   lingua: string;
   condizione: string | null;
+  foil: boolean;
   quantita: number;
   valore_unitario: Importo | null;
 };
@@ -60,6 +61,7 @@ export type VoceProposta = {
   carta_id: number;
   lingua: string;
   condizione: string | null;
+  foil: boolean;
   quantita: number;
 };
 

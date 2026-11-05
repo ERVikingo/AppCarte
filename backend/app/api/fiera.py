@@ -27,7 +27,7 @@ from app.api.portafoglio import _etichetta_grading, _posizioni_dell_utente, _pre
 from app.api.wishlist import _carica, _con_prezzi
 from app.db.modelli import CondivisioneFiera, PrezzoGiornaliero, Utente
 from app.domain.regole import regole
-from app.portafoglio.calcolo import CONDIZIONE_IPOTIZZATA
+from app.portafoglio.calcolo import CONDIZIONE_IPOTIZZATA, condizione_foil
 
 router = APIRouter(prefix="/api/fiera", tags=["fiera"])
 
@@ -45,6 +45,7 @@ class CartaFiera(BaseModel):
     versione: str | None
     lingua: str | None  # None = qualsiasi (solo nei cercati)
     condizione: str  # quella del prezzo (per le gradate la società e il voto, es. "PSA 9")
+    foil: bool = False  # la versione foil: il prezzo è quello della foil
     tipo: str = "carta"  # carta, oppure bustina, box, case, tin, mazzo
     prezzo: Decimal | None  # prezzo di oggi per carta, lingua e condizione
     lingua_prezzo: str | None  # da quale lingua viene il prezzo (con "qualsiasi")
@@ -114,16 +115,21 @@ def _dati_carta(carta) -> dict:
 def _doppioni(db: Session, utente: Utente) -> list[Doppione]:
     ordine = _ordine_condizioni()
     # Le gradate stanno a parte: una PSA 9 e la stessa carta raw non sono doppioni l'una dell'altra,
-    # e due voti diversi nemmeno. Le foil restano fuori: uno scambio non saprebbe distinguerle.
-    gruppi: dict[tuple[int, str, str | None], list] = defaultdict(list)
+    # e due voti diversi nemmeno. Anche la foil sta a parte dalla stessa carta normale.
+    gruppi: dict[tuple[int, str, str | None, bool], list] = defaultdict(list)
     for posizione in _posizioni_dell_utente(db, utente):
         rimaste = posizione.quantita - sum(v.quantita for v in posizione.vendite)
-        if rimaste > 0 and not posizione.foil:
-            chiave = (posizione.carta_id, posizione.lingua, _etichetta_grading(posizione))
+        if rimaste > 0:
+            chiave = (
+                posizione.carta_id,
+                posizione.lingua,
+                _etichetta_grading(posizione),
+                posizione.foil,
+            )
             gruppi[chiave].append((posizione, rimaste))
 
     scelti = []
-    for (_, lingua, grading), posizioni in gruppi.items():
+    for (_, lingua, grading, foil), posizioni in gruppi.items():
         totali = sum(n for _, n in posizioni)
         if totali <= COPIE_DA_TENERE:
             continue
@@ -135,12 +141,17 @@ def _doppioni(db: Session, utente: Utente) -> list[Doppione]:
                 (p.condizione or CONDIZIONE_IPOTIZZATA for p, _ in posizioni),
                 key=lambda c: ordine.get(c, -1),
             )
-        scelti.append((posizioni[0][0].carta, lingua, peggiore, totali, grading))
+        scelti.append((posizioni[0][0].carta, lingua, peggiore, totali, grading, foil))
 
-    prezzi = _prezzi_di_riferimento(db, {(c.id, lingua, cond) for c, lingua, cond, *_ in scelti})
+    def chiave_del_prezzo(carta, lingua: str, condizione: str, foil: bool):
+        return (carta.id, lingua, condizione_foil(condizione) if foil else condizione)
+
+    prezzi = _prezzi_di_riferimento(
+        db, {chiave_del_prezzo(c, lingua, cond, foil) for c, lingua, cond, _, _, foil in scelti}
+    )
     risultato = []
-    for carta, lingua, condizione, totali, grading in scelti:
-        prezzo = prezzi.get((carta.id, lingua, condizione))
+    for carta, lingua, condizione, totali, grading, foil in scelti:
+        prezzo = prezzi.get(chiave_del_prezzo(carta, lingua, condizione, foil))
         risultato.append(
             Doppione(
                 **_dati_carta(carta),
@@ -151,6 +162,7 @@ def _doppioni(db: Session, utente: Utente) -> list[Doppione]:
                 copie=totali - COPIE_DA_TENERE,
                 copie_totali=totali,
                 grading=grading,
+                foil=foil,
             )
         )
     # I più preziosi in alto: in fiera sono quelli che contano.
@@ -165,6 +177,7 @@ def _cercati(db: Session, utente: Utente) -> list[Cercato]:
             **_dati_carta(voce.carta),
             lingua=d.lingua,
             condizione=d.condizione or CONDIZIONE_IPOTIZZATA,
+            foil=d.foil,
             prezzo=d.prezzo_attuale,
             lingua_prezzo=d.lingua_prezzo,
             prezzo_target=d.prezzo_target,
