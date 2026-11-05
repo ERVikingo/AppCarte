@@ -24,6 +24,7 @@ export type RigaCollezione = {
   lingua: string;
   condizione: string | null;
   grading: string | null;
+  foil: boolean;
   copie: number;
   valore_unitario: string | null;
   costo_unitario: string | null;
@@ -158,6 +159,7 @@ function Tessera({
           <div className="mt-0.5 truncate font-mono text-[10px] text-spento">
             {riga.codice} · {etichettaLingua(riga.lingua)}
             {riga.grading ? ` · ${riga.grading}` : riga.condizione ? ` · ${riga.condizione}` : ""}
+            {riga.foil && " · Foil"}
           </div>
           {valoriVisibili && riga.valore_unitario !== null && (
             <div className="cifre mt-1 text-sm font-extrabold">
@@ -391,7 +393,7 @@ export function CollezioneAmico({
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
           {visibili.map((r, i) => (
             <Tessera
-              key={`${r.carta_id}-${r.lingua}-${r.condizione}-${r.grading}`}
+              key={`${r.carta_id}-${r.lingua}-${r.condizione}-${r.grading}-${r.foil}`}
               riga={r}
               valoriVisibili={valoriVisibili}
               prezziVisibili={prezziVisibili}

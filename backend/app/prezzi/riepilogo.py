@@ -58,7 +58,7 @@ def foil_a_parte(blueprint: dict) -> bool:
     """True se di questa carta di Lorcana esistono sia la normale sia la foil.
 
     La foil costa anche il triplo (Donald Duck Pie Slinger, Shimmering Skies, 04/11/2026: 1,27 € la
-    normale, 4,22 € la foil) e non fa il prezzo della carta. Enchanted, Epic, Iconic e quasi tutte
+    normale, 4,22 € la foil) e ha un prezzo suo (PrezzoFoil). Enchanted, Epic, Iconic e quasi tutte
     le promo invece esistono solo foil: CardTrader non offre la scelta (o la propone già attiva) e
     la foil è la carta, altrimenti le più care resterebbero senza prezzo.
     """
@@ -69,8 +69,13 @@ def foil_a_parte(blueprint: dict) -> bool:
     return scelta is not None and str(scelta.get("default_value")).lower() != "true"
 
 
-def senza_foil(offerte: list[dict]) -> list[dict]:
-    return [o for o in offerte if (o.get("properties_hash") or {}).get(_PROPRIETA_FOIL) is not True]
+def separa_foil(offerte: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Le offerte della carta normale e quelle della foil."""
+    foil = [o for o in offerte if (o.get("properties_hash") or {}).get(_PROPRIETA_FOIL) is True]
+    normali = [
+        o for o in offerte if (o.get("properties_hash") or {}).get(_PROPRIETA_FOIL) is not True
+    ]
+    return normali, foil
 
 
 def riepiloga_offerte(offerte: list[dict]) -> list[RiepilogoPrezzo]:

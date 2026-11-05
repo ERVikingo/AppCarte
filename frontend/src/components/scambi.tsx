@@ -57,6 +57,7 @@ type RigaProfilo = {
   immagine_url: string | null;
   tipo: string;
   grading: string | null;
+  foil: boolean;
   lingua: string;
   condizione: string | null;
   copie: number;
@@ -248,7 +249,7 @@ export function EditorScambio({
     const cercaLui = new Set((possibili.dati?.da_te ?? []).map((d) => `${d.carta_id}|${d.lingua}`));
     const perChiave = new Map<string, Disponibile>();
     for (const r of mio.dati?.righe ?? []) {
-      if (r.tipo !== "carta" || r.grading || r.copie <= 0) continue;
+      if (r.tipo !== "carta" || r.grading || r.foil || r.copie <= 0) continue;
       const chiave = chiaveDi(r.carta_id, r.lingua, r.condizione_usata);
       const prima = perChiave.get(chiave);
       perChiave.set(chiave, {
@@ -292,7 +293,8 @@ export function EditorScambio({
     }
     const doppie = new Set([...perChiave.values()].map((d) => `${d.carta_id}|${d.lingua}`));
     for (const r of suoPortafoglio.dati?.righe ?? []) {
-      if (r.tipo !== "carta" || r.grading || doppie.has(`${r.carta_id}|${r.lingua}`)) continue;
+      if (r.tipo !== "carta" || r.grading || r.foil || doppie.has(`${r.carta_id}|${r.lingua}`))
+        continue;
       const chiave = chiaveDi(r.carta_id, r.lingua, r.condizione);
       const prima = perChiave.get(chiave);
       perChiave.set(chiave, {

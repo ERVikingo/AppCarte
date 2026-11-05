@@ -76,6 +76,8 @@ class PosizioneAperta:
     grading: str | None = None
     # Prodotto sigillato (bustina, box...): nuovo per definizione, la condizione non conta.
     sigillato: bool = False
+    # La versione foil di una carta che esiste anche normale: ha prezzi suoi (PrezzoFoil).
+    foil: bool = False
 
     @property
     def copie(self) -> int:
@@ -90,12 +92,22 @@ class PrezzoRiferimento:
 
 
 # (carta_id, lingua, condizione) oppure, per le gradate, (carta_id, lingua, "PSA 9"): la società e
-# il voto stanno dove di solito sta la condizione, e hanno sempre uno spazio.
+# il voto stanno dove di solito sta la condizione, e hanno sempre uno spazio. Per le foil,
+# (carta_id, lingua, "NM foil").
 ChiavePrezzo = tuple[int, str, str]
+_FINE_FOIL = " foil"
+
+
+def condizione_foil(condizione: str) -> str:
+    return condizione + _FINE_FOIL
+
+
+def e_foil(chiave: ChiavePrezzo) -> bool:
+    return chiave[2].endswith(_FINE_FOIL)
 
 
 def e_gradata(chiave: ChiavePrezzo) -> bool:
-    return " " in chiave[2]
+    return " " in chiave[2] and not e_foil(chiave)
 
 
 @dataclass
@@ -154,6 +166,8 @@ def chiave_prezzo(posizione: PosizioneAperta) -> ChiavePrezzo:
     if posizione.sigillato:
         return (posizione.carta_id, posizione.lingua, CONDIZIONE_IPOTIZZATA)
     condizione = posizione.condizione or CONDIZIONE_IPOTIZZATA
+    if posizione.foil:
+        condizione = condizione_foil(condizione)
     return (posizione.carta_id, posizione.lingua, condizione)
 
 

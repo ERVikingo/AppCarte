@@ -14,6 +14,7 @@ from app.db.modelli import (
     Carta,
     Gioco,
     PosizionePortafoglio,
+    PrezzoFoil,
     PrezzoGiornaliero,
     PrezzoGradata,
     SetCarte,
@@ -170,6 +171,82 @@ def test_una_carta_sbustata_costa_zero(client, db, utente):
 def test_un_sigillato_non_si_sbusta(client, db, utente):
     r = _aggiungi(client, utente, _scatola(db), lingua="ja", sbustata=True)
     assert r.status_code == 422 and "bustina" in r.json()["detail"]
+
+
+# --- La versione foil ha i suoi prezzi --------------------------------------------------------
+
+
+def _kid_foil(db):
+    kid = _kid(db)
+    kid.foil_a_parte = True
+    db.add(
+        PrezzoFoil(
+            carta=kid,
+            data=OGGI,
+            lingua="en",
+            condizione="NM",
+            condizione_originale="Near Mint",
+            fonte="cardtrader",
+            n_offerte=5,
+            prezzo_min=Decimal("5"),
+            prezzo_mediana=Decimal("7"),
+            prezzo_max=Decimal("9"),
+            prezzo_mercato=Decimal("6.00"),
+        )
+    )
+    db.commit()
+    return kid
+
+
+def test_una_foil_vale_il_prezzo_della_foil(client, db, utente):
+    kid = _kid_foil(db)
+    assert _aggiungi(client, utente, kid, condizione="NM", foil=True).json()["foil"] is True
+    assert _aggiungi(client, utente, kid, condizione="NM").json()["foil"] is False
+    riepilogo = client.get("/api/portafoglio/riepilogo", headers=_intestazione(utente)).json()
+    valori = {riga["foil"]: Decimal(riga["prezzo_unitario"]) for riga in riepilogo["righe"]}
+    assert valori == {True: Decimal("6.00"), False: Decimal("2.00")}
+    assert Decimal(riepilogo["valore_totale"]) == Decimal("8.00")
+    usate = {riga["foil"]: riga["condizione_usata"] for riga in riepilogo["righe"]}
+    assert usate == {True: "NM foil", False: "NM"}
+
+
+def test_senza_prezzo_foil_la_foil_non_prende_quello_della_normale(client, db, utente):
+    kid = _kid_foil(db)
+    assert _aggiungi(client, utente, kid, lingua="ja", foil=True).status_code == 201
+    db.add(_prezzo_raw(kid, "ja", "2.00"))
+    db.commit()
+    riga = client.get("/api/portafoglio/riepilogo", headers=_intestazione(utente)).json()["righe"][
+        0
+    ]
+    assert riga["valore"] is None and "senza_prezzo" in riga["avvisi"]
+
+
+def test_foil_solo_se_la_carta_ha_la_foil_a_parte(client, db, utente):
+    r = _aggiungi(client, utente, _kid(db), foil=True)
+    assert r.status_code == 422 and "foil" in r.json()["detail"]
+
+
+def test_una_gradata_non_e_anche_foil(client, db, utente):
+    r = _aggiungi(client, utente, _kid_foil(db), societa_grading="PSA", voto="9", foil=True)
+    assert r.status_code == 422
+
+
+def test_la_scheda_della_carta_mostra_i_prezzi_foil(client, db):
+    kid = _kid_foil(db)
+    scheda = client.get(f"/api/carte/{kid.id}").json()
+    assert scheda["foil_a_parte"] is True
+    assert [(p["lingua"], p["condizione"], p["valore"]) for p in scheda["foil"]] == [
+        ("en", "NM", 6.0)
+    ]
+    # I prezzi della normale restano quelli: niente foil in mezzo.
+    assert [p["valore"] for p in scheda["prezzi"]] == [2.0]
+
+
+def test_le_foil_non_sono_doppioni(client, db, utente):
+    kid = _kid_foil(db)
+    _aggiungi(client, utente, kid, quantita=3, condizione="NM", foil=True)
+    risposta = client.get("/api/fiera", headers=_intestazione(utente))
+    assert risposta.status_code == 200 and risposta.json()["doppioni"] == []
 
 
 def test_si_aggiunge_una_carta_gradata(client, db, utente):

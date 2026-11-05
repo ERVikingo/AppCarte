@@ -32,6 +32,7 @@ from app.db.modelli import (
     TIPO_CARTA,
     Carta,
     PosizionePortafoglio,
+    PrezzoFoil,
     PrezzoGiornaliero,
     PrezzoGradata,
     Ubicazione,
@@ -50,6 +51,8 @@ from app.portafoglio.calcolo import (
     arrotonda,
     calcola_riepilogo,
     chiave_prezzo,
+    condizione_foil,
+    e_foil,
     e_gradata,
     esito_vendita,
     percentuale,
@@ -85,6 +88,7 @@ class DatiAcquisto(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
     # Trovata in una bustina: non si è pagata, quindi costo e spese sono zero.
     sbustata: bool = False
+    foil: bool = False
 
     @field_validator("societa_grading")
     @classmethod
@@ -111,6 +115,8 @@ class DatiAcquisto(BaseModel):
             raise ValueError("Una carta gradata ha sia la società sia il voto.")
         if self.societa_grading is not None and self.condizione is not None:
             raise ValueError("Una carta gradata non ha condizione: conta il voto.")
+        if self.societa_grading is not None and self.foil:
+            raise ValueError("Per le gradate conta il voto: non c'è un prezzo foil a parte.")
         return self
 
     @model_validator(mode="after")
@@ -168,6 +174,7 @@ class Acquisto(BaseModel):
     note: str | None
     copie_vendute: int
     sbustata: bool = False
+    foil: bool = False
 
     @classmethod
     def da_posizione(cls, posizione: PosizionePortafoglio) -> "Acquisto":
@@ -192,6 +199,7 @@ class Acquisto(BaseModel):
             note=posizione.note,
             copie_vendute=vendute,
             sbustata=posizione.sbustata,
+            foil=posizione.foil,
         )
 
 
@@ -224,7 +232,10 @@ def controlla_lingua_della_carta(carta: Carta, lingua: str) -> None:
 
 
 def controlla_tipo_della_carta(carta: Carta, dati: DatiAcquisto) -> None:
-    """ValueError se un sigillato è indicato come gradato o con una condizione."""
+    """ValueError se un sigillato è indicato come gradato o con una condizione, o se è indicata
+    foil una carta che non ha una versione foil a parte."""
+    if dati.foil and not carta.foil_a_parte:
+        raise ValueError("Questa carta non ha una versione foil a parte.")
     if carta.tipo == TIPO_CARTA:
         return
     if dati.sbustata:
@@ -266,6 +277,7 @@ def _applica(posizione: PosizionePortafoglio, dati: DatiAcquisto) -> None:
     posizione.ubicazione_id = dati.ubicazione_id
     posizione.note = dati.note
     posizione.sbustata = dati.sbustata
+    posizione.foil = dati.foil
 
 
 def _ricarica(db: Session, posizione: PosizionePortafoglio) -> Acquisto:
@@ -388,6 +400,7 @@ class RigaRiepilogo(BaseModel):
     tipo: str = TIPO_CARTA  # carta, oppure bustina, box, case, tin, mazzo
     grading: str | None = None  # "PSA 9": carta gradata, valutata con i prezzi delle gradate
     sbustata: bool = False  # trovata in una bustina, non comprata
+    foil: bool = False  # la versione foil di una carta che esiste anche normale
 
 
 def _dati_carta(posizione: PosizionePortafoglio) -> dict:
@@ -401,6 +414,7 @@ def _dati_carta(posizione: PosizionePortafoglio) -> dict:
         "data_acquisto": posizione.data_acquisto,
         "creato_il": posizione.creato_il,
         "sbustata": posizione.sbustata,
+        "foil": posizione.foil,
     }
 
 
@@ -432,11 +446,11 @@ def _prezzi_di_riferimento(
 
     Le chiavi delle carte gradate ((carta, lingua, "PSA 9")) si cercano tra i prezzi delle
     gradate, mai tra quelli delle raw: il prezzo di una PSA 9 non è quello della stessa carta
-    non gradata."""
+    non gradata. Lo stesso per le foil ((carta, lingua, "NM foil")), tra i prezzi delle foil."""
     ultimo = db.scalar(select(func.max(PrezzoGiornaliero.data)))
     if not chiavi or ultimo is None:
         return {}
-    da_cercare = {c for c in chiavi if not e_gradata(c)}
+    da_cercare = {c for c in chiavi if not e_gradata(c) and not e_foil(c)}
     righe = (
         db.scalars(
             select(PrezzoGiornaliero).where(
@@ -461,6 +475,33 @@ def _prezzi_di_riferimento(
                 valore=riga.valore, n_offerte=riga.n_offerte, data=riga.data
             )
     migliori.update(_prezzi_gradate(db, {c for c in chiavi if e_gradata(c)}, ultimo))
+    migliori.update(_prezzi_foil(db, {c for c in chiavi if e_foil(c)}, ultimo))
+    return migliori
+
+
+def _prezzi_foil(
+    db: Session, chiavi: set[ChiavePrezzo], ultimo: date
+) -> dict[ChiavePrezzo, PrezzoRiferimento]:
+    """Come _prezzi_di_riferimento, per le versioni foil."""
+    if not chiavi:
+        return {}
+    righe = db.scalars(
+        select(PrezzoFoil).where(
+            PrezzoFoil.carta_id.in_({c for c, _, _ in chiavi}),
+            PrezzoFoil.data >= ultimo - timedelta(days=GIORNI_FINESTRA_PREZZI),
+            PrezzoFoil.fonte == "cardtrader",
+        )
+    )
+    migliori: dict[ChiavePrezzo, PrezzoRiferimento] = {}
+    for riga in righe:
+        chiave = (riga.carta_id, riga.lingua, condizione_foil(riga.condizione or ""))
+        if chiave not in chiavi:
+            continue
+        attuale = migliori.get(chiave)
+        if attuale is None or (riga.data, riga.n_offerte) > (attuale.data, attuale.n_offerte):
+            migliori[chiave] = PrezzoRiferimento(
+                valore=riga.valore, n_offerte=riga.n_offerte, data=riga.data
+            )
     return migliori
 
 
@@ -539,6 +580,7 @@ def _aperta(p: PosizionePortafoglio) -> PosizioneAperta:
         spese=p.spese,
         grading=_etichetta_grading(p),
         sigillato=p.carta.tipo != TIPO_CARTA,
+        foil=p.foil,
     )
 
 
@@ -646,6 +688,21 @@ def andamento_portafoglio(
     storico: dict[ChiavePrezzo, dict[date, tuple[int, Decimal]]] = {}
     for riga in righe:
         chiave = (riga.carta_id, riga.lingua, riga.condizione)
+        if chiave not in chiavi:
+            continue
+        giorni_chiave = storico.setdefault(chiave, {})
+        if riga.data not in giorni_chiave or riga.n_offerte > giorni_chiave[riga.data][0]:
+            giorni_chiave[riga.data] = (riga.n_offerte, riga.valore)
+    righe_foil = db.scalars(
+        select(PrezzoFoil).where(
+            PrezzoFoil.carta_id.in_({c for c, _, _ in chiavi}),
+            PrezzoFoil.data >= inizio - timedelta(days=GIORNI_FINESTRA_PREZZI),
+            PrezzoFoil.data <= ultimo,
+            PrezzoFoil.fonte == "cardtrader",
+        )
+    )
+    for riga in righe_foil:
+        chiave = (riga.carta_id, riga.lingua, condizione_foil(riga.condizione or ""))
         if chiave not in chiavi:
             continue
         giorni_chiave = storico.setdefault(chiave, {})

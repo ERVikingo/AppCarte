@@ -114,11 +114,11 @@ def _dati_carta(carta) -> dict:
 def _doppioni(db: Session, utente: Utente) -> list[Doppione]:
     ordine = _ordine_condizioni()
     # Le gradate stanno a parte: una PSA 9 e la stessa carta raw non sono doppioni l'una dell'altra,
-    # e due voti diversi nemmeno.
+    # e due voti diversi nemmeno. Le foil restano fuori: uno scambio non saprebbe distinguerle.
     gruppi: dict[tuple[int, str, str | None], list] = defaultdict(list)
     for posizione in _posizioni_dell_utente(db, utente):
         rimaste = posizione.quantita - sum(v.quantita for v in posizione.vendite)
-        if rimaste > 0:
+        if rimaste > 0 and not posizione.foil:
             chiave = (posizione.carta_id, posizione.lingua, _etichetta_grading(posizione))
             gruppi[chiave].append((posizione, rimaste))
 

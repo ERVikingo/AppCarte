@@ -8,6 +8,9 @@ Tutto quello che c'è qui sotto, fino alla #65, è su `main` e sul ramo `produzi
 - **Disney Lorcana**: terzo gioco del catalogo, con carte, sigillati e prezzi da CardTrader. C'è anche in
   italiano. Il prezzo è quello della carta normale, senza le foil, tranne per le carte che esistono solo foil
   (Enchanted, Epic, Iconic e molte promo). Annunci Vinted ed eBay per ora solo su One Piece.
+- **Carte foil**: quando aggiungi una carta Lorcana che esiste anche normale puoi spuntare «È foil», e vale il
+  prezzo della foil. La scheda della carta mostra i prezzi foil a parte. Le foil per ora restano fuori da
+  doppioni e scambi. Serve la migration 0023 (solo tabelle nuove e colonne con un valore predefinito).
 
 ## 3 novembre
 

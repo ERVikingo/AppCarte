@@ -11,6 +11,7 @@ Colonne (le intestazioni sono in italiano, maiuscole e minuscole non contano):
 - `lingua`, `quantita`, `costo_unitario`: obbligatorie.
 - `societa_grading` e `voto` (es. PSA e 9,5): solo per le carte gradate, vanno insieme e
   senza `condizione`. I prodotti sigillati si indicano con il loro `carta_id`.
+- `foil` (si): la versione foil di una carta che esiste anche normale.
 - `condizione`, `spese`, `data_acquisto` (AAAA-MM-GG o GG/MM/AAAA), `ubicazione` (il nome),
   `note`: facoltative.
 
@@ -34,6 +35,7 @@ COLONNE_ESPORTAZIONE = [
     "condizione",
     "societa_grading",
     "voto",
+    "foil",
     "quantita",
     "costo_unitario",
     "spese",
@@ -70,6 +72,7 @@ class RigaLetta:
     data_acquisto: date | None
     ubicazione: str | None
     note: str | None
+    foil: bool = False
 
 
 @dataclass
@@ -222,4 +225,5 @@ def _leggi_riga(numero: int, dati: dict[str, str]) -> RigaLetta:
         data_acquisto=_data(dati["data_acquisto"]) if dati.get("data_acquisto") else None,
         ubicazione=_scoperto(dati.get("ubicazione") or None),
         note=_scoperto(dati.get("note") or None),
+        foil=(dati.get("foil") or "").lower() in ("si", "sì", "true", "1"),
     )

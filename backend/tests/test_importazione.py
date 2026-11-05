@@ -6,7 +6,15 @@ from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.orm import Session
 
 from app.cardtrader.client import ErroreCardTrader
-from app.db.modelli import Base, Carta, Gioco, PrezzoGiornaliero, PrezzoGradata, SetCarte
+from app.db.modelli import (
+    Base,
+    Carta,
+    Gioco,
+    PrezzoFoil,
+    PrezzoGiornaliero,
+    PrezzoGradata,
+    SetCarte,
+)
 from app.importazione.cardtrader import importa_gioco
 from app.prezzi.riepilogo import riepiloga_offerte
 
@@ -651,12 +659,25 @@ def test_lorcana_la_foil_non_fa_il_prezzo_della_normale(db):
     importa_lorcana(db, [carta_lorcana(1, "124", "Rare", proprieta_foil())], offerte)
     riga = prezzo(db, "124", "en")
     assert riga.n_offerte == 1 and float(riga.prezzo_mercato) == 1.27
+    foil = db.scalar(select(PrezzoFoil))
+    assert foil.n_offerte == 2 and foil.condizione == "NM" and float(foil.prezzo_mercato) == 4.26
+    assert db.scalar(select(Carta)).foil_a_parte is True
+
+
+def test_lorcana_rilanciando_i_prezzi_foil_non_si_duplicano(db):
+    offerte = {"1": [offerta_lorcana(127), offerta_lorcana(422, foil=True)]}
+    blueprint = [carta_lorcana(1, "124", "Rare", proprieta_foil())]
+    importa_lorcana(db, blueprint, dict(offerte))
+    importa_lorcana(db, blueprint, {"1": [offerta_lorcana(127), offerta_lorcana(500, foil=True)]})
+    assert conta(db, PrezzoFoil) == 1
+    assert float(db.scalar(select(PrezzoFoil)).prezzo_mercato) == 5.0
 
 
 def test_lorcana_una_enchanted_esiste_solo_foil_e_ha_il_suo_prezzo(db):
     offerte = {"1": [offerta_lorcana(20000, foil=True), offerta_lorcana(21000, foil=True)]}
     importa_lorcana(db, [carta_lorcana(1, "205", "Enchanted")], offerte)
     assert float(prezzo(db, "205", "en").prezzo_mercato) == 205.0
+    assert conta(db, PrezzoFoil) == 0 and db.scalar(select(Carta)).foil_a_parte is False
 
 
 def test_lorcana_se_la_foil_e_gia_attiva_e_la_stampa_normale(db):

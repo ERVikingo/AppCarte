@@ -32,6 +32,15 @@ def test_separatore_virgola_e_decimali_con_punto():
     assert righe[0].codice == "OP01-051" and righe[0].costo_unitario == Decimal("10.50")
 
 
+def test_la_colonna_foil_e_facoltativa():
+    testo = "codice,lingua,quantita,costo_unitario,foil
+124,en,1,1,si
+125,en,1,1,
+"
+    righe, errori = leggi(testo)
+    assert not errori and [r.foil for r in righe] == [True, False]
+
+
 @pytest.mark.parametrize(
     ("testo", "atteso"),
     [("1.234,50", "1234.50"), ("1,234.50", "1234.50"), ("€ 12", "12"), ("0,5", "0.5")],

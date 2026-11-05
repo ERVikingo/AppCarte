@@ -117,6 +117,10 @@ export type CartaDettaglio = Omit<CartaInLista, "prezzi_nm" | "vinted"> & {
   prezzi: PrezzoRiga[];
   storico_nm: PuntoStorico[];
   gradate: PrezzoGradata[];
+  /** Esiste sia normale sia foil, con prezzi diversi (Lorcana). */
+  foil_a_parte: boolean;
+  /** I prezzi della versione foil; quelli in `prezzi` sono della normale. */
+  foil: PrezzoRiga[];
   vinted: DettaglioVinted | null;
   /** Annunci attivi di eBay.it: prezzi richiesti, non vendite concluse. */
   ebay: DettaglioVinted | null;

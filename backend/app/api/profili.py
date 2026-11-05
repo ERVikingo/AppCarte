@@ -85,6 +85,7 @@ class RigaPortafoglio(BaseModel):
     lingua: str
     condizione: str | None
     grading: str | None
+    foil: bool = False
     copie: int
     # Prezzo di oggi per copia: solo se il proprietario mostra il valore della collezione.
     valore_unitario: Decimal | None = None
@@ -247,6 +248,7 @@ def portafoglio_pubblico(
                 lingua=aperta.lingua,
                 condizione=aperta.condizione,
                 grading=aperta.grading,
+                foil=aperta.foil,
                 copie=aperta.copie,
                 valore_unitario=valori.get(p.id),
                 costo_unitario=aperta.costo_unitario if prezzi_visibili else None,

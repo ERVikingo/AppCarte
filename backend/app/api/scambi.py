@@ -217,8 +217,8 @@ def _aperto(scambio: Scambio) -> None:
 def _posizioni_libere(
     db: Session, utente_id: int, carta_id: int, lingua: str, condizione: str | None
 ) -> list[tuple[PosizionePortafoglio, int]]:
-    """Le posizioni con copie rimaste (non gradate) di quella carta e lingua, le più vecchie
-    prima; con la condizione indicata, solo quella."""
+    """Le posizioni con copie rimaste (non gradate né foil) di quella carta e lingua, le più
+    vecchie prima; con la condizione indicata, solo quella."""
     query = (
         select(PosizionePortafoglio)
         .where(
@@ -226,6 +226,7 @@ def _posizioni_libere(
             PosizionePortafoglio.carta_id == carta_id,
             PosizionePortafoglio.lingua == lingua,
             PosizionePortafoglio.societa_grading.is_(None),
+            PosizionePortafoglio.foil.is_(False),
         )
         .options(joinedload(PosizionePortafoglio.vendite))
         .order_by(PosizionePortafoglio.creato_il, PosizionePortafoglio.id)
