@@ -33,10 +33,7 @@ def test_separatore_virgola_e_decimali_con_punto():
 
 
 def test_la_colonna_foil_e_facoltativa():
-    testo = "codice,lingua,quantita,costo_unitario,foil
-124,en,1,1,si
-125,en,1,1,
-"
+    testo = "codice,lingua,quantita,costo_unitario,foil\n124,en,1,1,si\n125,en,1,1,\n"
     righe, errori = leggi(testo)
     assert not errori and [r.foil for r in righe] == [True, False]
 
