@@ -51,7 +51,8 @@ Per l'MVP il sito sta online a costo zero:
 5. **GitHub → Settings → Secrets and variables → Actions → New repository secret.** Per l'aggiornamento notturno:
    `DATABASE_URL` (produzione), `CARDTRADER_TOKEN`. Facoltativi per gli avvisi di prezzo: `APP_URL`, `SMTP_HOST`,
    `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. Poi
-   *Actions → Aggiorna prezzi → Run workflow* per provarlo una volta a mano.
+   *Actions → Aggiorna prezzi → Run workflow* per provarlo una volta a mano. Il campo «giochi» permette di
+   aggiornarne uno solo (per esempio `lorcana` appena aggiunto); con i valori predefiniti parte tutto.
 6. **Prova il sito online** con un utente di prova (registrazione, acquisto, vendita) e cancellalo a fine prova.
 
 ## Aggiornare il codice online
