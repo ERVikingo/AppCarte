@@ -44,24 +44,31 @@ function Pillola({
 
 /**
  * Finestra per mettere una carta nella wishlist (o modificarla): lingua, condizione, prezzo
- * target. `prezzoOggi` serve a proporre un target (es. −10%).
+ * target. `prezzoNormale` e `prezzoFoil` servono a proporre un target (es. −10%); con
+ * `foilAParte` si sceglie anche tra carta normale e foil.
  */
 export function ModuloDesiderio({
   cartaId,
   nome,
   gioco,
   voce,
-  prezzoOggi,
+  foilAParte = false,
+  prezzoNormale,
+  prezzoFoil,
   onChiudi,
 }: {
   cartaId: number;
   nome: string;
   gioco: string;
   voce?: Desiderio;
-  prezzoOggi?: number | null;
+  foilAParte?: boolean;
+  prezzoNormale?: number | null;
+  prezzoFoil?: number | null;
   onChiudi: () => void;
 }) {
   const soldi = useSoldi();
+  const [foil, setFoil] = useState(voce?.foil ?? false);
+  const prezzoOggi = foil ? prezzoFoil : prezzoNormale;
   const [lingua, setLingua] = useState<string | null>(voce ? voce.lingua : null);
   const [condizione, setCondizione] = useState<string>(voce?.condizione ?? "NM");
   const [target, setTarget] = useState(voce?.prezzo_target?.replace(".", ",") ?? "");
@@ -84,6 +91,7 @@ export function ModuloDesiderio({
           carta_id: cartaId,
           lingua,
           condizione,
+          foil,
           prezzo_target: targetNumero === null ? null : targetNumero.toFixed(2),
           note: note.trim() || null,
         },
@@ -164,6 +172,22 @@ export function ModuloDesiderio({
             </Pillola>
           ))}
         </div>
+
+        {foilAParte && (
+          <>
+            <div className="mt-4 text-[11px] font-semibold uppercase tracking-[0.12em] text-tenue">
+              Versione
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <Pillola scelta={!foil} onClick={() => setFoil(false)}>
+                Normale
+              </Pillola>
+              <Pillola scelta={foil} onClick={() => setFoil(true)}>
+                Foil
+              </Pillola>
+            </div>
+          </>
+        )}
 
         <label
           htmlFor="target"
@@ -259,12 +283,16 @@ export function PulsanteWishlist({
   cartaId,
   nome,
   gioco,
-  prezzoOggi,
+  foilAParte,
+  prezzoNormale,
+  prezzoFoil,
 }: {
   cartaId: number;
   nome: string;
   gioco: string;
-  prezzoOggi?: number | null;
+  foilAParte?: boolean;
+  prezzoNormale?: number | null;
+  prezzoFoil?: number | null;
 }) {
   const { fase } = useSessione();
   const { dati } = useWishlist();
@@ -307,7 +335,9 @@ export function PulsanteWishlist({
           nome={nome}
           gioco={gioco}
           voce={voce}
-          prezzoOggi={prezzoOggi}
+          foilAParte={foilAParte}
+          prezzoNormale={prezzoNormale}
+          prezzoFoil={prezzoFoil}
           onChiudi={() => setAperto(false)}
         />
       )}
@@ -372,6 +402,7 @@ export function RiquadroDesiderio({ voce, ordine }: { voce: Desiderio; ordine: n
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-tenue">
           <TagLingua lingua={voce.lingua ? etichettaLingua(voce.lingua) : "Tutte"} />
           <Etichetta>{voce.condizione ?? "NM"}</Etichetta>
+          {voce.foil && <Etichetta tono="brand">Foil</Etichetta>}
         </div>
         <div className="mt-auto flex items-end justify-between gap-3 pt-3">
           <div>
@@ -409,7 +440,9 @@ export function RiquadroDesiderio({ voce, ordine }: { voce: Desiderio; ordine: n
           nome={voce.nome}
           gioco={voce.gioco}
           voce={voce}
-          prezzoOggi={attuale}
+          foilAParte={voce.foil_a_parte}
+          prezzoNormale={voce.foil ? null : attuale}
+          prezzoFoil={voce.foil ? attuale : null}
           onChiudi={() => setModifica(false)}
         />
       )}

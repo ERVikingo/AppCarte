@@ -1,14 +1,20 @@
 name: Aggiorna prezzi
 
-# Il lunedì e il giovedì notte scarica da CardTrader catalogo e prezzi del giorno di One Piece e
-# Pokémon nel database di PRODUZIONE e poi manda gli avvisi di prezzo della wishlist. Due volte a
+# Il lunedì e il giovedì notte scarica da CardTrader catalogo e prezzi del giorno di One Piece,
+# Pokémon e Lorcana nel database di PRODUZIONE e poi manda gli avvisi di prezzo della wishlist. Due volte a
 # settimana e non ogni giorno per lo spazio del piano gratuito di Supabase (500 MB): un giorno di
-# prezzi Pokémon pesa circa 68 MB. Si può lanciare anche a mano da Actions > Run workflow.
+# prezzi Pokémon pesa circa 68 MB. Si può lanciare anche a mano da Actions > Run workflow, scegliendo
+# quali giochi aggiornare (per esempio solo "lorcana").
 on:
   schedule:
     # 02:30 UTC = 03:30 (inverno) o 04:30 (estate) in Italia. GitHub può ritardare di qualche minuto.
     - cron: "30 2 * * 1,4"
   workflow_dispatch:
+    inputs:
+      giochi:
+        description: "Giochi da aggiornare, separati da virgola (vuoto = tutti)"
+        type: string
+        default: "one piece, pokemon, lorcana"
 
 # Mai due aggiornamenti insieme.
 concurrency:
@@ -40,10 +46,11 @@ jobs:
           ENVIRONMENT: production
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CARDTRADER_TOKEN: ${{ secrets.CARDTRADER_TOKEN }}
-          IMPORT_GIOCHI: one piece, pokemon
-          # Dei giorni passati di Pokémon resta solo lo storico Near Mint delle carte in
+          # Il lancio notturno non ha input: vale l'elenco completo, come un lancio a mano lasciato vuoto.
+          IMPORT_GIOCHI: ${{ inputs.giochi || 'one piece, pokemon, lorcana' }}
+          # Dei giorni passati di Pokémon e Lorcana resta solo lo storico Near Mint delle carte in
           # portafoglio o in wishlist (vedi app/lavori/import_giornaliero.py).
-          STORICO_RIDOTTO: pokemon
+          STORICO_RIDOTTO: pokemon, lorcana
           # Servono solo agli avvisi di prezzo (email e notifiche push).
           APP_URL: ${{ secrets.APP_URL }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}

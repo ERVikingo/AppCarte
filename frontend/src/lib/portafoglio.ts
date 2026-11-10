@@ -49,6 +49,7 @@ export type RigaPortafoglio = {
   creato_il: string | null;
   /** Trovata in una bustina invece che comprata: costo zero. */
   sbustata: boolean;
+  foil: boolean;
 };
 
 export type Riepilogo = {
@@ -95,6 +96,7 @@ export type Acquisto = {
   note: string | null;
   copie_vendute: number;
   sbustata: boolean;
+  foil: boolean;
 };
 
 export type DettaglioAcquisto = Acquisto & {
@@ -125,6 +127,7 @@ export type DatiAcquisto = {
   note: string | null;
   /** Trovata in una bustina: il backend mette costo e spese a zero. */
   sbustata: boolean;
+  foil: boolean;
 };
 
 /** Società di grading che il backend riconosce (backend/app/prezzi/gradate.py). */
@@ -303,16 +306,23 @@ export async function esportaCsv(): Promise<void> {
 export const LINGUE_ACQUISTO = ["ja", "en", "fr", "zh", "ko"];
 export const LINGUE_PRINCIPALI = ["ja", "en"];
 
+const LINGUE_DEI_GIOCHI: Record<string, string[]> = {
+  pokemon: ["it", "en", "ja", "fr", "de", "es", "pt", "ko", "zh"],
+  lorcana: ["en", "it", "fr", "de", "es", "ja", "zh"],
+};
+const LINGUE_PRINCIPALI_DEI_GIOCHI: Record<string, string[]> = {
+  pokemon: ["it", "en", "ja"],
+  lorcana: ["en", "it"],
+};
+
 /** Le lingue in cui esiste un gioco, le stesse di giochi.yaml. */
 export function lingueDelGioco(gioco: string | undefined): string[] {
-  return gioco === "pokemon"
-    ? ["it", "en", "ja", "fr", "de", "es", "pt", "ko", "zh"]
-    : LINGUE_ACQUISTO;
+  return LINGUE_DEI_GIOCHI[gioco ?? ""] ?? LINGUE_ACQUISTO;
 }
 
 /** Le lingue da proporre subito quando si aggiunge una carta. */
 export function linguePrincipaliDelGioco(gioco: string | undefined): string[] {
-  return gioco === "pokemon" ? ["it", "en", "ja"] : LINGUE_PRINCIPALI;
+  return LINGUE_PRINCIPALI_DEI_GIOCHI[gioco ?? ""] ?? LINGUE_PRINCIPALI;
 }
 export const CONDIZIONI = [
   { codice: "NM", nome: "Near Mint" },

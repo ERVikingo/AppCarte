@@ -351,6 +351,7 @@ export function CartaPortafoglio({
                 : riga.condizione
                   ? ` · ${riga.condizione}`
                   : ""}
+            {riga.foil && " · Foil"}
           </div>
           <div className="mt-auto pt-2">
             <div className="flex flex-wrap items-baseline gap-x-1.5">

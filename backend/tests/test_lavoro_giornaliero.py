@@ -14,6 +14,7 @@ from app.db.modelli import (
     Carta,
     DesiderioWishlist,
     Gioco,
+    PrezzoFoil,
     PrezzoGiornaliero,
     SetCarte,
     Utente,
@@ -229,7 +230,40 @@ def test_storico_ridotto_tiene_ultimo_giorno_e_near_mint_delle_carte_usate(db):
     db.add(_prezzo(errore, ieri))
     db.commit()
 
-    assert riduci_storico(db, "pokemon") == 3
+    db.add(
+        PrezzoFoil(
+            carta=pikachu,
+            data=ieri,
+            lingua="en",
+            condizione="NM",
+            condizione_originale="Near Mint",
+            fonte="cardtrader",
+            n_offerte=1,
+            prezzo_min=1,
+            prezzo_mediana=1,
+            prezzo_max=1,
+            prezzo_mercato=1,
+        )
+    )
+    db.add(
+        PrezzoFoil(
+            carta=pikachu,
+            data=oggi,
+            lingua="en",
+            condizione="NM",
+            condizione_originale="Near Mint",
+            fonte="cardtrader",
+            n_offerte=1,
+            prezzo_min=1,
+            prezzo_mediana=1,
+            prezzo_max=1,
+            prezzo_mercato=1,
+        )
+    )
+    db.commit()
+
+    assert riduci_storico(db, "pokemon") == 4
+    assert [p.data for p in db.scalars(select(PrezzoFoil))] == [oggi]
 
     rimasti = {(p.carta.nome, p.data, p.condizione) for p in db.scalars(select(PrezzoGiornaliero))}
     assert rimasti == {

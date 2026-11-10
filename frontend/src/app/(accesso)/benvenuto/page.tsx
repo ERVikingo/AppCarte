@@ -9,6 +9,7 @@ import { ElencoPrivacy } from "@/components/privacy";
 import { CampoNomeUtente, type Esito, pulisciNomeUtente } from "@/components/CampoNomeUtente";
 import { Avviso, Segnaposto, classi } from "@/components/ui";
 import { type GiocoConConteggio } from "@/lib/api";
+import { lingueDelGioco } from "@/lib/portafoglio";
 import {
   ErroreAccesso,
   type Privacy,
@@ -22,16 +23,13 @@ import { useDati } from "@/lib/useDati";
 // Giochi non ancora nel catalogo: si vedono per far capire dove va l'app, ma non si scelgono.
 const IN_ARRIVO = ["Pokémon", "Disney Lorcana", "Dragon Ball"];
 
-// Le lingue in cui One Piece Card Game esiste (giochi.yaml nel backend): non c'è l'italiano.
-const LINGUE_ONE_PIECE = [
+// Si propongono solo quelle in cui esiste almeno uno dei giochi scelti (lingueDelGioco).
+const LINGUE = [
   { codice: "ja", nome: "Giapponese" },
   { codice: "en", nome: "Inglese" },
   { codice: "fr", nome: "Francese" },
   { codice: "zh", nome: "Cinese" },
   { codice: "ko", nome: "Coreano" },
-];
-// Pokémon esce anche in queste.
-const LINGUE_SOLO_POKEMON = [
   { codice: "it", nome: "Italiano" },
   { codice: "de", nome: "Tedesco" },
   { codice: "es", nome: "Spagnolo" },
@@ -112,9 +110,9 @@ function Passi({ utente }: { utente: Profilo }) {
   // Finché l'utente non tocca niente è scelto il primo gioco del catalogo.
   const giochiScelti = sceltiGiochi ?? (giochi.dati?.[0] ? [giochi.dati[0].codice] : []);
   const inArrivo = IN_ARRIVO.filter((nome) => !giochi.dati?.some((g) => g.nome === nome));
-  const lingueProposte = giochiScelti.includes("pokemon")
-    ? [...LINGUE_ONE_PIECE, ...LINGUE_SOLO_POKEMON]
-    : LINGUE_ONE_PIECE;
+  const lingueProposte = LINGUE.filter((l) =>
+    giochiScelti.some((g) => lingueDelGioco(g).includes(l.codice)),
+  );
 
   function alterna<T>(lista: T[], valore: T): T[] {
     return lista.includes(valore) ? lista.filter((v) => v !== valore) : [...lista, valore];

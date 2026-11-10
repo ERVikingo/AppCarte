@@ -190,6 +190,7 @@ type Iniziale = {
   condizione: string;
   gradata: boolean;
   sbustata: boolean;
+  foil: boolean;
   societa: string;
   voto: string;
   prezzo: string;
@@ -216,6 +217,7 @@ function Modulo({
   const [condizione, setCondizione] = useState(iniziale.condizione);
   const [gradata, setGradata] = useState(iniziale.gradata);
   const [sbustataScelta, setSbustata] = useState(iniziale.sbustata);
+  const [foilScelta, setFoil] = useState(iniziale.foil);
   const [societa, setSocieta] = useState(iniziale.societa);
   const [voto, setVoto] = useState(iniziale.voto);
   const [prezzo, setPrezzo] = useState(iniziale.prezzo);
@@ -248,12 +250,20 @@ function Modulo({
       ? Number(prezzoValido) * quantita + Number(speseValide)
       : null;
   const conGrading = gradata && !sigillato;
-  const etichettaOggi = conGrading ? etichettaGrading(societa, voto) : condizione;
-  // Una carta gradata si valuta con i prezzi delle gradate, mai con quelli delle raw;
-  // un sigillato è nuovo e ha i suoi prezzi "NM".
+  // Per le gradate conta il voto: non c'è un prezzo foil a parte.
+  const foil = foilScelta && carta.foil_a_parte && !conGrading;
+  const etichettaOggi = conGrading
+    ? etichettaGrading(societa, voto)
+    : foil
+      ? `${condizione} foil`
+      : condizione;
+  // Una carta gradata si valuta con i prezzi delle gradate, mai con quelli delle raw; una foil con
+  // quelli delle foil; un sigillato è nuovo e ha i suoi prezzi "NM".
   const oggi = conGrading
     ? prezzoGradataDi(carta.gradate, lingua, societa, voto)
-    : prezzoDi(carta.prezzi, lingua, sigillato ? "NM" : condizione);
+    : foil
+      ? prezzoDi(carta.foil, lingua, condizione)
+      : prezzoDi(carta.prezzi, lingua, sigillato ? "NM" : condizione);
   const minimoCopie = modifica?.copie_vendute || 1;
 
   async function salva(evento: FormEvent) {
@@ -290,6 +300,7 @@ function Modulo({
           costo_unitario: sbustata ? "0" : (prezzoValido ?? "0"),
           spese: sbustata ? "0" : (speseValide ?? "0"),
           sbustata,
+          foil,
           data_acquisto: data || null,
           ubicazione_id: ubicazioneId,
           note: modifica?.note ?? null,
@@ -446,6 +457,23 @@ function Modulo({
               </div>
             )}
           </div>
+        )}
+
+        {carta.foil_a_parte && !conGrading && (
+          <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-linea bg-superficie p-3 has-[:checked]:border-brand">
+            <input
+              type="checkbox"
+              checked={foil}
+              onChange={(e) => setFoil(e.target.checked)}
+              className="h-5 w-5 shrink-0 accent-[var(--brand)]"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-bold">È foil</span>
+              <span className="block text-[11px] text-spento">
+                Questa carta esiste anche normale: la foil ha un prezzo suo.
+              </span>
+            </span>
+          </label>
         )}
 
         {!sigillato && (
@@ -704,6 +732,7 @@ function ContenutoNuovo() {
         condizione: m.condizione ?? "NM",
         gradata: m.grading !== null,
         sbustata: m.sbustata,
+        foil: m.foil,
         societa: m.societa_grading ?? "PSA",
         voto: m.voto !== null ? String(Number(m.voto)) : "9",
         prezzo: m.costo_unitario.replace(".", ","),
@@ -717,6 +746,7 @@ function ContenutoNuovo() {
         condizione: "NM",
         gradata: false,
         sbustata: false,
+        foil: false,
         societa: "PSA",
         voto: "9",
         prezzo: "",

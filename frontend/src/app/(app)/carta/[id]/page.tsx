@@ -297,7 +297,12 @@ function Intestazione({
             cartaId={carta.id}
             nome={carta.nome}
             gioco={carta.gioco_codice}
-            prezzoOggi={riga?.valore ?? null}
+            foilAParte={carta.foil_a_parte}
+            prezzoNormale={riga?.valore ?? null}
+            prezzoFoil={
+              carta.foil.find((p) => p.lingua === riga?.lingua && p.condizione === "NM")?.valore ??
+              null
+            }
           />
         }
       />
@@ -943,6 +948,38 @@ function PrezziGradate({ gradate, lingua }: { gradate: PrezzoGradata[]; lingua: 
   );
 }
 
+/** Prezzi della versione foil, a parte da quelli della normale: può costare anche il triplo. */
+function PrezziFoil({ prezzi, lingua }: { prezzi: PrezzoRiga[]; lingua: string }) {
+  const euro = useSoldi();
+  const righe = prezzi.filter((p) => p.lingua === lingua && p.condizione);
+  if (righe.length === 0) return null;
+  return (
+    <Pannello titolo={`Versione foil · ${etichettaLingua(lingua)}`} className="entra">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {righe.map((p) => (
+          <div
+            key={p.condizione_originale}
+            className="rounded-2xl border border-linea bg-superficie-2 p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Etichetta tono="brand">{p.condizione}</Etichetta>
+              <span className="text-[11px] text-spento">{p.n_offerte} off.</span>
+            </div>
+            <div className="cifre titolo mt-3 text-3xl">{euro(p.valore)}</div>
+            <div className="mt-1 text-[11px] text-tenue">
+              {euro(p.minimo)} – {euro(p.massimo)}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-4 text-[11px] text-spento">
+        Prezzo di mercato (le 3 offerte più basse) delle sole foil. I prezzi sopra sono della carta
+        normale.
+      </p>
+    </Pannello>
+  );
+}
+
 function Dettaglio({ carta }: { carta: CartaDettaglio }) {
   const righe = righeNm(carta.prezzi);
   const [scelta, setScelta] = useState<string | null>(null);
@@ -1035,6 +1072,8 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
           </Pannello>
         )}
       </div>
+
+      {riga && <PrezziFoil prezzi={carta.foil} lingua={riga.lingua} />}
 
       {riga && <PrezziGradate gradate={carta.gradate} lingua={riga.lingua} />}
 

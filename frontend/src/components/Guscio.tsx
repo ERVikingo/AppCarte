@@ -16,9 +16,10 @@ import {
 import { MarchioLogo, ScrittaLogo } from "./Logo";
 import { useRichiesteInAttesa } from "@/lib/amici";
 import { useScambiDaRispondere } from "@/lib/scambi";
-import { registraServiceWorker } from "@/lib/notifiche";
+import { registraServiceWorker, sincronizzaPush } from "@/lib/notifiche";
 import { useSessione } from "@/lib/sessione";
 import { Campanella } from "./Campanella";
+import { InvitoNotifiche } from "./InvitoNotifiche";
 import { MenuProfilo } from "./MenuProfilo";
 import { classi } from "./ui";
 
@@ -213,9 +214,15 @@ function ControlloPrimoAvvio() {
 
 /** Il service worker mostra le notifiche push anche a sito chiuso (public/sw.js). */
 function ServiceWorker() {
+  const { utente } = useSessione();
+  const utenteId = utente?.id ?? null;
   useEffect(() => {
     registraServiceWorker()?.catch(() => null);
   }, []);
+  // A ogni accesso il dispositivo già iscritto si ripresenta al backend (vedi sincronizzaPush).
+  useEffect(() => {
+    if (utenteId !== null) sincronizzaPush().catch(() => null);
+  }, [utenteId]);
   return null;
 }
 
@@ -224,6 +231,7 @@ export function Guscio({ children }: { children: ReactNode }) {
     <div className="flex min-h-dvh">
       <ControlloPrimoAvvio />
       <ServiceWorker />
+      <InvitoNotifiche />
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-linea bg-superficie px-4 py-6 lg:flex">
         <div className="px-2">
           <Logo />

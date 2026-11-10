@@ -158,6 +158,8 @@ export async function registrati(dati: {
   nome: string;
   /** Codice del link d'invito di un amico: dopo la registrazione siete subito amici. */
   invito?: string;
+  /** Ha accettato termini d'uso e informativa privacy (senza, il backend rifiuta). */
+  consenso: boolean;
 }): Promise<Profilo> {
   return entra(
     await chiama<RispostaAccesso>("/api/accesso/registrati", {
@@ -165,6 +167,18 @@ export async function registrati(dati: {
       body: JSON.stringify(dati),
     }),
   );
+}
+
+/** Tutti i dati dell'utente (esportazione GDPR), come testo JSON pronto da salvare. */
+export async function leggiIMieiDati(): Promise<string> {
+  const dati = await chiama<unknown>("/api/accesso/io/dati");
+  return JSON.stringify(dati, null, 2);
+}
+
+/** Elimina per sempre l'account e i suoi dati; chiede la password. Poi esce da questo browser. */
+export async function eliminaAccount(password: string): Promise<void> {
+  await chiama<null>("/api/accesso/io", { method: "DELETE", body: JSON.stringify({ password }) });
+  esci();
 }
 
 export async function accedi(dati: { email: string; password: string }): Promise<Profilo> {

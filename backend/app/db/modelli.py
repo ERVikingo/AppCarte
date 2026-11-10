@@ -109,6 +109,8 @@ class Carta(Base):
     tipo: Mapped[str] = mapped_column(
         String(20), default=TIPO_CARTA, server_default=TIPO_CARTA, index=True
     )
+    # Esiste sia normale sia foil, con prezzi diversi (Lorcana): quelli foil stanno in PrezzoFoil.
+    foil_a_parte: Mapped[bool] = mapped_column(default=False, server_default="false")
 
     set_carte: Mapped[SetCarte] = relationship(back_populates="carte")
     prezzi: Mapped[list["PrezzoGiornaliero"]] = relationship(back_populates="carta")
@@ -169,6 +171,50 @@ class PrezzoGiornaliero(Base):
     @classmethod
     def _valore_sql(cls):
         return func.coalesce(cls.prezzo_mercato, cls.prezzo_mediana)
+
+
+class PrezzoFoil(Base):
+    """Prezzo della versione FOIL di una carta, per le carte che esistono anche normali
+    (Carta.foil_a_parte). Sta a parte da PrezzoGiornaliero perché la foil può costare anche il
+    triplo: chi legge i prezzi di una carta non deve mai trovarci quelli della foil. I campi sono
+    come in PrezzoGiornaliero. Una carta che esiste solo foil (Enchanted...) qui non c'è: la foil è
+    la carta, e i suoi prezzi stanno in PrezzoGiornaliero.
+    """
+
+    __tablename__ = "prezzi_foil"
+    __table_args__ = (
+        UniqueConstraint(
+            "carta_id",
+            "data",
+            "lingua",
+            "condizione_originale",
+            "fonte",
+            name="uq_prezzi_foil_chiave",
+        ),
+        CheckConstraint("n_offerte >= 0", name="n_offerte_non_negativo"),
+        CheckConstraint("prezzo_min >= 0", name="prezzo_min_non_negativo"),
+        Index("ix_prezzi_foil_carta_data", "carta_id", "data"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    carta_id: Mapped[int] = mapped_column(ForeignKey("carte.id"))
+    data: Mapped[date] = mapped_column(Date)
+    lingua: Mapped[str] = mapped_column(String(10))
+    condizione: Mapped[str | None] = mapped_column(String(10))
+    condizione_originale: Mapped[str] = mapped_column(String(40), default="")
+    fonte: Mapped[str] = mapped_column(String(30))
+    valuta: Mapped[str] = mapped_column(String(3), default="EUR")
+    n_offerte: Mapped[int]
+    prezzo_min: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    prezzo_mediana: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    prezzo_max: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    prezzo_mercato: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+
+    carta: Mapped[Carta] = relationship()
+
+    @property
+    def valore(self) -> Decimal:
+        return self.prezzo_mercato
 
 
 class PrezzoGradata(Base):
@@ -289,6 +335,9 @@ class Utente(Base):
     # Codice casuale del link d'invito personale; si rigenera per far smettere di funzionare
     # i link vecchi. Si crea la prima volta che serve.
     codice_invito: Mapped[str | None] = mapped_column(String(32), unique=True)
+    # Quando e quale versione dei termini e dell'informativa ha accettato (prova del consenso).
+    termini_accettati_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    versione_termini: Mapped[str | None] = mapped_column(String(20))
 
     privacy: Mapped["ImpostazioniPrivacy"] = relationship(
         back_populates="utente", cascade="all, delete-orphan", uselist=False
@@ -497,6 +546,8 @@ class PosizionePortafoglio(Base):
     valuta: Mapped[str] = mapped_column(String(3), default="EUR")
     # Trovata aprendo una bustina invece che comprata: costa zero e il valore è tutto guadagno.
     sbustata: Mapped[bool] = mapped_column(default=False, server_default="false")
+    # La versione foil di una carta che esiste anche normale: si valuta con PrezzoFoil.
+    foil: Mapped[bool] = mapped_column(default=False, server_default="false")
     data_acquisto: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str | None] = mapped_column(Text)
     creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -543,6 +594,7 @@ class DesiderioWishlist(Base):
     """Una carta che l'utente vuole, con il prezzo a cui la comprerebbe.
 
     `lingua` vuota = qualsiasi lingua (vale la più economica); `condizione` vuota = Near Mint.
+    `foil` = vuole la versione foil di una carta che esiste anche normale (Carta.foil_a_parte).
     """
 
     __tablename__ = "wishlist"
@@ -556,6 +608,7 @@ class DesiderioWishlist(Base):
     carta_id: Mapped[int] = mapped_column(ForeignKey("carte.id"))
     lingua: Mapped[str | None] = mapped_column(String(10))
     condizione: Mapped[str | None] = mapped_column(String(10))
+    foil: Mapped[bool] = mapped_column(default=False, server_default="false")
     prezzo_target: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     note: Mapped[str | None] = mapped_column(Text)
     creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -747,6 +800,7 @@ class CartaScambio(Base):
     carta_id: Mapped[int] = mapped_column(ForeignKey("carte.id"))
     lingua: Mapped[str] = mapped_column(String(10))
     condizione: Mapped[str | None] = mapped_column(String(10))
+    foil: Mapped[bool] = mapped_column(default=False, server_default="false")
     quantita: Mapped[int]
     valore_unitario: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
 

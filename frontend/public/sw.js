@@ -1,6 +1,7 @@
 // Service worker del sito.
-// 1. Mostra le notifiche push degli avvisi di prezzo, anche ad app chiusa. Il backend
-//    (app/notifiche/push.py) manda JSON: { titolo, testo, url, tag }.
+// 1. Mostra le notifiche push (scambi, amicizie, avvisi di prezzo), anche ad app chiusa. Il
+//    backend (app/notifiche/push.py) manda JSON: { titolo, testo, url, tag }; il tocco sulla
+//    notifica apre `url` (lo scambio, la carta, gli amici...).
 // 2. Modalità fiera senza rete: tiene una copia della pagina /fiera, del codice del sito e delle
 //    immagini delle carte. Le pagine prima dalla rete (così non si vede mai una versione vecchia
 //    del sito), la copia solo quando la rete non c'è. Il codice compilato e le immagini non cambiano
@@ -150,18 +151,28 @@ self.addEventListener("push", (evento) => {
   );
 });
 
-// Tocco sulla notifica: porta in primo piano una scheda del sito già aperta, o ne apre una.
+// Tocco sulla notifica: apre la pagina giusta. Se il sito è già aperto lo porta in primo piano e
+// ci naviga (la scheda che è già su quella pagina vince), altrimenti apre una finestra nuova.
 self.addEventListener("notificationclick", (evento) => {
   evento.notification.close();
-  const url = new URL(evento.notification.data?.url || "/", self.location.origin).href;
+  const destinazione = new URL(evento.notification.data?.url || "/", self.location.origin);
+  // Solo pagine del sito: un indirizzo esterno nella push non apre niente di strano.
+  const url =
+    destinazione.origin === self.location.origin ? destinazione.href : self.location.origin + "/";
   evento.waitUntil(
     (async () => {
-      const finestre = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      for (const finestra of finestre) {
-        if (new URL(finestra.url).origin === self.location.origin && "focus" in finestra) {
-          await finestra.focus();
-          if ("navigate" in finestra) await finestra.navigate(url);
+      const finestre = (
+        await self.clients.matchAll({ type: "window", includeUncontrolled: true })
+      ).filter((f) => new URL(f.url).origin === self.location.origin);
+      const scelta = finestre.find((f) => f.url === url) ?? finestre[0];
+      if (scelta) {
+        try {
+          const finestra = await scelta.focus();
+          if (finestra.url !== url) await finestra.navigate(url);
           return;
+        } catch {
+          // Una scheda non controllata da questo service worker non si lascia guidare: se ne
+          // apre una nuova.
         }
       }
       await self.clients.openWindow(url);

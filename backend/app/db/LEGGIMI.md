@@ -9,6 +9,7 @@ PostgreSQL, gestito con SQLAlchemy (modelli in [`modelli.py`](modelli.py)) e Ale
 | :--- | :--- |
 | `giochi` | Un gioco (Pokémon, One Piece...). Il `codice` è quello di `giochi.yaml`. |
 | `set_carte` | Un'espansione, per esempio OP-01: Romance Dawn. |
+| `prezzi_foil` | Prezzi della versione foil delle carte che esistono anche normali (Lorcana, `carte.foil_a_parte`). A parte da `prezzi_giornalieri`: la foil può costare anche il triplo. |
 | `carte` | **Una carta in una stampa precisa**: è l'oggetto con scheda, prezzo e grafico. Codice (es. OP01-051), nome, rarità, versione (Alternate Art, Foil Rare...), immagine, ID CardTrader / Cardmarket / TCGplayer. |
 | `prezzi_giornalieri` | Il prezzo di una carta in un giorno, per lingua e condizione (minimo, mediana, massimo e numero di offerte). Una riga al giorno per carta/lingua/condizione/fonte: **è da qui che nasce il grafico**. |
 | `annunci` | Vendite concluse (`venduto`) e annunci attivi (`in_vendita`) di eBay.it e Vinted.it. Per ora vuota. |

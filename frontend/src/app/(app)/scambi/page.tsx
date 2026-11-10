@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ErroreConRiprova,
   IllustrazioneCarte,
@@ -12,9 +12,39 @@ import { TesseraScambio } from "@/components/scambi";
 import { Adesivo, Pannello, Segnaposto } from "@/components/ui";
 import { useScambi } from "@/lib/scambi";
 
+function iscriviAncora(avvisa: () => void) {
+  window.addEventListener("hashchange", avvisa);
+  return () => window.removeEventListener("hashchange", avvisa);
+}
+
+/** "#scambio-12" quando si arriva da una notifica (o dalla campanella). */
+function useAncora(): string {
+  return useSyncExternalStore(
+    iscriviAncora,
+    () => window.location.hash,
+    () => "",
+  );
+}
+
 function Contenuto() {
   const { dati, errore, caricamento, ricarica } = useScambi();
   const [storicoAperto, setStoricoAperto] = useState(false);
+
+  // Gli scambi arrivano dopo il caricamento della pagina, quindi il browser non scorre da solo
+  // fino a quello dell'indirizzo: lo si fa qui, una volta, aprendo lo storico se serve.
+  const ancora = useAncora();
+  const idAncora = /^#scambio-(\d+)$/.exec(ancora)?.[1];
+  const nelloStoricoNascosto =
+    idAncora !== undefined &&
+    (dati?.storico.findIndex((s) => String(s.id) === idAncora) ?? -1) >= 3;
+  const giaPortato = useRef<string | null>(null);
+  useEffect(() => {
+    if (!dati || idAncora === undefined || giaPortato.current === idAncora) return;
+    const elemento = document.getElementById(`scambio-${idAncora}`);
+    if (!elemento) return;
+    giaPortato.current = idAncora;
+    elemento.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [dati, idAncora, storicoAperto, nelloStoricoNascosto]);
 
   if (errore && !dati) return <ErroreConRiprova errore={errore} onRiprova={ricarica} />;
   if (caricamento && !dati) {
@@ -46,7 +76,7 @@ function Contenuto() {
     );
   }
 
-  const storico = storicoAperto ? dati.storico : dati.storico.slice(0, 3);
+  const storico = storicoAperto || nelloStoricoNascosto ? dati.storico : dati.storico.slice(0, 3);
   return (
     <div className="space-y-9">
       <section className="entra" style={ordine(1)}>

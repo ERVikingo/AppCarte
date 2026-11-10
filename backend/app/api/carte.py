@@ -30,7 +30,15 @@ from app.api.schemi import (
     SetRiassunto,
 )
 from app.cache import Cache, get_cache, ricorda
-from app.db.modelli import TIPO_CARTA, Carta, Gioco, PrezzoGiornaliero, PrezzoGradata, SetCarte
+from app.db.modelli import (
+    TIPO_CARTA,
+    Carta,
+    Gioco,
+    PrezzoFoil,
+    PrezzoGiornaliero,
+    PrezzoGradata,
+    SetCarte,
+)
 from app.db.sessione import nuova_sessione
 from app.limite import limite_catalogo
 from app.mercato.vinted import GIOCO_ANNUNCI
@@ -190,7 +198,8 @@ def elenco_giochi(
             .join(Carta, (Carta.set_id == SetCarte.id) & (Carta.tipo == TIPO_CARTA))
             .where(Gioco.attivo.is_(True))
             .group_by(Gioco.id)
-            .order_by(Gioco.codice)
+            # Nell'ordine in cui sono entrati nel catalogo: il primo è quello proposto di default.
+            .order_by(Gioco.id)
         ).all()
         return [GiocoConConteggio(codice=g.codice, nome=g.nome, n_carte=n) for g, n in righe]
 
@@ -399,6 +408,35 @@ def cerca_carte(
     return risposta
 
 
+def _prezzi_foil(db: Session, carta: Carta) -> list[PrezzoRiga]:
+    """I prezzi della versione foil dell'ultimo giorno in cui ci sono."""
+    if not carta.foil_a_parte:
+        return []
+    ultimo = db.scalar(select(func.max(PrezzoFoil.data)).where(PrezzoFoil.carta_id == carta.id))
+    if ultimo is None:
+        return []
+    righe = db.scalars(
+        select(PrezzoFoil)
+        .where(PrezzoFoil.carta_id == carta.id, PrezzoFoil.data == ultimo)
+        .order_by(PrezzoFoil.lingua, PrezzoFoil.n_offerte.desc())
+    )
+    return [
+        PrezzoRiga(
+            data=p.data,
+            lingua=p.lingua,
+            condizione=p.condizione,
+            condizione_originale=p.condizione_originale,
+            fonte=p.fonte,
+            n_offerte=p.n_offerte,
+            minimo=float(p.prezzo_min),
+            mediana=float(p.prezzo_mediana),
+            valore=float(p.valore),
+            massimo=float(p.prezzo_max),
+        )
+        for p in righe
+    ]
+
+
 def _prezzi_gradate(db: Session, carta: Carta) -> list[PrezzoGradataRiga]:
     """I prezzi per società e voto dell'ultimo giorno in cui ci sono, per lingua."""
     ultimo = db.scalar(
@@ -532,6 +570,8 @@ def _scheda_carta(db: Session, carta_id: int) -> CartaDettaglio:
         ],
         storico_nm=storico,
         gradate=_prezzi_gradate(db, carta),
+        foil_a_parte=carta.foil_a_parte,
+        foil=_prezzi_foil(db, carta),
         # Gli annunci Vinted ed eBay si abbinano per codice carta: i sigillati non ne hanno.
         vinted=dettaglio_vinted(db, carta) if con_annunci else None,
         ebay=dettaglio_ebay(db, carta) if con_annunci else None,

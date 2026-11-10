@@ -29,6 +29,7 @@ from app.db.modelli import (
     DesiderioWishlist,
     Gioco,
     PosizionePortafoglio,
+    PrezzoFoil,
     PrezzoGiornaliero,
     SetCarte,
 )
@@ -148,33 +149,35 @@ def riduci_storico(db: Session, codice_gioco: str) -> int:
         .where(Gioco.codice == codice_gioco)
     )
     usate = union(select(PosizionePortafoglio.carta_id), select(DesiderioWishlist.carta_id))
-    altro = aliased(PrezzoGiornaliero)
-    ultimo_della_carta = (
-        select(func.max(altro.data))
-        .where(altro.carta_id == PrezzoGiornaliero.carta_id)
-        .scalar_subquery()
-    )
-    risultato = db.execute(
-        delete(PrezzoGiornaliero)
-        .where(
-            PrezzoGiornaliero.carta_id.in_(carte_del_gioco),
-            PrezzoGiornaliero.data < ultimo_della_carta,
-            not_(
-                and_(
-                    PrezzoGiornaliero.condizione == CONDIZIONE_STORICO,
-                    PrezzoGiornaliero.carta_id.in_(usate),
-                )
-            ),
+    tolte = 0
+    # I prezzi foil pesano come gli altri, e della foil conta lo stesso storico.
+    for modello in (PrezzoGiornaliero, PrezzoFoil):
+        altro = aliased(modello)
+        ultimo_della_carta = (
+            select(func.max(altro.data)).where(altro.carta_id == modello.carta_id).scalar_subquery()
         )
-        .execution_options(synchronize_session=False)
-    )
+        risultato = db.execute(
+            delete(modello)
+            .where(
+                modello.carta_id.in_(carte_del_gioco),
+                modello.data < ultimo_della_carta,
+                not_(
+                    and_(
+                        modello.condizione == CONDIZIONE_STORICO,
+                        modello.carta_id.in_(usate),
+                    )
+                ),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        tolte += risultato.rowcount or 0
     db.commit()
-    return risultato.rowcount or 0
+    return tolte
 
 
 def storico_ridotto_da_ambiente() -> tuple[str, ...]:
     """Giochi con lo storico ridotto: STORICO_RIDOTTO, codici separati da virgola (default
-    pokemon). Vuoto = storico completo per tutti."""
+    pokemon; in produzione anche lorcana). Vuoto = storico completo per tutti."""
     valore = os.environ.get("STORICO_RIDOTTO", "pokemon")
     return tuple(g.strip().lower() for g in valore.split(",") if g.strip())
 

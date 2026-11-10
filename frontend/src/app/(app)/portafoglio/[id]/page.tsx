@@ -127,6 +127,7 @@ function Dettaglio({
             · {etichettaLingua(acquisto.lingua)} ·{" "}
             {acquisto.grading ??
               (eSigillato(acquisto.tipo) ? "nuovo" : (acquisto.condizione ?? "NM?"))}
+            {acquisto.foil && " · Foil"}
           </div>
           <div className="mt-1 truncate text-xs text-tenue">
             {acquisto.ubicazione ?? "Ubicazione non indicata"}

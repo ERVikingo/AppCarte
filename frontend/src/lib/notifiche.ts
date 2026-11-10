@@ -2,7 +2,7 @@
 
 // Notifiche dell'utente (backend/app/api/notifiche.py): la campanella, le preferenze e le push.
 // Le push passano dal service worker (public/sw.js): il browser dà un indirizzo e due chiavi,
-// il backend le salva e ci manda gli avvisi di prezzo anche quando il sito è chiuso.
+// il backend le salva e ci manda gli avvisi (scambi, amicizie, prezzi) anche a sito chiuso.
 
 import { useEffect, useSyncExternalStore } from "react";
 import { useDatiUtente } from "./portafoglio";
@@ -191,13 +191,17 @@ function nomeDispositivo(): string {
 
 export class ErrorePush extends Error {}
 
+async function chiavePush(): Promise<string | null> {
+  const { chiave } = await chiama<{ chiave: string | null }>("/api/notifiche/push/chiave");
+  return chiave;
+}
+
 /** Chiede il permesso, iscrive questo dispositivo e lo registra sul backend. */
 export async function attivaPush(): Promise<void> {
   if (!supportate()) throw new ErrorePush("Questo browser non riceve notifiche push.");
-  const { chiave } = await chiama<{ chiave: string | null }>("/api/notifiche/push/chiave");
-  if (!chiave) {
-    throw new ErrorePush("Le notifiche push non sono ancora configurate sul server.");
-  }
+  // Il permesso si chiede subito, prima di ogni richiesta in rete: Safari (iPhone) mostra la
+  // domanda solo se arriva dritta dal tocco sul bottone. Chi chiama controlla prima che il
+  // server abbia le push attive (push_disponibili).
   const permesso = await Notification.requestPermission();
   if (permesso !== "granted") {
     throw new ErrorePush(
@@ -205,6 +209,10 @@ export async function attivaPush(): Promise<void> {
         ? "Hai bloccato le notifiche: riattivale dalle impostazioni del browser per questo sito."
         : "Serve il permesso per le notifiche.",
     );
+  }
+  const chiave = await chiavePush();
+  if (!chiave) {
+    throw new ErrorePush("Le notifiche push non sono ancora configurate sul server.");
   }
   const registrazione = (await registraServiceWorker()) ?? (await navigator.serviceWorker.ready);
   await navigator.serviceWorker.ready;
@@ -235,6 +243,19 @@ export async function attivaPush(): Promise<void> {
   nuovoGiro();
 }
 
+/**
+ * All'apertura dell'app: se questo dispositivo ha già il permesso e un'iscrizione, la ridà al
+ * backend (che può averla tolta, per esempio dopo un cambio di chiave del server o un altro
+ * account sullo stesso telefono) e la rifà se è stata fatta con una chiave vecchia. Non chiede
+ * niente all'utente.
+ */
+export async function sincronizzaPush(): Promise<void> {
+  if (!supportate() || Notification.permission !== "granted") return;
+  const registrazione = await navigator.serviceWorker.getRegistration("/");
+  if (!(await registrazione?.pushManager.getSubscription())) return;
+  await attivaPush();
+}
+
 /** Toglie questo dispositivo: niente più push qui (gli altri dispositivi restano). */
 export async function disattivaPush(): Promise<void> {
   if (!supportate()) return;
@@ -247,6 +268,57 @@ export async function disattivaPush(): Promise<void> {
   }).catch(() => null);
   await iscrizione.unsubscribe();
   nuovoGiro();
+}
+
+// --- Invito alle push al primo avvio ---
+
+/**
+ * Cosa ha risposto l'utente all'invito, su questo dispositivo (localStorage):
+ * - si / no: non si chiede più (le push restano attivabili dal profilo)
+ * - ios: era su iPhone in Safari e gli abbiamo spiegato come installare l'app; quando la apre
+ *   dalla schermata Home gli si chiede delle push
+ */
+export type RispostaInvito = "si" | "no" | "ios";
+
+/** Cosa mostrare: la domanda sulle push, le istruzioni per installare su iPhone o niente. */
+export type InvitoPush = "push" | "installa" | null;
+
+const chiaveInvito = (utenteId: number) => `invito-push:${utenteId}`;
+
+function rispostaInvito(utenteId: number): RispostaInvito | null {
+  try {
+    const valore = localStorage.getItem(chiaveInvito(utenteId));
+    return valore === "si" || valore === "no" || valore === "ios" ? valore : null;
+  } catch {
+    return null;
+  }
+}
+
+export function salvaRispostaInvito(utenteId: number, risposta: RispostaInvito): void {
+  try {
+    localStorage.setItem(chiaveInvito(utenteId), risposta);
+  } catch {
+    // Senza localStorage l'invito potrà ricomparire alla prossima visita: pazienza.
+  }
+}
+
+/**
+ * Se a questo utente, su questo dispositivo, va chiesto delle push. Una volta sola: dopo un sì o
+ * un no non si chiede più. Niente invito se le push sono già attive, bloccate dal browser,
+ * impossibili qui o spente sul server.
+ */
+export async function invitoDaMostrare(utenteId: number): Promise<InvitoPush> {
+  const risposta = rispostaInvito(utenteId);
+  if (risposta === "si" || risposta === "no") return null;
+  const stato = await statoPush();
+  const invito: InvitoPush =
+    stato === "spente"
+      ? "push"
+      : stato === "da-installare" && risposta !== "ios"
+        ? "installa"
+        : null;
+  if (invito === null) return null;
+  return (await chiavePush()) ? invito : null;
 }
 
 /** "2 ore fa", "ieri", "12 ott". */

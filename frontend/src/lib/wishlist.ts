@@ -20,6 +20,9 @@ export type Desiderio = {
   gioco: string;
   lingua: string | null; // null = qualsiasi
   condizione: string | null; // null = Near Mint
+  foil: boolean;
+  /** La carta esiste sia normale sia foil. */
+  foil_a_parte: boolean;
   prezzo_target: Importo | null;
   note: string | null;
   creato_il: string | null;
@@ -37,6 +40,7 @@ export type DatiDesiderio = {
   carta_id: number;
   lingua: string | null;
   condizione: string | null;
+  foil: boolean;
   prezzo_target: string | null;
   note: string | null;
 };

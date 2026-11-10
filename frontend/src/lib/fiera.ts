@@ -19,6 +19,8 @@ export type CartaFiera = {
   versione: string | null;
   lingua: string | null; // null = qualsiasi (solo nei cercati)
   condizione: string;
+  /** La versione foil: il prezzo è quello della foil. */
+  foil?: boolean;
   /** "carta", oppure bustina, box, case, tin, mazzo. */
   tipo?: string;
   prezzo: Importo | null;

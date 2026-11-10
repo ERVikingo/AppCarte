@@ -96,6 +96,8 @@ class CartaDettaglio(BaseModel):
     prezzi: list[PrezzoRiga]  # ultimo aggiornamento, tutte le lingue e condizioni
     storico_nm: list[PuntoStorico]  # un punto al giorno per lingua, solo Near Mint
     gradate: list[PrezzoGradataRiga] = []  # prezzi per società e voto, vuoto per sigillati
+    foil_a_parte: bool = False  # esiste sia normale sia foil, con prezzi diversi (Lorcana)
+    foil: list[PrezzoRiga] = []  # prezzi della versione foil, ultimo aggiornamento
     vinted: "DettaglioVinted | None" = None
     ebay: "DettaglioVinted | None" = (
         None  # annunci attivi di eBay.it (prezzi richiesti, non venduti)

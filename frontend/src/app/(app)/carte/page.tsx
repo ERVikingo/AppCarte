@@ -8,6 +8,7 @@ import {
   IconaCerca,
   IconaChiudi,
   IconaFiltri,
+  IconaLorcana,
   IconaOnePiece,
   IconaOrdina,
   IconaPokemon,
@@ -38,6 +39,7 @@ type IconaGioco = (p: { className?: string }) => ReactNode;
 const PER_GIOCO: Record<string, { esempio: string; annunci: boolean; icona: IconaGioco }> = {
   onepiece: { esempio: "Luffy, OP01-051", annunci: true, icona: IconaOnePiece },
   pokemon: { esempio: "Charizard, Pikachu", annunci: false, icona: IconaPokemon },
+  lorcana: { esempio: "Elsa, Stitch", annunci: false, icona: IconaLorcana },
 };
 const GIOCO_SCONOSCIUTO = { esempio: "nome o codice", annunci: false, icona: IconaCarte };
 
@@ -356,6 +358,7 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
             )}
             {gioco === "pokemon" &&
               " Senza reverse holo e prime edizioni, che costano un'altra cifra."}
+            {gioco === "lorcana" && " Senza le foil, che costano un'altra cifra."}
           </p>
         </div>
         <SchedeGiochi giochi={giochi.dati ?? []} gioco={gioco} q={q} />

@@ -32,6 +32,8 @@ giochi:
 
   - codice: lorcana
     nome: Disney Lorcana
-    attivo: false
+    attivo: true
     alias: [lorcana, disney lorcana]
     finiture: [normale, foil]
+    # Niente portoghese né coreano: sono le lingue di CardTrader per Lorcana.
+    lingue: [en, it, fr, de, es, ja, zh]
