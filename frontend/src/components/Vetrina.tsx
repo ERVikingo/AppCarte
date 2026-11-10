@@ -5,7 +5,7 @@
 // portarla al centro, clic su quella centrale per aprirne la scheda.
 
 import Link from "next/link";
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { type CartaInLista, type ListaCarte, etichettaLingua, immagine } from "@/lib/api";
 import { useSoldi } from "@/lib/preferenze";
 import { useDati } from "@/lib/useDati";
@@ -33,6 +33,9 @@ export function Vetrina({ carte }: { carte: CartaInLista[] }) {
     const timer = setInterval(() => setAttivo((a) => (a + 1) % n), INTERVALLO);
     return () => clearInterval(timer);
   }, [inPausa, n]);
+
+  // Sul telefono si sfoglia strisciando il dito di lato (in verticale la pagina scorre).
+  const inizioTocco = useRef<{ x: number; y: number } | null>(null);
 
   if (n === 0) return null;
   const carta = carte[attivo];
@@ -68,7 +71,7 @@ export function Vetrina({ carte }: { carte: CartaInLista[] }) {
             <div className="cifre titolo mt-1 text-5xl text-brand-testo">{soldi(prezzi[0][1])}</div>
           </div>
         )}
-        <div className="mt-6 flex items-center gap-2">
+        <div className="mt-6 flex flex-wrap items-center gap-2">
           <Link
             href={`/carta/${carta.id}`}
             className="inline-flex items-center gap-2 rounded-full border-2 border-ombra bg-brand px-5 py-2.5 text-sm font-bold text-su-brand shadow-[3px_3px_0_0_var(--ombra)] transition hover:-translate-y-px"
@@ -92,7 +95,7 @@ export function Vetrina({ carte }: { carte: CartaInLista[] }) {
             <IconaFreccia className="h-4 w-4" />
           </button>
         </div>
-        <div className="mt-5 flex gap-1.5" role="tablist" aria-label="Carte in vetrina">
+        <div className="mt-3 flex gap-1.5" role="tablist" aria-label="Carte in vetrina">
           {carte.map((c, i) => (
             <button
               key={c.id}
@@ -102,16 +105,41 @@ export function Vetrina({ carte }: { carte: CartaInLista[] }) {
               aria-label={c.nome}
               onClick={() => setAttivo(i)}
               className={classi(
-                "h-1.5 rounded-full transition-all duration-300",
-                i === attivo ? "w-8 bg-brand" : "w-3 bg-superficie-3 hover:bg-spento",
+                // Il trattino è sottile, ma l'area da toccare gli sta larga attorno.
+                "group/tacca flex h-6 items-center transition-all duration-300",
+                i === attivo ? "w-8" : "w-3",
               )}
-            />
+            >
+              <span
+                className={classi(
+                  "h-1.5 w-full rounded-full transition-colors",
+                  i === attivo ? "bg-brand" : "bg-superficie-3 group-hover/tacca:bg-spento",
+                )}
+              />
+            </button>
           ))}
         </div>
       </div>
 
       {/* Il palco 3D. */}
-      <div className="quadretti relative order-1 h-80 overflow-hidden rounded-[1.75rem] [perspective:1100px] sm:h-96 lg:order-2">
+      <div
+        className="quadretti relative order-1 h-80 touch-pan-y overflow-hidden rounded-[1.75rem] [perspective:1100px] sm:h-96 lg:order-2"
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          inizioTocco.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchEnd={(e) => {
+          const da = inizioTocco.current;
+          inizioTocco.current = null;
+          if (!da) return;
+          const t = e.changedTouches[0];
+          const dx = t.clientX - da.x;
+          // Conta solo un gesto deciso e più orizzontale che verticale.
+          if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(t.clientY - da.y) * 1.5) {
+            vai(dx < 0 ? 1 : -1);
+          }
+        }}
+      >
         {carta.immagine_url && (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -180,7 +208,7 @@ export function PannelloVetrina({ ordine = 12 }: { ordine?: number }) {
   return (
     <Pannello
       titolo="In vetrina · Secret Rare"
-      className="entra sm:col-span-2 lg:col-span-4"
+      className="entra col-span-full"
       style={{ "--ordine": ordine } as CSSProperties}
       azione={
         <Link

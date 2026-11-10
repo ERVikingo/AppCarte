@@ -119,25 +119,41 @@ function NavLaterale({ percorso }: { percorso: string }) {
 /** Barra in basso (telefono): Home, Cerca, Portafoglio. */
 function NavMobile({ percorso }: { percorso: string }) {
   return (
-    <nav className="fixed inset-x-3 bottom-3 z-30 flex justify-around rounded-2xl border border-linea bg-superficie p-1.5 lg:hidden">
-      {VOCI.filter((v) => !v.presto && !v.soloPc).map((v) => {
-        const Ico = v.icona;
-        const acceso = attiva(percorso, v.href);
-        return (
-          <Link
-            key={v.href}
-            href={v.href}
-            className={classi(
-              "flex flex-1 flex-col items-center gap-0.5 rounded-xl py-2 text-[11px] font-medium",
-              acceso ? "bg-brand font-bold text-su-brand" : "text-tenue",
-            )}
-          >
-            <Ico />
-            {v.breve ?? v.testo}
-          </Link>
-        );
-      })}
-    </nav>
+    <>
+      {/* Sfuma la pagina che scorre dietro la barra, invece di lasciarla spuntare ai lati. */}
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-10 h-[calc(6.5rem+env(safe-area-inset-bottom))] bg-gradient-to-t from-fondo from-25% to-transparent lg:hidden"
+      />
+      {/* Sta sopra la barra della Home dell'iPhone (env(safe-area-inset-bottom)), mai sotto. */}
+      <nav
+        aria-label="Sezioni"
+        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 flex justify-around gap-0.5 rounded-2xl border border-linea bg-superficie p-1.5 shadow-[0_10px_30px_-8px_rgb(0_0_0/0.55)] lg:hidden"
+      >
+        {VOCI.filter((v) => !v.presto && !v.soloPc).map((v) => {
+          const Ico = v.icona;
+          const acceso = attiva(percorso, v.href);
+          return (
+            <Link
+              key={v.href}
+              href={v.href}
+              aria-current={acceso ? "page" : undefined}
+              // Toccando la sezione in cui sei già, la pagina torna in cima (come nelle app).
+              onClick={() => {
+                if (percorso === v.href) window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              className={classi(
+                "flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl py-2 text-[11px] font-medium transition-colors",
+                acceso ? "bg-brand font-bold text-su-brand" : "text-tenue",
+              )}
+            >
+              <Ico />
+              {v.breve ?? v.testo}
+            </Link>
+          );
+        })}
+      </nav>
+    </>
   );
 }
 
@@ -212,7 +228,7 @@ function ServiceWorker() {
 
 export function Guscio({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-full">
+    <div className="flex min-h-dvh">
       <ControlloPrimoAvvio />
       <ServiceWorker />
       <InvitoNotifiche />
@@ -226,7 +242,8 @@ export function Guscio({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-linea bg-fondo px-4 py-3 lg:px-8">
+        {/* Installata su iPhone la pagina arriva sotto l'orologio: la testata gli lascia posto. */}
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-linea bg-fondo pb-3 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] lg:px-8">
           <div className="lg:hidden">
             <Logo />
           </div>
@@ -238,7 +255,9 @@ export function Guscio({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <div className="flex-1 px-4 pb-28 pt-6 lg:px-8 lg:pb-10">{children}</div>
+        <div className="flex-1 pb-[calc(7rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-6 lg:px-8 lg:pb-10">
+          {children}
+        </div>
       </div>
 
       <Suspense fallback={<NavMobile percorso="" />}>

@@ -84,7 +84,7 @@ export default function PaginaBenvenuto() {
 
   if (fase !== "utente" || !utente) {
     return (
-      <main className="flex min-h-screen items-center justify-center p-6">
+      <main className="flex min-h-dvh items-center justify-center p-6">
         <Segnaposto className="h-96 w-full max-w-md" />
       </main>
     );

@@ -106,6 +106,9 @@ function ModuloRegistrazione() {
           type="email"
           autoComplete="email"
           inputMode="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           placeholder="tu@esempio.it"
           errore={errori.email}
         />
@@ -142,7 +145,7 @@ function ModuloRegistrazione() {
             type="checkbox"
             name="consenso"
             value="si"
-            className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand)]"
+            className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--brand)]"
           />
           <span>
             Ho almeno 14 anni e accetto i{" "}

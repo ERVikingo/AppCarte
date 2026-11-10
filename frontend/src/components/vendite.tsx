@@ -5,7 +5,7 @@
 // la stessa regola: ricavo - spese - costo delle copie vendute (con la loro quota di spese d'acquisto).
 
 import Link from "next/link";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { ErroreAccesso } from "@/lib/sessione";
 import {
   type DatiVendita,
@@ -21,7 +21,7 @@ import {
 import { useSoldi } from "@/lib/preferenze";
 import { ImmagineArticolo } from "./articolo";
 import { Specifiche, useSoldiConSegno } from "./portafoglio";
-import { Avviso, Bottone, Campo, classi } from "./ui";
+import { Avviso, Bottone, Campo, Finestra, classi } from "./ui";
 
 /** "4,50" o "4.5" -> "4.50"; null se non è un importo valido (al massimo due decimali). */
 function leggiImporto(testo: string): string | null {
@@ -68,12 +68,6 @@ export function ModuloVendita({
   const [errore, setErrore] = useState<string | null>(null);
   const [inCorso, setInCorso] = useState(false);
 
-  useEffect(() => {
-    const tasto = (e: KeyboardEvent) => e.key === "Escape" && onChiudi();
-    document.addEventListener("keydown", tasto);
-    return () => document.removeEventListener("keydown", tasto);
-  }, [onChiudi]);
-
   const prezzoValido = leggiImporto(prezzo);
   const speseValide = leggiImporto(spese);
   // Costo di una copia: quello pagato più la sua quota delle spese d'acquisto.
@@ -116,16 +110,13 @@ export function ModuloVendita({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm sm:items-center"
-      onPointerDown={(e) => e.target === e.currentTarget && onChiudi()}
-    >
+    <Finestra onChiudi={onChiudi}>
       <form
         onSubmit={salva}
         role="dialog"
         aria-modal="true"
         aria-label={`Registra una vendita di ${acquisto.nome}`}
-        className="animate-pop max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-[1.75rem] border border-linea bg-superficie p-5 shadow-2xl"
+        className="animate-pop max-h-full w-full max-w-md space-y-4 overflow-y-auto rounded-[1.75rem] border border-linea bg-superficie p-5 shadow-2xl"
       >
         <div>
           <h2 className="titolo text-3xl uppercase">Hai venduto?</h2>
@@ -141,7 +132,7 @@ export function ModuloVendita({
                 aria-label="Una copia in meno"
                 disabled={quantita <= 1}
                 onClick={() => setQuantita((q) => Math.max(1, q - 1))}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-superficie-3 text-lg font-bold transition hover:bg-linea disabled:opacity-40"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-superficie-3 text-lg font-bold transition hover:bg-linea disabled:opacity-40 pointer-coarse:h-10 pointer-coarse:w-10"
               >
                 −
               </button>
@@ -153,7 +144,7 @@ export function ModuloVendita({
                 aria-label="Una copia in più"
                 disabled={quantita >= rimaste}
                 onClick={() => setQuantita((q) => Math.min(rimaste, q + 1))}
-                className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-ombra bg-brand text-lg font-bold text-su-brand transition hover:-translate-y-px disabled:opacity-40"
+                className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-ombra bg-brand text-lg font-bold text-su-brand transition hover:-translate-y-px disabled:opacity-40 pointer-coarse:h-10 pointer-coarse:w-10"
               >
                 +
               </button>
@@ -227,7 +218,7 @@ export function ModuloVendita({
                 aria-pressed={piattaforma === p.codice}
                 onClick={() => setPiattaforma(p.codice)}
                 className={classi(
-                  "rounded-full border-2 px-3.5 py-1.5 text-xs font-bold transition",
+                  "rounded-full border-2 px-3.5 py-1.5 text-xs font-bold transition pointer-coarse:px-4 pointer-coarse:py-2.5",
                   piattaforma === p.codice
                     ? "-rotate-2 border-brand bg-brand text-su-brand"
                     : "border-linea text-tenue hover:border-tenue hover:text-testo",
@@ -271,7 +262,7 @@ export function ModuloVendita({
           </Bottone>
         </div>
       </form>
-    </div>
+    </Finestra>
   );
 }
 
@@ -340,7 +331,7 @@ export function RigaVendita({
             type="button"
             onClick={onAnnulla}
             disabled={occupata}
-            className="mt-1 text-[11px] font-semibold text-tenue underline-offset-4 hover:text-giu hover:underline disabled:opacity-40"
+            className="-mb-1.5 -mr-2 mt-0.5 px-2 py-1.5 text-[11px] font-semibold text-tenue underline underline-offset-4 hover:text-giu disabled:opacity-40"
           >
             annulla
           </button>

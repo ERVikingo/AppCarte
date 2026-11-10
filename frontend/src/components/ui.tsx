@@ -7,8 +7,10 @@ import {
   type CSSProperties,
   type ReactNode,
   useEffect,
+  useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { senzaRimando } from "@/lib/api";
 
 /** Unisce classi CSS saltando quelle vuote. */
@@ -51,7 +53,7 @@ export function Pannello({
   return (
     <section className={classi("rounded-pannello p-5", STILI_TONO[tono], className)} style={style}>
       {(titolo || azione) && (
-        <header className="mb-4 flex items-center justify-between gap-3">
+        <header className="mb-4 flex items-center justify-between gap-3 [&>:not(h2)]:shrink-0 [&>a]:whitespace-nowrap">
           {titolo && (
             <h2
               className={classi(
@@ -121,6 +123,56 @@ export function Selettore({ className, ...resto }: ComponentProps<"select">) {
   );
 }
 
+/**
+ * Lo sfondo scuro di una finestra (modulo, scelta, carta a tutto schermo): su telefono la finestra
+ * sale dal basso, su PC sta al centro. Si chiude con Esc o toccando fuori; finché è aperta la
+ * pagina sotto non scorre.
+ * Sta nel <body>: dentro un riquadro inclinato, spostato o animato il "fixed" non coprirebbe la
+ * pagina ma solo quel riquadro.
+ */
+export function Finestra({
+  onChiudi,
+  className,
+  children,
+}: {
+  onChiudi: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  // onChiudi cambia a ogni disegno di chi la usa: qui serve solo l'ultima.
+  const chiudi = useRef(onChiudi);
+  useEffect(() => {
+    chiudi.current = onChiudi;
+  });
+  useEffect(() => {
+    const tasto = (e: KeyboardEvent) => e.key === "Escape" && chiudi.current();
+    document.addEventListener("keydown", tasto);
+    // Pagina ferma sotto la finestra; su PC si compensa la barra di scorrimento che sparisce.
+    const html = document.documentElement;
+    const prima = { scorrimento: html.style.overflow, margine: html.style.paddingRight };
+    const barra = window.innerWidth - html.clientWidth;
+    html.style.overflow = "hidden";
+    if (barra > 0) html.style.paddingRight = `${barra}px`;
+    return () => {
+      document.removeEventListener("keydown", tasto);
+      html.style.overflow = prima.scorrimento;
+      html.style.paddingRight = prima.margine;
+    };
+  }, []);
+  return createPortal(
+    <div
+      className={classi(
+        "fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-black/60 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-sm sm:items-center",
+        className,
+      )}
+      onPointerDown={(e) => e.target === e.currentTarget && onChiudi()}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
 /** Pillola che si accende e si spegne (filtri). */
 export function Filtro({
   attivo,
@@ -137,7 +189,7 @@ export function Filtro({
       aria-pressed={attivo}
       onClick={() => onCambio(!attivo)}
       className={classi(
-        "rounded-full border-2 px-3.5 py-1.5 text-xs font-bold transition",
+        "rounded-full border-2 px-3.5 py-1.5 text-xs font-bold transition pointer-coarse:px-4 pointer-coarse:py-2.5",
         attivo
           ? "border-brand bg-brand text-su-brand"
           : "border-linea text-tenue hover:border-tenue hover:text-testo",
@@ -429,7 +481,8 @@ export function Kpi({
   return (
     <div
       className={classi(
-        "relative flex h-full flex-col justify-between gap-6 rounded-pannello p-5 transition duration-300 hover:-translate-y-1",
+        // @container: il numero si regola sulla larghezza del riquadro, non dello schermo.
+        "@container relative flex h-full flex-col justify-between gap-6 rounded-pannello p-4 transition duration-300 hover:-translate-y-1 sm:p-5",
         STILI_TONO[tono],
       )}
     >
@@ -443,7 +496,8 @@ export function Kpi({
         {etichetta}
       </div>
       <div>
-        <div className="cifre titolo text-[clamp(2rem,2.6vw,2.6rem)]">
+        {/* Su telefono due riquadri stanno affiancati: lì il numero si stringe e non va a capo. */}
+        <div className="cifre titolo whitespace-nowrap text-[clamp(1.5rem,17cqw,2.6rem)]">
           {typeof valore === "number" && formatta ? (
             <Contatore valore={valore} formatta={formatta} />
           ) : (

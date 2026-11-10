@@ -72,7 +72,7 @@ export function Campanella() {
       {aperto && (
         <div
           role="menu"
-          className="animate-apri fixed inset-x-3 top-16 z-40 overflow-hidden rounded-pannello border border-linea bg-superficie shadow-2xl shadow-black/40 sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:w-96 sm:origin-top-right"
+          className="animate-apri fixed inset-x-3 top-[calc(4rem+env(safe-area-inset-top))] z-40 overflow-hidden rounded-pannello border border-linea bg-superficie shadow-2xl shadow-black/40 sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:w-96 sm:origin-top-right"
         >
           <div className="flex items-center justify-between px-4 pb-2 pt-4">
             <div className="titolo text-2xl uppercase">Notifiche</div>
@@ -101,7 +101,7 @@ export function Campanella() {
               </Link>
             </div>
           ) : (
-            <ul className="max-h-[min(28rem,70vh)] overflow-y-auto px-2 pb-2">
+            <ul className="max-h-[min(28rem,60dvh)] overflow-y-auto overscroll-contain px-2 pb-2">
               {dati.notifiche.map((n) => {
                 const contenuto = (
                   <>

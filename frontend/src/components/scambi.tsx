@@ -6,7 +6,6 @@
 
 import Link from "next/link";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
 import { FotoPersona } from "@/components/amici";
 import { etichettaLingua, immagine } from "@/lib/api";
 import type { Doppione } from "@/lib/fiera";
@@ -26,7 +25,7 @@ import {
   useScambiPossibili,
 } from "@/lib/scambi";
 import { ErroreAccesso, chiama } from "@/lib/sessione";
-import { Adesivo, Avviso, Etichetta, ImmagineCarta, Segnaposto, classi } from "./ui";
+import { Adesivo, Avviso, Etichetta, Finestra, ImmagineCarta, Segnaposto, classi } from "./ui";
 
 const messaggio = (e: unknown) =>
   e instanceof ErroreAccesso ? e.message : "Non ci sono riuscito, riprova.";
@@ -93,7 +92,7 @@ function Passo({
   etichetta: string;
 }) {
   const bottone =
-    "flex h-8 w-8 items-center justify-center rounded-full border-2 border-ombra text-base font-black transition disabled:opacity-30";
+    "flex h-8 w-8 items-center justify-center rounded-full border-2 border-ombra text-base font-black transition disabled:opacity-30 pointer-coarse:h-10 pointer-coarse:w-10";
   return (
     <div className="flex shrink-0 items-center gap-1.5" role="group" aria-label={etichetta}>
       <button
@@ -148,7 +147,7 @@ function ElencoScelta({
           className="mb-2 w-full rounded-full border border-linea bg-superficie-2 px-4 py-2 text-sm outline-none focus:border-brand"
         />
       )}
-      <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+      <ul className="max-h-72 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
         {filtrate.map((v) => {
           const n = scelte[v.chiave] ?? 0;
           return (
@@ -242,12 +241,6 @@ export function EditorScambio({
   const [inCorso, setInCorso] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
   const [lato, setLato] = useState<"do" | "ricevo">("ricevo");
-
-  useEffect(() => {
-    const tasto = (e: KeyboardEvent) => e.key === "Escape" && onChiudi();
-    document.addEventListener("keydown", tasto);
-    return () => document.removeEventListener("keydown", tasto);
-  }, [onChiudi]);
 
   // Le carte di chi, con le copie disponibili e il prezzo di oggi.
   const disponibiliMie = useMemo(() => {
@@ -388,16 +381,13 @@ export function EditorScambio({
   const nRicevo = Object.values(scelteRicevo).reduce((a, b) => a + b, 0);
   const vuota = nDo + nRicevo === 0;
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm sm:items-center"
-      onPointerDown={(e) => e.target === e.currentTarget && onChiudi()}
-    >
+  return (
+    <Finestra onChiudi={onChiudi}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="titolo-scambio"
-        className="animate-apri flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-pannello border border-linea bg-superficie shadow-2xl"
+        className="animate-apri flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-pannello border border-linea bg-superficie shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3 border-b border-linea p-5">
           <div>
@@ -412,13 +402,13 @@ export function EditorScambio({
             type="button"
             onClick={onChiudi}
             aria-label="Chiudi"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-linea text-tenue hover:text-testo"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-linea text-tenue hover:text-testo"
           >
             ✕
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-5">
           <div className="grid grid-cols-2 gap-1 rounded-full bg-superficie-2 p-1">
             {(
               [
@@ -581,10 +571,7 @@ export function EditorScambio({
           </button>
         </div>
       </div>
-    </div>,
-    // Nel body: dentro un riquadro inclinato o animato il "fixed" non coprirebbe la pagina
-    // (e la barra in basso del telefono finirebbe sopra il pulsante).
-    document.body,
+    </Finestra>
   );
 }
 

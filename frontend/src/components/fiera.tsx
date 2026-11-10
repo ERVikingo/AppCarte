@@ -20,7 +20,7 @@ import { useSoldi } from "@/lib/preferenze";
 import { ErroreAccesso } from "@/lib/sessione";
 import { ImmagineArticolo } from "./articolo";
 import { IconaCerca } from "./icone";
-import { Avviso, Etichetta, TagCondizione, TagLingua, classi } from "./ui";
+import { Avviso, Etichetta, Finestra, TagCondizione, TagLingua, classi } from "./ui";
 
 function normalizza(testo: string): string {
   return testo
@@ -38,45 +38,41 @@ function corrisponde(carta: CartaFiera, cerca: string): boolean {
 /** La carta a tutto schermo: in fiera si gira il telefono verso l'altro collezionista. */
 function ZoomCarta({ carta, onChiudi }: { carta: CartaFiera; onChiudi: () => void }) {
   const soldi = useSoldi();
-  useEffect(() => {
-    const tasto = (e: KeyboardEvent) => e.key === "Escape" && onChiudi();
-    document.addEventListener("keydown", tasto);
-    return () => document.removeEventListener("keydown", tasto);
-  }, [onChiudi]);
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={carta.nome}
-      onClick={onChiudi}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-5 bg-black/85 p-6 backdrop-blur-sm"
-    >
-      <ImmagineArticolo
-        // La stessa misura della lista: è già nella copia offline (la "grande" senza rete no).
-        tipo={carta.tipo ?? "carta"}
-        grading={(carta as Doppione).grading ?? null}
-        src={carta.immagine_url}
-        alt={carta.nome}
-        nome={carta.nome}
-        codice={carta.codice}
-        className={classi(
-          "animate-pop w-full shadow-2xl",
-          (carta as Doppione).grading ? "max-w-[min(15rem,34vh)]" : "max-w-[min(22rem,60vh)]",
-        )}
-      />
-      <div className="text-center text-white">
-        <div className="titolo text-3xl uppercase">{carta.nome}</div>
-        <div className="mt-1 font-mono text-xs opacity-70">
-          {carta.codice} · {etichettaLingua(carta.lingua_prezzo ?? carta.lingua)} ·{" "}
-          {carta.condizione}
-          {carta.foil && " · Foil"}
+    <Finestra onChiudi={onChiudi} className="bg-black/85">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={carta.nome}
+        onClick={onChiudi}
+        className="flex h-full w-full flex-col items-center justify-center gap-5 px-3"
+      >
+        <ImmagineArticolo
+          // La stessa misura della lista: è già nella copia offline (la "grande" senza rete no).
+          tipo={carta.tipo ?? "carta"}
+          grading={(carta as Doppione).grading ?? null}
+          src={carta.immagine_url}
+          alt={carta.nome}
+          nome={carta.nome}
+          codice={carta.codice}
+          className={classi(
+            "animate-pop w-full shadow-2xl",
+            (carta as Doppione).grading ? "max-w-[min(15rem,34vh)]" : "max-w-[min(22rem,60vh)]",
+          )}
+        />
+        <div className="text-center text-white">
+          <div className="titolo text-3xl uppercase">{carta.nome}</div>
+          <div className="mt-1 font-mono text-xs opacity-70">
+            {carta.codice} · {etichettaLingua(carta.lingua_prezzo ?? carta.lingua)} ·{" "}
+            {carta.condizione}
+          </div>
+          {carta.prezzo !== null && (
+            <div className="titolo mt-2 text-4xl text-brand">{soldi(numero(carta.prezzo))}</div>
+          )}
+          <div className="mt-3 text-[11px] opacity-60">Tocca per chiudere</div>
         </div>
-        {carta.prezzo !== null && (
-          <div className="titolo mt-2 text-4xl text-brand">{soldi(numero(carta.prezzo))}</div>
-        )}
-        <div className="mt-3 text-[11px] opacity-60">Tocca per chiudere</div>
       </div>
-    </div>
+    </Finestra>
   );
 }
 
@@ -129,7 +125,7 @@ function RigaCarta({
         </div>
       </div>
       <div className="shrink-0 text-right">
-        <div className="titolo text-2xl leading-none">
+        <div className="titolo whitespace-nowrap text-2xl leading-none">
           {carta.prezzo !== null ? soldi(numero(carta.prezzo)) : "—"}
         </div>
         {dettaglio}
@@ -282,7 +278,7 @@ export function CodiceQr({
   }, [testo]);
   return (
     <div
-      className="aspect-square w-44 shrink-0 rotate-2 rounded-2xl border-2 border-ombra bg-white p-2 shadow-[4px_4px_0_0_var(--ombra)] [&_svg]:h-full [&_svg]:w-full"
+      className="aspect-square w-44 shrink-0 rotate-2 rounded-2xl border-2 border-ombra bg-white p-2 shadow-[4px_4px_0_0_var(--ombra)] max-sm:mx-auto max-sm:w-52 [&_svg]:h-full [&_svg]:w-full"
       // SVG generato qui da qrcode a partire dal nostro link: niente contenuto esterno.
       dangerouslySetInnerHTML={svg ? { __html: svg } : undefined}
       aria-label={descrizione}
@@ -381,7 +377,7 @@ export function CondividiFiera({
                 type="button"
                 disabled={inCorso || offline}
                 onClick={() => esegui(togliCondivisione)}
-                className="px-2 text-sm font-semibold underline-offset-4 hover:underline disabled:text-spento"
+                className="px-2 py-2 text-sm font-semibold underline underline-offset-4 disabled:text-spento"
               >
                 Spegni
               </button>

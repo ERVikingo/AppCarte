@@ -68,6 +68,11 @@ const scuroDiSistema = () =>
 function applicaTema(tema: Tema) {
   const effettivo = tema === "system" ? (scuroDiSistema() ? "dark" : "light") : tema;
   document.documentElement.dataset.theme = effettivo;
+  // Sul telefono la barra del browser (e quella di stato dell'app installata) prende il colore
+  // dello sfondo: gli stessi valori di --fondo in globals.css.
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", effettivo === "light" ? "#efece4" : "#0a0a0b");
 }
 
 function carica() {
@@ -83,6 +88,8 @@ function carica() {
   window
     .matchMedia("(prefers-color-scheme: dark)")
     .addEventListener("change", () => stato.tema === "system" && applicaTema("system"));
+  // Il tema su <html> c'è già (script in layout.tsx): qui si allinea la barra del browser.
+  applicaTema(stato.tema);
   if (stato.valuta !== "EUR") chiediCambi();
 }
 

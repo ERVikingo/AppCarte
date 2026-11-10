@@ -4,7 +4,7 @@ import { MarchioLogo } from "@/components/Logo";
 // Indirizzo che non esiste (o carta cancellata): una pagina sola, senza la barra dell'app.
 export default function NonTrovata() {
   return (
-    <main className="quadretti flex min-h-screen flex-col items-center justify-center gap-6 px-6 text-center">
+    <main className="quadretti flex min-h-dvh flex-col items-center justify-center gap-6 px-6 text-center">
       <MarchioLogo className="h-20 w-16 -rotate-12" />
       <span className="font-pennarello text-xl text-rosa">carta persa!</span>
       <h1 className="titolo text-8xl uppercase sm:text-9xl">404</h1>

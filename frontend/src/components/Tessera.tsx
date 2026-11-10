@@ -39,12 +39,12 @@ export function Tessera({
       }}
       onPointerLeave={() => clearTimeout(timer.current)}
     >
-      <div className="quadretti flex items-center justify-center bg-superficie-2 px-6 pb-5 pt-6">
+      <div className="quadretti flex items-center justify-center bg-superficie-2 px-4 pb-4 pt-5 sm:px-6 sm:pb-5 sm:pt-6">
         {carta.tipo === "carta" ? (
           <ImmagineCarta
             src={immagine(carta.immagine_url, "media")}
             srcSet={misureCarta(carta.immagine_url)}
-            sizes="(min-width: 640px) 176px, 30vw"
+            sizes="(min-width: 640px) 176px, 40vw"
             subito={subito}
             alt={carta.nome}
             className="aspect-[5/7] w-full max-w-44 shadow-[0_16px_28px_-14px_rgb(0_0_0/0.75)] transition duration-300 group-hover:-rotate-3 group-hover:scale-[1.04]"
@@ -58,7 +58,7 @@ export function Tessera({
           />
         )}
       </div>
-      <div className="flex flex-1 flex-col p-4">
+      <div className="flex flex-1 flex-col p-3 sm:p-4">
         <div className="flex items-center gap-2 font-mono text-[11px] text-spento">
           <span className="whitespace-nowrap">
             {carta.tipo !== "carta"
@@ -78,7 +78,9 @@ export function Tessera({
                 da <TagLingua lingua={etichettaLingua(migliore[0])} />
                 {altre > 0 && <span>+{altre}</span>}
               </div>
-              <div className="cifre titolo mt-1 text-[1.7rem]">{euro(migliore[1])}</div>
+              <div className="cifre titolo mt-1 whitespace-nowrap text-2xl sm:text-[1.7rem]">
+                {euro(migliore[1])}
+              </div>
             </div>
           ) : (
             <div className="text-xs text-spento">nessun prezzo</div>

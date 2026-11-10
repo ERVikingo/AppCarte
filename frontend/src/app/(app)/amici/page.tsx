@@ -4,7 +4,7 @@
 // amici e i bloccati. Tutto passa da backend/app/api/amicizie.py.
 
 import Link from "next/link";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { BottoneAggiungiAmico, FotoPersona } from "@/components/amici";
 import { AttivitaAmici } from "@/components/attivita-amici";
 import { ClassificaAmici } from "@/components/confronti";
@@ -41,7 +41,7 @@ import { ErroreAccesso, useSessione } from "@/lib/sessione";
 const BOTTONE =
   "rounded-full border-2 border-ombra px-4 py-2 text-sm font-extrabold shadow-[2px_2px_0_0_var(--ombra)] transition hover:-translate-y-px disabled:opacity-60";
 const BOTTONE_PICCOLO =
-  "rounded-full border border-linea px-3 py-1.5 text-xs font-bold text-tenue transition hover:bg-superficie-2 hover:text-testo disabled:opacity-60";
+  "rounded-full border border-linea px-3 py-1.5 text-xs font-bold text-tenue transition hover:bg-superficie-2 hover:text-testo disabled:opacity-60 pointer-coarse:px-4 pointer-coarse:py-2.5";
 
 const messaggio = (e: unknown) =>
   e instanceof ErroreAccesso ? e.message : "Non ci sono riuscito, riprova.";
@@ -241,6 +241,8 @@ function Ricerca({ onCambio }: { onCambio: () => void }) {
           autoComplete="off"
           spellCheck={false}
           className="min-w-0 flex-1 bg-transparent py-2.5 pl-1 pr-4 text-sm font-semibold outline-none"
+          autoCorrect="off"
+          enterKeyHint="search"
         />
         {abbastanza && inCorso && (
           <span aria-hidden className="pr-4 text-sm text-spento">
@@ -310,6 +312,23 @@ function TesseraAmico({
 }) {
   const soldi = useSoldi();
   const [menu, setMenu] = useState(false);
+  const contenitoreMenu = useRef<HTMLDivElement>(null);
+  // Il menu si chiude toccando fuori o con Esc, come quelli in alto.
+  useEffect(() => {
+    if (!menu) return;
+    function fuori(evento: PointerEvent) {
+      if (!contenitoreMenu.current?.contains(evento.target as Node)) setMenu(false);
+    }
+    function tasto(evento: KeyboardEvent) {
+      if (evento.key === "Escape") setMenu(false);
+    }
+    document.addEventListener("pointerdown", fuori);
+    document.addEventListener("keydown", tasto);
+    return () => {
+      document.removeEventListener("pointerdown", fuori);
+      document.removeEventListener("keydown", tasto);
+    };
+  }, [menu]);
   const nome = amico.nome ?? amico.username ?? "Collezionista";
   const { valore_totale, n_carte, n_doppioni, n_che_cerchi } = amico.numeri;
   const numeri = [
@@ -348,26 +367,28 @@ function TesseraAmico({
       )}
       {n_che_cerchi !== null && n_che_cerchi > 0 && (
         <span
-          title={n_che_cerchi === 1 ? "Ha 1 carta che cerchi" : `Ha ${n_che_cerchi} carte che cerchi`}
+          title={
+            n_che_cerchi === 1 ? "Ha 1 carta che cerchi" : `Ha ${n_che_cerchi} carte che cerchi`
+          }
           className="shrink-0 rounded-full bg-brand px-2 py-0.5 text-[10px] font-extrabold text-su-brand"
         >
           {n_che_cerchi} che cerchi
         </span>
       )}
-      <div className="relative shrink-0">
+      <div ref={contenitoreMenu} className="relative shrink-0">
         <button
           type="button"
           aria-label={`Altro su ${nome}`}
           aria-expanded={menu}
           onClick={() => setMenu((m) => !m)}
-          className="flex h-9 w-9 items-center justify-center rounded-full text-lg font-black text-tenue transition hover:bg-superficie-2 hover:text-testo"
+          className="flex h-11 w-10 items-center justify-center rounded-full text-lg font-black text-tenue transition hover:bg-superficie-2 hover:text-testo"
         >
           ⋯
         </button>
         {menu && (
           <div
             role="menu"
-            className="animate-apri absolute right-0 top-10 z-10 w-44 origin-top-right overflow-hidden rounded-2xl border border-linea bg-superficie shadow-2xl shadow-black/40"
+            className="animate-apri absolute right-0 top-11 z-10 w-44 origin-top-right overflow-hidden rounded-2xl border border-linea bg-superficie shadow-2xl shadow-black/40"
           >
             <button
               type="button"
@@ -491,7 +512,10 @@ function Contenuto({ aggiungi }: { aggiungi: boolean }) {
                       type="button"
                       disabled={inCorso}
                       onClick={() => esegui(() => accettaRichiesta(r.id))}
-                      className={classi(BOTTONE, "bg-brand px-3.5 py-1.5 text-xs text-su-brand")}
+                      className={classi(
+                        BOTTONE,
+                        "bg-brand px-3.5 py-1.5 text-xs text-su-brand pointer-coarse:py-2.5",
+                      )}
                     >
                       Accetta
                     </button>
@@ -499,7 +523,10 @@ function Contenuto({ aggiungi }: { aggiungi: boolean }) {
                       type="button"
                       disabled={inCorso}
                       onClick={() => esegui(() => rifiutaRichiesta(r.id))}
-                      className={classi(BOTTONE, "bg-superficie px-3.5 py-1.5 text-xs text-testo")}
+                      className={classi(
+                        BOTTONE,
+                        "bg-superficie px-3.5 py-1.5 text-xs text-testo pointer-coarse:py-2.5",
+                      )}
                     >
                       Rifiuta
                     </button>
