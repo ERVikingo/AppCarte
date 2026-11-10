@@ -124,8 +124,10 @@ export function Anello({
             className="entra cursor-pointer transition-opacity"
             style={ordine(i + 2)}
             opacity={acceso === null || acceso === i ? 1 : 0.35}
-            onPointerEnter={() => onAcceso(i)}
-            onPointerLeave={() => onAcceso(null)}
+            // Col mouse basta passarci sopra; col dito un tocco accende e uno spegne.
+            onPointerEnter={(e) => e.pointerType === "mouse" && onAcceso(i)}
+            onPointerLeave={(e) => e.pointerType === "mouse" && onAcceso(null)}
+            onClick={() => onAcceso(acceso === i ? null : i)}
           />
         );
       })}

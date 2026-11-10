@@ -228,10 +228,62 @@
   animation: appare 0.8s ease 0.9s both;
 }
 
+html {
+  /* Girando il telefono iOS non deve ingrandire il testo per conto suo. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   background: var(--fondo);
   color: var(--testo);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  /* Niente lampo grigio al tocco: la risposta la dà :active qui sotto. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Tocco: niente attesa del doppio tocco per lo zoom, il tasto risponde subito. */
+a,
+button,
+select,
+summary,
+label {
+  touch-action: manipulation;
+}
+
+/*
+ * Telefono e tablet (dove non c'è il passaggio del mouse): il tasto premuto si vede, e i campi
+ * hanno il testo a 16px, perché sotto quella misura iPhone ingrandisce la pagina quando ci scrivi.
+ * Sono regole fuori dai livelli di Tailwind, quindi vincono sulle classi text-sm dei campi.
+ */
+@media (hover: none) {
+  a:active,
+  button:not(:disabled):active {
+    opacity: 0.75;
+  }
+}
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Su iPhone il campo data non si restringe da solo e centra il testo: qui torna come gli altri. */
+input[type="date"] {
+  min-width: 0;
+}
+input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+}
+
+/*
+ * Bordi del telefono (tacca, barra della Home): le barre fisse ci stanno lontane.
+ * `sopra-barra` è per i pulsanti fissi che su telefono stanno sopra la barra in basso.
+ */
+@utility sopra-barra {
+  bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 5.25rem);
 }
 
 /* Numeri allineati in colonna: prezzi e percentuali non "ballano". */

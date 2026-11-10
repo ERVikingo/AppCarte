@@ -81,7 +81,7 @@ function Gettone({ children, onTogli }: { children: ReactNode; onTogli: () => vo
       type="button"
       onClick={onTogli}
       aria-label={`Togli il filtro ${typeof children === "string" ? children : ""}`.trim()}
-      className="group flex animate-pop items-center gap-1.5 rounded-full border border-brand/40 bg-brand-tenue py-1 pl-3 pr-2 text-xs font-bold text-testo transition hover:border-brand"
+      className="group flex animate-pop items-center gap-1.5 rounded-full border border-brand/40 bg-brand-tenue py-1 pl-3 pr-2 text-xs font-bold text-testo transition hover:border-brand pointer-coarse:py-2"
     >
       {children}
       <IconaChiudi className="h-3.5 w-3.5 text-tenue transition group-hover:rotate-90 group-hover:text-testo" />
@@ -104,24 +104,31 @@ function Paginazione({
   const pagine = Math.max(1, Math.ceil(totale / PER_PAGINA));
   return (
     <div className="flex items-center justify-between gap-3 text-sm text-tenue">
-      <span className="cifre">
-        {caricamento ? "Carico…" : `${totale.toLocaleString("it-IT")} carte`} · pagina {pagina} di{" "}
-        {pagine}
+      <span className="cifre min-w-0">
+        {caricamento ? "Carico…" : `${totale.toLocaleString("it-IT")} carte`}
+        <span className="whitespace-nowrap">
+          {" "}
+          · pagina {pagina} di {pagine}
+        </span>
       </span>
-      <div className="flex gap-2">
+      <div className="flex shrink-0 gap-2">
         <Bottone
           variante="secondario"
           disabled={offset === 0}
           onClick={() => onVai(Math.max(0, offset - PER_PAGINA))}
+          aria-label="Pagina precedente"
+          className="max-sm:px-4"
         >
-          ← Indietro
+          ←<span className="max-sm:hidden"> Indietro</span>
         </Bottone>
         <Bottone
           variante="secondario"
           disabled={offset + PER_PAGINA >= totale}
           onClick={() => onVai(offset + PER_PAGINA)}
+          aria-label="Pagina successiva"
+          className="max-sm:px-4"
         >
-          Avanti →
+          <span className="max-sm:hidden">Avanti </span>→
         </Bottone>
       </div>
     </div>
@@ -179,7 +186,7 @@ function SchedeGiochi({
             href={percorsoGioco(g.codice, q)}
             aria-current={scelto ? "page" : undefined}
             className={classi(
-              "group flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm transition duration-300",
+              "group flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm transition duration-300 pointer-coarse:py-2.5",
               scelto
                 ? "bg-brand text-su-brand"
                 : "text-tenue hover:bg-superficie-2 hover:text-testo",
@@ -364,14 +371,21 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
               onChange={(e) => setTesto(e.target.value)}
               placeholder={`Cerca (es. ${regole.esempio})`}
               aria-label="Cerca per nome o codice"
-              className="py-2.5 pl-10 pr-9"
+              type="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              // Invio chiude la tastiera del telefono: i risultati sono già sotto.
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              className="py-2.5 pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
             />
             {testo && (
               <button
                 type="button"
                 onClick={() => setTesto("")}
                 aria-label="Cancella la ricerca"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-spento transition hover:rotate-90 hover:text-testo"
+                className="absolute right-1 top-1/2 -translate-y-1/2 rounded-full p-2.5 text-spento transition hover:rotate-90 hover:text-testo"
               >
                 <IconaChiudi className="h-4 w-4" />
               </button>
@@ -437,7 +451,7 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
             <button
               type="button"
               onClick={azzera}
-              className="px-2 py-1 text-xs font-bold text-tenue underline-offset-2 transition hover:text-testo hover:underline"
+              className="px-2 py-1 text-xs font-bold text-tenue underline-offset-2 transition hover:text-testo hover:underline pointer-coarse:py-2"
             >
               Azzera tutto
             </button>
@@ -488,7 +502,7 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
               </label>
               <div className="sm:col-span-2 lg:col-span-1">
                 <Titoletto>Prezzo NM in euro</Titoletto>
-                <div className="flex w-52 items-center gap-2">
+                <div className="flex w-full max-w-64 items-center gap-2">
                   <Campo
                     inputMode="decimal"
                     value={fascia.min}
@@ -519,7 +533,7 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
                         onClick={() => cambia("lingua", l)}
                         aria-pressed={filtri.lingua === l}
                         className={classi(
-                          "rounded-full border-2 px-2.5 py-0.5 font-mono text-xs font-bold transition",
+                          "rounded-full border-2 px-2.5 py-0.5 font-mono text-xs font-bold transition pointer-coarse:px-3.5 pointer-coarse:py-2",
                           filtri.lingua === l
                             ? "-rotate-2 border-brand bg-brand text-su-brand"
                             : "border-linea text-tenue hover:border-tenue hover:text-testo",
@@ -593,7 +607,7 @@ function CatalogoDelGioco({ gioco, iniziale }: { gioco: string; iniziale: string
 
       <div
         className={classi(
-          "grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5",
+          "grid grid-cols-2 gap-2.5 transition-opacity sm:grid-cols-3 sm:gap-3 lg:grid-cols-4 xl:grid-cols-5",
           caricamento && mostrate && "opacity-60",
         )}
       >

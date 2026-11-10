@@ -221,8 +221,10 @@ function Preziose({ carte }: { carte: CartaInLista[] | null }) {
                 </div>
               </div>
               <Sparkline valori={andamento.serie} className="hidden sm:block lg:hidden xl:block" />
-              <div className="w-24 text-right">
-                <div className="cifre titolo text-xl">{prezzo ? soldi(prezzo.valore) : "—"}</div>
+              <div className="shrink-0 text-right">
+                <div className="cifre titolo whitespace-nowrap text-xl">
+                  {prezzo ? soldi(prezzo.valore) : "—"}
+                </div>
                 <Variazione percento={andamento.percento} />
               </div>
             </Link>
@@ -348,8 +350,8 @@ function DashboardEsempio() {
       </div>
 
       {/* Griglia Bento: 4 colonne su PC, 2 su tablet, 1 su telefono. */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="entra sm:col-span-2" style={ordine(2)}>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="entra col-span-2" style={ordine(2)}>
           <Kpi
             tono="brand"
             etichetta="Valore totale"
@@ -383,7 +385,7 @@ function DashboardEsempio() {
 
         <Pannello
           titolo="Andamento del valore"
-          className="entra sm:col-span-2 lg:col-span-3"
+          className="entra col-span-2 lg:col-span-3"
           style={ordine(6)}
           azione={
             <div className="flex rounded-full bg-superficie-2 p-1">
@@ -393,7 +395,7 @@ function DashboardEsempio() {
                   type="button"
                   onClick={() => setPeriodo(p)}
                   className={classi(
-                    "rounded-full px-3 py-1 text-xs font-bold transition",
+                    "rounded-full px-3 py-1 text-xs font-bold transition pointer-coarse:py-2",
                     p === periodo ? "bg-brand text-su-brand" : "text-tenue hover:text-testo",
                   )}
                 >
@@ -418,7 +420,7 @@ function DashboardEsempio() {
           </div>
         </Pannello>
 
-        <Pannello titolo="Per set" className="entra sm:col-span-2 lg:col-span-1" style={ordine(7)}>
+        <Pannello titolo="Per set" className="entra col-span-2 lg:col-span-1" style={ordine(7)}>
           <div className="relative flex justify-center">
             <Anello parti={PER_SET} acceso={setAcceso} onAcceso={setSetAcceso} />
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -435,11 +437,13 @@ function DashboardEsempio() {
               <li
                 key={p.set}
                 className={classi(
-                  "flex cursor-default items-center gap-2 rounded-lg px-1.5 py-1 transition",
+                  "flex cursor-default items-center gap-2 rounded-lg px-1.5 py-1 transition pointer-coarse:py-2",
                   setAcceso === i && "bg-superficie-2",
                 )}
-                onPointerEnter={() => setSetAcceso(i)}
-                onPointerLeave={() => setSetAcceso(null)}
+                // Col mouse basta passarci sopra; col dito un tocco accende e uno spegne.
+                onPointerEnter={(e) => e.pointerType === "mouse" && setSetAcceso(i)}
+                onPointerLeave={(e) => e.pointerType === "mouse" && setSetAcceso(null)}
+                onClick={() => setSetAcceso((a) => (a === i ? null : i))}
               >
                 <span className="h-3 w-3 rounded-[4px]" style={{ background: p.colore }} />
                 <span className="flex-1 truncate text-tenue">{p.set}</span>
@@ -451,12 +455,12 @@ function DashboardEsempio() {
 
         <Pannello
           titolo="Le più preziose"
-          className="entra sm:col-span-2 lg:row-span-2"
+          className="entra col-span-2 lg:row-span-2"
           style={ordine(8)}
           azione={
             <Link
               href="/carte"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-tenue transition hover:text-testo"
+              className="-my-2 inline-flex items-center gap-1 py-2 text-xs font-semibold text-tenue transition hover:text-testo"
             >
               Vedi tutte <IconaFreccia className="h-3.5 w-3.5" />
             </Link>
@@ -465,7 +469,12 @@ function DashboardEsempio() {
           <Preziose carte={cartePreziose} />
         </Pannello>
 
-        <Pannello tono="pesca" titolo="Vendite" className="entra" style={ordine(9)}>
+        <Pannello
+          tono="pesca"
+          titolo="Vendite"
+          className="entra max-sm:col-span-2"
+          style={ordine(9)}
+        >
           <div className="cifre titolo text-4xl">
             +<Contatore valore={184.5} formatta={soldi} />
           </div>
@@ -482,7 +491,12 @@ function DashboardEsempio() {
           </div>
         </Pannello>
 
-        <Pannello tono="cielo" titolo="Wishlist" className="entra flex flex-col" style={ordine(10)}>
+        <Pannello
+          tono="cielo"
+          titolo="Wishlist"
+          className="entra flex flex-col max-sm:col-span-2"
+          style={ordine(10)}
+        >
           <div className="flex items-end gap-3">
             <span className="titolo text-6xl">2</span>
             <span className="pb-1.5 text-sm font-semibold leading-tight">
@@ -494,7 +508,7 @@ function DashboardEsempio() {
           <span className="mt-auto pt-4 font-pennarello text-base">presto qui →</span>
         </Pannello>
 
-        <Pannello titolo="Attività recente" className="entra sm:col-span-2" style={ordine(11)}>
+        <Pannello titolo="Attività recente" className="entra col-span-2" style={ordine(11)}>
           <ul className="space-y-1">
             {ATTIVITA.map((m, i) => {
               const stile = STILE_MOVIMENTO[m.tipo];

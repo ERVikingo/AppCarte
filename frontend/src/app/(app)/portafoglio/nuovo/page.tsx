@@ -100,7 +100,7 @@ function Pillola({
       disabled={disabled}
       title={title}
       className={classi(
-        "rounded-full border-2 px-3.5 py-1.5 font-mono text-xs font-bold transition",
+        "rounded-full border-2 px-3.5 py-1.5 font-mono text-xs font-bold transition pointer-coarse:px-4 pointer-coarse:py-2.5",
         attiva
           ? "-rotate-2 border-brand bg-brand text-su-brand"
           : "border-linea text-tenue hover:border-tenue hover:text-testo",
@@ -135,7 +135,13 @@ function SceltaCarta({ onScelta }: { onScelta: (id: number) => void }) {
           value={testo}
           onChange={(e) => setTesto(e.target.value)}
           placeholder="Nome o codice, es. shanks op01"
-          className="pl-10"
+          aria-label="Cerca la carta per nome o codice"
+          type="search"
+          enterKeyHint="search"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          className="pl-10 [&::-webkit-search-cancel-button]:hidden"
         />
       </div>
       <div className="mt-3 space-y-1.5">
@@ -344,7 +350,7 @@ function Modulo({
         <button
           type="button"
           onClick={onCambiaCarta}
-          className="rounded-full px-3 py-1.5 text-xs text-tenue transition hover:bg-superficie-2 hover:text-testo"
+          className="shrink-0 rounded-full px-3 py-1.5 text-xs text-tenue transition hover:bg-superficie-2 hover:text-testo pointer-coarse:py-2.5"
         >
           cambia
         </button>
@@ -507,7 +513,7 @@ function Modulo({
                 aria-label="Una copia in meno"
                 disabled={quantita <= minimoCopie}
                 onClick={() => setQuantita((q) => Math.max(minimoCopie, q - 1))}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-superficie-3 text-lg font-bold transition hover:bg-linea disabled:opacity-40"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-superficie-3 text-lg font-bold transition hover:bg-linea disabled:opacity-40 pointer-coarse:h-10 pointer-coarse:w-10"
               >
                 −
               </button>
@@ -518,7 +524,7 @@ function Modulo({
                 type="button"
                 aria-label="Una copia in più"
                 onClick={() => setQuantita((q) => Math.min(10_000, q + 1))}
-                className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-ombra bg-brand text-lg font-bold text-su-brand transition hover:-translate-y-px"
+                className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-ombra bg-brand text-lg font-bold text-su-brand transition hover:-translate-y-px pointer-coarse:h-10 pointer-coarse:w-10"
               >
                 +
               </button>
@@ -611,7 +617,7 @@ function Modulo({
       </div>
 
       {/* Su telefono i bottoni restano sopra la barra in basso, come nel mockup. */}
-      <div className="fixed inset-x-3 bottom-24 z-20 flex gap-2 rounded-2xl border border-linea bg-superficie/95 p-2 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
+      <div className="sopra-barra fixed inset-x-3 z-20 flex gap-2 rounded-2xl border border-linea bg-superficie/95 p-2 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
         <Bottone variante="fantasma" type="button" onClick={() => router.back()} className="px-6">
           Annulla
         </Bottone>

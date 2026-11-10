@@ -88,7 +88,12 @@ function Ricerca() {
         onChange={(e) => setTesto(e.target.value)}
         placeholder="Cerca una carta o un codice"
         aria-label="Cerca una carta o un codice"
-        className="pl-10"
+        type="search"
+        enterKeyHint="search"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        className="pl-10 [&::-webkit-search-cancel-button]:hidden"
       />
     </form>
   );
@@ -123,8 +128,10 @@ function Preziose({ righe }: { righe: RigaPortafoglio[] }) {
                   {r.copie > 1 && <span className="text-[11px]">×{r.copie}</span>}
                 </div>
               </div>
-              <div className="text-right">
-                <div className="cifre titolo text-xl">{soldi(numero(r.valore) ?? 0)}</div>
+              <div className="shrink-0 text-right">
+                <div className="cifre titolo whitespace-nowrap text-xl">
+                  {soldi(numero(r.valore) ?? 0)}
+                </div>
               </div>
             </Link>
           </li>
@@ -156,7 +163,7 @@ function AndamentoValore({ valoreOggi, pieno }: { valoreOggi: number; pieno: boo
               type="button"
               onClick={() => setPeriodo(p)}
               className={classi(
-                "rounded-full px-3 py-1 text-xs font-bold transition",
+                "rounded-full px-3 py-1 text-xs font-bold transition pointer-coarse:py-2",
                 p === periodo ? "bg-brand text-su-brand" : "text-tenue hover:text-testo",
               )}
             >
@@ -227,11 +234,13 @@ function PerSet({ righe }: { righe: RigaPortafoglio[] }) {
               <li
                 key={p.set}
                 className={classi(
-                  "flex cursor-default items-center gap-2 rounded-lg px-1.5 py-1 transition",
+                  "flex cursor-default items-center gap-2 rounded-lg px-1.5 py-1 transition pointer-coarse:py-2",
                   acceso === i && "bg-superficie-2",
                 )}
-                onPointerEnter={() => setAcceso(i)}
-                onPointerLeave={() => setAcceso(null)}
+                // Col mouse basta passarci sopra; col dito un tocco accende e uno spegne.
+                onPointerEnter={(e) => e.pointerType === "mouse" && setAcceso(i)}
+                onPointerLeave={(e) => e.pointerType === "mouse" && setAcceso(null)}
+                onClick={() => setAcceso((a) => (a === i ? null : i))}
               >
                 <span className="h-3 w-3 rounded-[4px]" style={{ background: p.colore }} />
                 <span className="flex-1 truncate text-tenue">{p.set}</span>
@@ -464,7 +473,7 @@ export function DashboardUtente() {
           azione={
             <Link
               href="/portafoglio"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-tenue transition hover:text-testo"
+              className="-my-2 inline-flex items-center gap-1 py-2 text-xs font-semibold text-tenue transition hover:text-testo"
             >
               Tutte <IconaFreccia className="h-3.5 w-3.5" />
             </Link>

@@ -103,14 +103,17 @@ function Conferma({ riga }: { riga: RigaPortafoglio }) {
       className="animate-apri mb-5 flex items-center gap-3 rounded-2xl border-2 border-ombra bg-brand px-4 py-3 text-sm font-bold text-su-brand shadow-[3px_3px_0_0_var(--ombra)]"
     >
       <span className="min-w-0 flex-1 truncate">✓ {riga.nome} aggiunta al portafoglio</span>
-      <Link href={`/portafoglio/${riga.posizione_id}`} className="underline underline-offset-2">
+      <Link
+        href={`/portafoglio/${riga.posizione_id}`}
+        className="-my-2 shrink-0 py-2 underline underline-offset-2"
+      >
         vedi
       </Link>
       <button
         type="button"
         onClick={() => setChiusa(true)}
         aria-label="Chiudi"
-        className="text-lg leading-none opacity-60 hover:opacity-100"
+        className="-my-2 -mr-2 flex h-10 w-10 shrink-0 items-center justify-center text-lg leading-none opacity-60 hover:opacity-100"
       >
         ×
       </button>
@@ -206,7 +209,7 @@ function Elenco({
             aria-label="Cosa mostrare"
             value={vista}
             onChange={(e) => vaiA(e.target.value as Vista)}
-            className="py-2.5 font-bold"
+            className="min-w-0 py-2.5 font-bold max-sm:flex-1"
           >
             {VISTE.map((v) => {
               const quante =
@@ -221,21 +224,27 @@ function Elenco({
             })}
           </Selettore>
           {!eVendite && (
-            <div className="relative min-w-0 flex-[1_1_14rem]">
+            <div className="relative min-w-0 flex-[1_1_14rem] max-sm:basis-full">
               <IconaCerca className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-spento" />
               <Campo
                 value={testo}
                 onChange={(e) => setTesto(e.target.value)}
                 placeholder="Cerca nel portafoglio"
                 aria-label="Cerca nel portafoglio per nome, codice o set"
-                className="py-2.5 pl-10 pr-9"
+                type="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                className="py-2.5 pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
               />
               {testo && (
                 <button
                   type="button"
                   onClick={() => setTesto("")}
                   aria-label="Cancella la ricerca"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-spento transition hover:rotate-90 hover:text-testo"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 rounded-full p-2.5 text-spento transition hover:rotate-90 hover:text-testo"
                 >
                   <IconaChiudi className="h-4 w-4" />
                 </button>
@@ -247,7 +256,7 @@ function Elenco({
               aria-label="Ordina"
               value={come}
               onChange={(e) => setCome(e.target.value as Ordinamento)}
-              className="py-2.5"
+              className="min-w-0 py-2.5 max-sm:order-first max-sm:flex-1"
             >
               {Object.entries(ORDINAMENTI).map(([valore, o]) => (
                 <option key={valore} value={valore}>

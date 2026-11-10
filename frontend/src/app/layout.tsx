@@ -38,7 +38,11 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
+  // Il colore della barra del browser segue il tema: lo aggiorna lib/preferenze.ts.
   themeColor: "#0a0a0b",
+  // La pagina arriva fino ai bordi del telefono: le barre si scostano da tacca e barra della Home
+  // con env(safe-area-inset-*), vedi Guscio e globals.css.
+  viewportFit: "cover",
 };
 
 // Applica il tema salvato prima del primo disegno, così la pagina non lampeggia.
@@ -57,7 +61,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <link rel="preconnect" href={API_URL} crossOrigin="anonymous" />
         <link rel="preconnect" href="https://www.cardtrader.com" />
       </head>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-dvh">{children}</body>
     </html>
   );
 }

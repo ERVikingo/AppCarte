@@ -72,12 +72,12 @@ export function ColonnaModulo({
   children: React.ReactNode;
 }) {
   return (
-    <main className="flex min-h-screen flex-col px-6 py-8 sm:px-12">
+    <main className="flex min-h-dvh flex-col px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[max(2rem,env(safe-area-inset-top))] sm:px-12">
       <Link href="/" className="flex items-center gap-2 lg:invisible">
         <MarchioLogo />
         <ScrittaLogo />
       </Link>
-      <div className="entra mx-auto my-auto w-full max-w-md py-10">
+      <div className="entra mx-auto my-auto w-full max-w-md py-8 sm:py-10">
         {sopra}
         <h1 className="titolo mt-4 text-5xl uppercase sm:text-6xl">{titolo}</h1>
         {sotto && <p className="mt-3 text-sm text-tenue">{sotto}</p>}
@@ -139,7 +139,7 @@ export function CampoPassword(
       <button
         type="button"
         onClick={() => setVisibile((v) => !v)}
-        className="absolute right-2 top-[1.85rem] rounded-full px-3 py-1.5 text-xs font-semibold text-tenue transition hover:bg-superficie-3 hover:text-testo"
+        className="absolute right-1.5 top-[1.75rem] rounded-full px-3 py-2 text-xs font-semibold text-tenue transition hover:bg-superficie-3 hover:text-testo"
         aria-label={visibile ? "Nascondi la password" : "Mostra la password"}
       >
         {visibile ? "Nascondi" : "Mostra"}

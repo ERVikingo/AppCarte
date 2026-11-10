@@ -4,14 +4,14 @@
 // carta e il riquadro di una voce nella pagina Wishlist.
 
 import Link from "next/link";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { etichettaLingua, immagine } from "@/lib/api";
 import { CONDIZIONI, lingueDelGioco, numero } from "@/lib/portafoglio";
 import { useSoldi } from "@/lib/preferenze";
 import { ErroreAccesso, useSessione } from "@/lib/sessione";
 import { type Desiderio, salvaDesiderio, togliDesiderio, useWishlist } from "@/lib/wishlist";
 import { IconaStella } from "./icone";
-import { Avviso, Etichetta, ImmagineCarta, TagLingua, classi } from "./ui";
+import { Avviso, Etichetta, Finestra, ImmagineCarta, TagLingua, classi } from "./ui";
 
 // Le condizioni che ha senso desiderare (sotto "Light Played" nessuno mette un target).
 const CONDIZIONI_DESIDERABILI = CONDIZIONI.slice(0, 4);
@@ -31,7 +31,7 @@ function Pillola({
       aria-pressed={scelta}
       onClick={onClick}
       className={classi(
-        "rounded-full border-2 px-3 py-1 font-mono text-xs font-bold transition",
+        "rounded-full border-2 px-3 py-1 font-mono text-xs font-bold transition pointer-coarse:px-4 pointer-coarse:py-2",
         scelta
           ? "-rotate-2 border-brand bg-brand text-su-brand"
           : "border-linea text-tenue hover:border-tenue hover:text-testo",
@@ -68,13 +68,6 @@ export function ModuloDesiderio({
   const [note, setNote] = useState(voce?.note ?? "");
   const [inCorso, setInCorso] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
-
-  // Esc chiude, come ogni finestra.
-  useEffect(() => {
-    const tasto = (e: KeyboardEvent) => e.key === "Escape" && onChiudi();
-    document.addEventListener("keydown", tasto);
-    return () => document.removeEventListener("keydown", tasto);
-  }, [onChiudi]);
 
   const targetNumero = target.trim() === "" ? null : Number(target.replace(",", "."));
   const targetValido =
@@ -116,23 +109,20 @@ export function ModuloDesiderio({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 backdrop-blur-sm sm:items-center"
-      onPointerDown={(e) => e.target === e.currentTarget && onChiudi()}
-    >
+    <Finestra onChiudi={onChiudi}>
       <form
         onSubmit={salva}
         role="dialog"
         aria-modal="true"
         aria-labelledby="titolo-desiderio"
-        className="animate-apri w-full max-w-md rounded-pannello border border-linea bg-superficie p-6 shadow-2xl"
+        className="animate-apri max-h-full w-full max-w-md overflow-y-auto rounded-pannello border border-linea bg-superficie p-5 shadow-2xl sm:p-6"
       >
         <div className="flex items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <span className="font-pennarello text-base text-cielo">
               {voce ? "modifica" : "la voglio!"}
             </span>
-            <h2 id="titolo-desiderio" className="titolo mt-1 text-3xl uppercase">
+            <h2 id="titolo-desiderio" className="titolo mt-1 break-words text-3xl uppercase">
               {nome}
             </h2>
           </div>
@@ -140,7 +130,7 @@ export function ModuloDesiderio({
             type="button"
             onClick={onChiudi}
             aria-label="Chiudi"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-linea text-tenue hover:text-testo"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-linea text-tenue hover:text-testo"
           >
             ✕
           </button>
@@ -203,7 +193,7 @@ export function ModuloDesiderio({
                 onClick={() =>
                   setTarget((prezzoOggi * (1 - sconto / 100)).toFixed(2).replace(".", ","))
                 }
-                className="rounded-full border border-linea px-3 text-xs font-bold text-tenue transition hover:border-tenue hover:text-testo"
+                className="shrink-0 rounded-full border border-linea px-3 text-xs font-bold text-tenue transition hover:border-tenue hover:text-testo"
                 title={`${sconto}% sotto il prezzo di oggi`}
               >
                 −{sconto}%
@@ -257,7 +247,7 @@ export function ModuloDesiderio({
           </button>
         </div>
       </form>
-    </div>
+    </Finestra>
   );
 }
 
@@ -349,7 +339,7 @@ export function RiquadroDesiderio({ voce, ordine }: { voce: Desiderio; ordine: n
   return (
     <article
       className={classi(
-        "entra relative flex min-w-0 gap-4 rounded-pannello border bg-superficie p-4 transition hover:-translate-y-1",
+        "entra relative flex min-w-0 gap-3 rounded-pannello border bg-superficie p-3.5 transition hover:-translate-y-1 sm:gap-4 sm:p-4",
         voce.sotto_target ? "border-brand shadow-[5px_5px_0_0_var(--brand)]" : "border-linea",
       )}
       style={{ "--ordine": ordine } as React.CSSProperties}
@@ -358,7 +348,7 @@ export function RiquadroDesiderio({ voce, ordine }: { voce: Desiderio; ordine: n
         <ImmagineCarta
           src={immagine(voce.immagine_url, "media")}
           alt={voce.nome}
-          className="aspect-[5/7] w-24 -rotate-2 shadow-[0_12px_24px_-12px_rgb(0_0_0/0.8)] transition hover:rotate-0"
+          className="aspect-[5/7] w-20 -rotate-2 shadow-[0_12px_24px_-12px_rgb(0_0_0/0.8)] transition hover:rotate-0 min-[400px]:w-24"
         />
       </Link>
       <div className="flex min-w-0 flex-1 flex-col">
@@ -391,7 +381,9 @@ export function RiquadroDesiderio({ voce, ordine }: { voce: Desiderio; ordine: n
                 ? ` · ${etichettaLingua(voce.lingua_prezzo)}`
                 : ""}
             </div>
-            <div className="cifre titolo text-3xl">{attuale !== null ? soldi(attuale) : "—"}</div>
+            <div className="cifre titolo whitespace-nowrap text-3xl">
+              {attuale !== null ? soldi(attuale) : "—"}
+            </div>
           </div>
           <div className="text-right">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-spento">
@@ -406,7 +398,7 @@ export function RiquadroDesiderio({ voce, ordine }: { voce: Desiderio; ordine: n
         <button
           type="button"
           onClick={() => setModifica(true)}
-          className="mt-3 self-start text-xs font-semibold text-tenue underline-offset-4 hover:text-testo hover:underline"
+          className="-mb-2 -ml-2 mt-1 self-start px-2 py-2 text-xs font-semibold text-tenue underline underline-offset-4 hover:text-testo"
         >
           Modifica o togli
         </button>

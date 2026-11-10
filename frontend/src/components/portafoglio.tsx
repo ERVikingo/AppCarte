@@ -38,12 +38,12 @@ export function TestaPagina({
       <Link
         href={indietro}
         aria-label="Indietro"
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-linea text-tenue transition hover:-rotate-6 hover:border-brand hover:text-testo"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-linea text-tenue transition hover:-rotate-6 hover:border-brand hover:text-testo"
       >
         <IconaIndietro className="h-4 w-4" />
       </Link>
       <span className="min-w-0 flex-1 truncate text-center text-sm text-tenue">{titolo}</span>
-      <span className="flex w-10 shrink-0 justify-end">{azione}</span>
+      <span className="flex w-11 shrink-0 justify-end">{azione}</span>
     </div>
   );
 }
@@ -69,7 +69,7 @@ export function SoloConAccesso({
         <IllustrazioneCarte />
         <h2 className="font-pennarello mt-4 text-xl text-cielo">Serve un account</h2>
         <p className="mx-auto mt-2 max-w-sm text-sm text-tenue">{messaggio}</p>
-        <div className="mt-6 flex justify-center gap-2">
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
           <Link
             href={`/accedi?prossima=${encodeURIComponent(prossima)}`}
             className="rounded-full border border-linea bg-superficie-2 px-5 py-2.5 text-sm font-bold transition hover:bg-superficie-3"
@@ -429,7 +429,7 @@ export function ErroreConRiprova({ errore, onRiprova }: { errore: string; onRipr
         <button
           type="button"
           onClick={onRiprova}
-          className="rounded-full border border-linea px-3 py-1 text-xs font-bold transition hover:bg-superficie-2"
+          className="rounded-full border border-linea px-3 py-1 text-xs font-bold transition hover:bg-superficie-2 pointer-coarse:px-4 pointer-coarse:py-2"
         >
           Riprova
         </button>
@@ -457,7 +457,7 @@ export function AggiungiAlPortafoglio({
   return (
     <>
       <div className="h-16 lg:hidden" aria-hidden />
-      <div className="fixed inset-x-3 bottom-24 z-20 flex gap-2 lg:static">
+      <div className="sopra-barra fixed inset-x-3 z-20 flex gap-2 lg:static">
         {accanto}
         <Link
           href={href}

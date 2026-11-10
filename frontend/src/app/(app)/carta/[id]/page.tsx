@@ -186,9 +186,9 @@ function Riquadro({
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-linea bg-superficie p-4">
+    <div className="min-w-0 rounded-2xl border border-linea bg-superficie p-3 sm:p-4">
       <div className="text-[11px] font-semibold uppercase tracking-wider text-tenue">{titolo}</div>
-      <div className="cifre titolo mt-2 text-2xl">{children}</div>
+      <div className="cifre titolo mt-2 whitespace-nowrap text-xl sm:text-2xl">{children}</div>
       <div className="mt-1 text-[11px] text-spento">{sotto}</div>
     </div>
   );
@@ -219,7 +219,9 @@ function Intestazione({
           </span>
           <span className="text-tenue">{carta.set.nome}</span>
         </div>
-        <h1 className="entra titolo mt-3 text-5xl uppercase sm:text-7xl">{carta.nome}</h1>
+        <h1 className="entra titolo mt-3 break-words text-5xl uppercase sm:text-7xl">
+          {carta.nome}
+        </h1>
       </div>
 
       {righe.length === 0 || !riga ? (
@@ -236,7 +238,7 @@ function Intestazione({
                 type="button"
                 onClick={() => onLingua(r.lingua)}
                 className={classi(
-                  "rounded-full border-2 px-3.5 py-1 font-mono text-xs font-bold transition",
+                  "rounded-full border-2 px-3.5 py-1 font-mono text-xs font-bold transition pointer-coarse:px-4 pointer-coarse:py-2",
                   r === riga
                     ? "-rotate-2 border-brand bg-brand text-su-brand"
                     : "border-linea text-tenue hover:border-tenue hover:text-testo",
@@ -255,7 +257,7 @@ function Intestazione({
               <BadgeConfidenza livello={confidenzaDa(riga.n_offerte)} />
             </div>
             {/* La chiave fa ripartire il contatore quando cambi lingua. */}
-            <div className="cifre titolo mt-2 text-7xl text-brand-testo sm:text-8xl">
+            <div className="cifre titolo mt-2 whitespace-nowrap text-[clamp(3.25rem,19vw,4.5rem)] text-brand-testo sm:text-8xl">
               <Contatore key={riga.lingua} valore={riga.valore} formatta={euro} durata={700} />
             </div>
             <div className="mt-2 text-sm text-tenue">
@@ -271,7 +273,7 @@ function Intestazione({
             </div>
           </div>
 
-          <div className={classi("grid gap-3", vinted ? "grid-cols-3" : "grid-cols-2")}>
+          <div className={classi("grid gap-2 sm:gap-3", vinted ? "grid-cols-3" : "grid-cols-2")}>
             <Riquadro titolo="Se vendi" sotto={`netto, −${COMMISSIONI * 100}%`}>
               {euro(riga.valore * (1 - COMMISSIONI))}
             </Riquadro>
@@ -405,16 +407,26 @@ function Confronto({ carta }: { carta: CartaDettaglio }) {
           return (
             <li key={lingua} className="flex items-center gap-3 text-sm">
               <TagLingua lingua={etichettaLingua(lingua)} />
-              <div className="cifre flex-1">
-                <span className="text-tenue">CT</span> {ct ? euro(ct.valore) : "—"}
-                <span className="mx-2 text-spento">·</span>
-                <span className="text-vinted">Vinted</span> {v ? euro(v.mediana) : "—"}
-                <span className="mx-2 text-spento">·</span>
-                <span className="text-tenue">eBay</span> {e ? euro(e.mediana) : "—"}
+              <div className="cifre grid min-w-0 flex-1 grid-cols-3 gap-2">
+                {(
+                  [
+                    ["CT", "text-tenue", ct ? euro(ct.valore) : "—"],
+                    ["Vinted", "text-vinted", v ? euro(v.mediana) : "—"],
+                    ["eBay", "text-tenue", e ? euro(e.mediana) : "—"],
+                  ] as const
+                ).map(([nome, colore, prezzo]) => (
+                  <div key={nome} className="min-w-0">
+                    <div className={classi("text-[11px] font-semibold", colore)}>{nome}</div>
+                    <div className="whitespace-nowrap font-bold">{prezzo}</div>
+                  </div>
+                ))}
               </div>
-              {scarto && (
-                <Etichetta tono={scarto.startsWith("-") ? "su" : "giu"}>{scarto}</Etichetta>
-              )}
+              {/* Sempre larga uguale, così le colonne dei prezzi restano allineate. */}
+              <span className="flex w-14 shrink-0 justify-end">
+                {scarto && (
+                  <Etichetta tono={scarto.startsWith("-") ? "su" : "giu"}>{scarto}</Etichetta>
+                )}
+              </span>
             </li>
           );
         })}
@@ -458,8 +470,13 @@ function ListaAnnunci({
             className="entra flex items-center gap-3 py-3"
             style={{ "--ordine": Math.min(i, 8) } as CSSProperties}
           >
-            <div className="w-24 shrink-0">
-              <div className={classi("cifre titolo text-2xl", tenue && "text-tenue")}>
+            <div className="w-[5.25rem] shrink-0 sm:w-24">
+              <div
+                className={classi(
+                  "cifre titolo whitespace-nowrap text-xl sm:text-2xl",
+                  tenue && "text-tenue",
+                )}
+              >
                 {euro(a.prezzo)}
               </div>
               {a.spedizione !== null && (
@@ -502,7 +519,7 @@ function ListaAnnunci({
               target="_blank"
               rel="noopener noreferrer"
               className={classi(
-                "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-linea text-tenue transition hover:-rotate-12",
+                "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-linea text-tenue transition hover:-rotate-12",
                 PIATTAFORME[piattaforma].pulsante,
               )}
               aria-label={`Apri su ${PIATTAFORME[piattaforma].nome}`}
@@ -608,7 +625,7 @@ function SezioneAnnunci({
 
       {vinted.n_incerti > 0 && (
         <details className="mt-4 rounded-2xl bg-superficie-2 p-4">
-          <summary className="cursor-pointer text-sm font-semibold">
+          <summary className="cursor-pointer py-1 text-sm font-semibold">
             Altri {vinted.n_incerti} annunci con il codice {vinted.codice}: stampa non determinata
           </summary>
           <p className="mt-1 text-[11px] text-spento">
@@ -854,7 +871,7 @@ function AltreStampe({ carta }: { carta: CartaDettaglio }) {
       titolo={`Altre stampe di ${base} · ${altre.length}`}
       azione={<span className="text-[11px] text-spento">scorri →</span>}
     >
-      <div className="-mx-5 flex snap-x gap-4 overflow-x-auto px-5 pb-2">
+      <div className="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto overscroll-x-contain px-5 pb-2">
         {altre.map((c, i) => {
           const prezzo = Object.entries(c.prezzi_nm).sort((a, b) => a[1] - b[1])[0];
           return (
@@ -939,7 +956,7 @@ function Dettaglio({ carta }: { carta: CartaDettaglio }) {
     <div className="flex flex-col gap-4">
       <section className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-10">
         {/* Il "palco" della carta: quadretti, alone colorato preso dall'immagine, adesivi. */}
-        <div className="entra quadretti relative flex min-h-[30rem] items-center justify-center overflow-hidden rounded-[2rem] border border-linea bg-superficie px-6 py-12">
+        <div className="entra quadretti relative flex min-h-[26rem] items-center justify-center overflow-hidden rounded-[2rem] border border-linea bg-superficie px-6 py-12 sm:min-h-[30rem]">
           {carta.immagine_url && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -1070,7 +1087,7 @@ function ContenutoCarta() {
     <main className="mx-auto w-full max-w-6xl">
       <Link
         href="/carte"
-        className="mb-5 inline-flex items-center gap-1.5 rounded-full border border-linea px-3 py-1.5 text-sm text-tenue transition hover:-rotate-2 hover:border-brand hover:text-testo"
+        className="mb-5 inline-flex items-center gap-1.5 rounded-full border border-linea px-3 py-1.5 text-sm text-tenue transition hover:-rotate-2 hover:border-brand hover:text-testo pointer-coarse:px-4 pointer-coarse:py-2.5"
       >
         <IconaIndietro className="h-4 w-4" /> Catalogo
       </Link>

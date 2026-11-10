@@ -64,6 +64,9 @@ function ModuloAccesso() {
           type="email"
           autoComplete="email"
           inputMode="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           placeholder="tu@esempio.it"
           required
         />
@@ -74,7 +77,10 @@ function ModuloAccesso() {
           required
         />
         <p className="text-right text-xs">
-          <Link href="/password-dimenticata" className="text-tenue underline hover:text-testo">
+          <Link
+            href="/password-dimenticata"
+            className="-my-2 inline-block py-2 text-tenue underline hover:text-testo"
+          >
             Password dimenticata?
           </Link>
         </p>
@@ -92,7 +98,7 @@ function ModuloAccesso() {
         </Link>
       </p>
       <p className="mt-3 text-center text-xs text-spento">
-        <Link href="/carte" className="underline">
+        <Link href="/carte" className="inline-block py-2 underline">
           Oppure guarda il catalogo senza account
         </Link>
       </p>

@@ -83,7 +83,7 @@ function Interruttore({
       disabled={disabled}
       onClick={() => onCambio(!acceso)}
       className={classi(
-        "relative h-7 w-12 shrink-0 rounded-full border transition disabled:opacity-50",
+        "relative h-7 w-12 shrink-0 rounded-full border transition before:absolute before:-inset-x-2 before:-inset-y-2.5 before:content-[''] disabled:opacity-50",
         acceso ? "border-ombra bg-brand" : "border-linea bg-superficie-3",
       )}
     >
@@ -224,7 +224,7 @@ function Identita({ utente }: { utente: Profilo }) {
             type="button"
             onClick={() => input.current?.click()}
             disabled={fotoInCorso}
-            className="text-left text-xs font-semibold text-tenue underline-offset-4 hover:text-testo hover:underline sm:hidden"
+            className="py-1.5 text-left text-xs font-semibold text-tenue underline underline-offset-4 hover:text-testo sm:hidden"
           >
             {utente.foto_url ? "Cambia foto" : "Aggiungi una foto"}
           </button>
@@ -233,7 +233,7 @@ function Identita({ utente }: { utente: Profilo }) {
               type="button"
               onClick={rimuoviFoto}
               disabled={fotoInCorso}
-              className="text-left text-xs font-semibold text-tenue underline-offset-4 hover:text-giu hover:underline"
+              className="text-left text-xs font-semibold text-tenue underline-offset-4 hover:text-giu hover:underline max-sm:py-1.5 max-sm:underline"
             >
               Togli foto
             </button>
@@ -548,6 +548,16 @@ function Impostazioni() {
   const { tema, valuta, dataCambi, impostaTema, impostaValuta } = usePreferenze();
   const [inCorso, setInCorso] = useState<keyof Privacy | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
+
+  // Arrivando da un link come /profilo#notifiche la sezione compare solo dopo la sessione,
+  // quando il browser ha già provato (a vuoto) a scorrere fin lì: lo si rifà adesso.
+  const pronto = utente !== null;
+  useEffect(() => {
+    if (!pronto) return;
+    const sezione = decodeURIComponent(window.location.hash.slice(1));
+    if (sezione) document.getElementById(sezione)?.scrollIntoView();
+  }, [pronto]);
+
   if (!utente) return null;
 
   async function cambiaPrivacy(campo: keyof Privacy, valore: Livello) {
@@ -577,7 +587,7 @@ function Impostazioni() {
                 aria-pressed={tema === t.valore}
                 onClick={() => impostaTema(t.valore)}
                 className={classi(
-                  "rounded-full py-2 text-sm font-bold transition",
+                  "rounded-full py-2 text-sm font-bold transition pointer-coarse:py-2.5",
                   tema === t.valore ? "bg-brand text-su-brand" : "text-tenue hover:text-testo",
                 )}
               >
@@ -599,7 +609,7 @@ function Impostazioni() {
                 onClick={() => impostaValuta(v.codice)}
                 title={v.nome}
                 className={classi(
-                  "rounded-full border-2 px-3.5 py-1.5 font-mono text-xs font-bold transition",
+                  "rounded-full border-2 px-3.5 py-1.5 font-mono text-xs font-bold transition pointer-coarse:px-4 pointer-coarse:py-2.5",
                   valuta === v.codice
                     ? "-rotate-2 border-brand bg-brand text-su-brand"
                     : "border-linea text-tenue hover:border-tenue hover:text-testo",

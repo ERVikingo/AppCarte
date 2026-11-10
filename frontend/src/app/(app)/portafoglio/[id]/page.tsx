@@ -99,7 +99,7 @@ function Dettaglio({
       <section className="entra flex gap-4 sm:gap-6">
         <Link
           href={`/carta/${acquisto.carta_id}`}
-          className="w-32 shrink-0 transition hover:-rotate-1 sm:w-44"
+          className="w-28 shrink-0 transition hover:-rotate-1 min-[400px]:w-32 sm:w-44"
         >
           <ImmagineArticolo
             tipo={acquisto.tipo}
@@ -145,7 +145,9 @@ function Dettaglio({
           <div className="text-[10px] font-semibold uppercase tracking-wider opacity-75">
             {acquisto.sbustata ? "Sbustata" : "Hai pagato"}
           </div>
-          <div className="cifre titolo mt-2 text-3xl">{soldi(numero(acquisto.costo_totale))}</div>
+          <div className="cifre titolo mt-2 whitespace-nowrap text-[clamp(1.4rem,7.5vw,1.875rem)]">
+            {soldi(numero(acquisto.costo_totale))}
+          </div>
           <div className="mt-1 text-[11px] opacity-75">
             {acquisto.sbustata ? (
               "trovata in una bustina"
@@ -161,7 +163,9 @@ function Dettaglio({
           <div className="text-[10px] font-semibold uppercase tracking-wider opacity-70">
             Vale oggi
           </div>
-          <div className="cifre titolo mt-2 text-3xl">{valore === null ? "—" : soldi(valore)}</div>
+          <div className="cifre titolo mt-2 whitespace-nowrap text-[clamp(1.4rem,7.5vw,1.875rem)]">
+            {valore === null ? "—" : soldi(valore)}
+          </div>
           <div className="mt-1 text-[11px] opacity-70">
             {unitario !== null && v
               ? `${soldi(unitario)} × ${copie} · stima ${v.condizione_usata} ${etichettaLingua(acquisto.lingua)}`
@@ -262,7 +266,7 @@ function Dettaglio({
             type="button"
             onClick={() => setFatta(null)}
             aria-label="Chiudi"
-            className="text-lg leading-none opacity-60 hover:opacity-100"
+            className="-my-2 -mr-2 flex h-10 w-10 shrink-0 items-center justify-center text-lg leading-none opacity-60 hover:opacity-100"
           >
             ×
           </button>

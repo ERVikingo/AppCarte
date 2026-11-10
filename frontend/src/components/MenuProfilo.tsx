@@ -64,7 +64,7 @@ export function MenuProfilo() {
       {aperto && (
         <div
           role="menu"
-          className="animate-apri absolute right-0 top-14 z-40 w-80 origin-top-right overflow-hidden rounded-pannello border border-linea bg-superficie shadow-2xl shadow-black/40"
+          className="animate-apri absolute right-0 top-14 z-40 w-[min(20rem,calc(100vw-2rem))] origin-top-right overflow-hidden rounded-pannello border border-linea bg-superficie shadow-2xl shadow-black/40"
         >
           {utente ? (
             <>
@@ -146,7 +146,7 @@ export function MenuProfilo() {
                   aria-pressed={tema === t.valore}
                   title={t.testo}
                   className={classi(
-                    "flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-[11px] font-bold transition",
+                    "flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-[11px] font-bold transition pointer-coarse:h-10 pointer-coarse:min-w-11",
                     tema === t.valore ? "bg-brand text-su-brand" : "text-tenue hover:text-testo",
                   )}
                 >

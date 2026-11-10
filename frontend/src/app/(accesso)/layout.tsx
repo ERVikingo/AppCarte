@@ -4,7 +4,7 @@ import { PannelloMarchio } from "@/components/accesso";
 // Su PC a sinistra c'è il pannello del marchio, a destra il modulo.
 export default function LayoutAccesso({ children }: { children: React.ReactNode }) {
   return (
-    <div className="grid min-h-screen lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+    <div className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <PannelloMarchio />
       {children}
     </div>
